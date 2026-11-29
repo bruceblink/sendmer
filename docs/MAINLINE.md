@@ -264,6 +264,42 @@ P13.1 当前完成项包括 sender 规模基线、Unix 恢复检查点资源基�
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游
 适配清单，再开始实现。
 
+## 1.4 吸收 LocalSend 与 croc 的产品能力
+
+LocalSend 的优势集中在附近设备发现、设备指纹、无外部服务的局域网传输、接收前确认和多种发现
+回退路径。其公开协议 v2.2 使用 UDP multicast announcement、HTTP 注册和 HTTPS 证书指纹，
+并要求应用处理发现失败、设备自发现和身份确认。[LocalSend 产品说明](https://github.com/localsend/localsend#how-it-works)
+和 [LocalSend Protocol v2.2](https://github.com/localsend/protocol/blob/main/README.md)
+
+croc 的优势集中在短口令、PAKE 端到端加密、relay fallback、IPv6 优先、代理支持、断点恢复、
+多文件传输、自托管 relay、浏览器接收和短文本发送。[croc README](https://github.com/schollz/croc)
+和 [croc Web 说明](https://github.com/schollz/croc/blob/main/web/README.md)
+
+吸收这些能力时使用以下边界：
+
+- sendmer Core 继续负责 iroh 传输、ticket、BLAKE3、manifest、恢复、原子导出和结构化事件。
+- AlterSendmer 负责附近设备列表、设备指纹展示、用户确认、QR、短口令输入、历史和视觉反馈。
+- 短口令只作为受保护邀请的输入。它不能直接替代 ticket，也不能把未认证的局域网发现结果当作
+  可信设备。邀请设计需要绑定会话、设备身份、用途和过期时间，并通过 PAKE 或等效安全机制保护。
+- LocalSend 的 multicast discovery 作为独立适配器评估。发现消息不包含完整 ticket、文件名、
+  私钥或长期身份。发现结果必须经过用户确认和设备指纹核验。
+- croc 的 relay fallback、IPv6/IPv4 路径选择、代理和自托管 relay 运维作为连接能力评估，
+  复用 iroh 的公开配置，不复制 croc 的 relay 协议。
+- 浏览器接收、短文本和批量输入先做产品与安全评估。文件校验、路径安全、缓存和恢复继续复用
+  sendmer 已有流程。
+
+新的生态方向分为四个可验收阶段：
+
+| 阶段 | 负责组件 | 目标 | 进入条件 | 退出证据 |
+| --- | --- | --- | --- | --- |
+| E13.1 邀请与确认 | sendmer + AlterSendmer | 设计短口令、QR、ticket 保护、设备指纹和接收确认 | 威胁模型、过期规则、重放处理和错误文案已冻结 | 安全评审、协议样例、下游 UI 交互原型 |
+| D13.1 局域网发现 | AlterSendmer adapter | 支持 multicast、HTTP 回退和手工地址，显示设备指纹 | E13.1 通过，平台网络权限和隐私边界明确 | 两台设备发现、确认、拒绝、过期和回退测试 |
+| W13.1 浏览器与文本 | 独立 web adapter | 评估浏览器接收、短文本和 QR 入口 | 文件大小、内容保密、浏览器权限和存储边界明确 | 浏览器端到端测试、兼容矩阵和运维成本报告 |
+| O13.1 relay 与互通 | sendmer operations | 固定自托管 relay、代理、IPv6/IPv4 和互通方案 | 连接路径、身份保护、限额和日志字段已冻结 | relay 健康检查、跨网络测试和回退说明 |
+
+当前先做 E13.1。完成安全和交互设计后，再决定 D13.1 是否进入实现。没有安全评审和跨平台
+测试的发现功能不进入默认构建，也不改变现有 ticket 传输流程。
+
 ## 2. 产品边界与当前基线
 
 当前核心发布基线为 `sendmer v0.13.0`。tag `v0.13.0` 指向 `198d650`，Release workflow
