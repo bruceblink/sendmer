@@ -133,6 +133,19 @@ cargo test --locked --all-features --test weak_network_smoke throttled_relay_tra
 下行和上行转发字节、丢包计数、断网丢弃计数、恢复首包时间、完成时间、重试次数、最终 BLAKE3
 和缓存目录清理结果。测试失败时保留完整 stdout、stderr、RUST_LOG 和失败阶段。
 
+Windows 条件未满足时保留以下测试场景和用例，暂不阻塞其他开发任务。
+
+| 场景 | 测试用例 | 注入条件 | 主要检查 |
+| --- | --- | --- | --- |
+| 基本回环 | W1-Control-File、W1-Control-TM1 | 无故障，1 MiB 载荷，seed `21` | 事件顺序、单一终态、最终 BLAKE3、缓存清理 |
+| 限速和丢包 | W2-RateLoss-File、W2-RateLoss-TM1 | 256 KiB/s、双向 3% 丢包 | 传输完成、双向丢包计数、进度不回退、目标内容一致 |
+| 断网恢复 | W3-Outage、W3-OutageWithRetry | 转发约 512 KiB 后双向断网 15 秒 | 恢复首包时间、断网丢弃计数、缺失范围复用、重试次数、缓存清理 |
+| 组合故障 | W4-Combined、W4-CombinedWithRetry | 75 ms 单程延迟、50–100 ms 抖动、256 KiB/s、双向 3% 丢包和 15 秒断网 | 延迟范围、成功请求 payload 字节、最终哈希、单一终态和目录可见性 |
+
+每个用例同时执行单文件和 TM1 目录版本。W3 和 W4 需要相同 sender identity 的重启流程。
+通过条件包括 payload BLAKE3 一致、事件校验器接受完整流、断网期间没有最终目录、恢复后只请求
+缺失范围、成功后缓存条目被删除。失败记录需要包含完整测试日志和注入计数。
+
 ## 关键流程说明
 
 - `sendmer::send_handle`：

@@ -253,6 +253,13 @@ SENDMER_BENCH_RECOVERY_BYTES=1048576 SENDMER_BENCH_RECOVERY_ITERATIONS=8 \
 写回时间或真实断电持久性。当前 Unix 实现已验证，Windows 资源采样尚未接入。1 GiB、十万文件、
 真实 relay 和跨平台断电持久性仍待后续验收。
 
+恢复流程现在支持环境变量 `SENDMER_BENCH_RECOVERY_TIMINGS=1`。启用后，receiver 会通过
+`sendmer::recovery_benchmark` tracing target 分别记录 `local`、`sync_db` 和 `journal` 的微秒耗时。
+默认运行不输出这些测量日志。该记录用于拆分恢复检查点成本，不改变超时、重试和快照写入行为。
+
+P13.1 当前完成项包括 sender 规模基线、Unix 恢复检查点资源基准和恢复阶段分段计时。剩余工作是
+完整接收缓存布局的大档位、1 GiB 与十万文件规模、Windows 资源采样和跨平台结果核对。
+
 每个方向都需要建立独立提交、验证命令、未执行项和回滚边界。涉及 AlterSendmer 的工作必须先
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游
 适配清单，再开始实现。
@@ -919,8 +926,13 @@ relay-only round-trip 和发送方重启恢复。记录提交版本、Windows/Ru
 转发字节、丢包、断网丢弃、恢复首包、完成时间、重试次数、最终 BLAKE3 和缓存清理结果。
 Windows PowerShell 步骤已写入 `DEVELOPMENT.md`，当前保留为待重新启用的实验性入口。上次
 `windows-latest` 运行安装和删除 Firewall 规则成功，但 payload 仍只转发约 10 KiB，随后失败。
-在形成可靠的 Windows 网络隔离方案前，不把该结果标记为通过。该验收不能替代 Wi-Fi/热点切换、
+在形成可靠的 Windows 网络隔离方案前，不把该结果标记为通过。该验收暂时绕过，不阻塞 P13.1
+计时和性能工作。该验收不能替代 Wi-Fi/热点切换、
 两台设备传输或断电持久性。
+
+Windows 验收用例已经编号为 W1 至 W4，详细条件、检查项和通过条件见 `DEVELOPMENT.md`。
+Windows 条件暂未满足时，W1-Control、W2-RateLoss、W3-Outage 和 W4-Combined 保留为后续
+手工验收项，不阻塞 P13.1 的恢复性能工作。
 
 **验证命令与回退**
 
