@@ -344,6 +344,10 @@ E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-con
 [`02-invitation-security-pre-review.md`](02-invitation-security-pre-review.md)。
 低保真交互原型见 [`03-invitation-ui-prototype.md`](03-invitation-ui-prototype.md)。
 
+T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
+已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
+1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
+
 ## 2. 产品边界与当前基线
 
 当前核心发布基线为 `sendmer v0.13.0`。tag `v0.13.0` 指向 `198d650`，Release workflow
