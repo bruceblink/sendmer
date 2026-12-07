@@ -340,7 +340,7 @@ E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-con
 已冻结威胁模型、邀请信封、生命周期、回退路径和错误文案。协议样例已放入
 `tests/fixtures/invitation_*_v1.json`，并通过 `python3 tests/validate-invitation-design.py` 和
 `cargo test --locked --all-features --test invitation_design`。PAKE 实现选择、安全评审和下游 UI
-原型仍是进入实现前的未完成项。内部预审记录见
+原型的真实窗口验收仍是进入实现前的未完成项。内部预审记录见
 [`02-invitation-security-pre-review.md`](02-invitation-security-pre-review.md)。
 低保真交互原型见 [`03-invitation-ui-prototype.md`](03-invitation-ui-prototype.md)。
 
