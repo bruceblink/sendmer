@@ -338,8 +338,9 @@ croc 的优势集中在短口令、PAKE 端到端加密、relay fallback、IPv6 
 
 E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-confirmation-design.md)。当前
 已冻结威胁模型、邀请信封、生命周期、回退路径和错误文案。协议样例已放入
-`tests/fixtures/invitation_*_v1.json` 并通过 `python3 tests/validate-invitation-design.py`。PAKE
-实现选择、安全评审和下游 UI 原型仍是进入实现前的未完成项。
+`tests/fixtures/invitation_*_v1.json`，并通过 `python3 tests/validate-invitation-design.py` 和
+`cargo test --locked --all-features --test invitation_design`。PAKE 实现选择、安全评审和下游 UI
+原型仍是进入实现前的未完成项。
 
 ## 2. 产品边界与当前基线
 
