@@ -29,7 +29,7 @@ pub async fn export_atomically(
     Ok(())
 }
 
-/// Export a TM1 directory tree after validating all logical paths and payload mappings.
+/// Export a TM1 file or directory tree after validating all logical paths and payload mappings.
 #[cfg(feature = "manifest")]
 pub async fn export_manifest_atomically(
     db: &Store,
@@ -112,7 +112,7 @@ pub async fn export_manifest_atomically(
         for (target, entry) in targets.iter().rev() {
             apply_manifest_metadata(target, &entry.metadata)?;
         }
-        commit_staged_export_path(&staging_dir, output_dir, &root_path)?;
+        commit_staged_export_path(&staging_dir, output_dir, &root_path, manifest.root.kind)?;
         Ok::<PathBuf, anyhow::Error>(output_dir.join(root_path))
     }
     .await;
@@ -156,6 +156,7 @@ pub fn commit_staged_export_path(
     staging_dir: &Path,
     output_dir: &Path,
     root: &Path,
+    expected_kind: ManifestEntryKind,
 ) -> anyhow::Result<()> {
     let staged = staging_dir.join(root);
     let staged_metadata = std::fs::symlink_metadata(&staged)?;
@@ -163,10 +164,14 @@ pub fn commit_staged_export_path(
         !staged_metadata.file_type().is_symlink(),
         "staged export root must not be a symbolic link"
     );
-    anyhow::ensure!(
-        staged_metadata.is_dir(),
-        "staged export root is not a directory"
-    );
+    // The validated manifest defines the exact root type. A single-file
+    // manifest must commit a regular file, and a directory manifest must
+    // commit a directory. Neither can commit a symlink or special file.
+    let kind_matches = match expected_kind {
+        ManifestEntryKind::File => staged_metadata.is_file(),
+        ManifestEntryKind::Directory => staged_metadata.is_dir(),
+    };
+    anyhow::ensure!(kind_matches, "staged export root does not match manifest kind");
     ensure_export_root_available_path(output_dir, root)?;
     let target = output_dir.join(root);
     match std::fs::symlink_metadata(&target) {

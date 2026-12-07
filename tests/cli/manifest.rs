@@ -1,4 +1,29 @@
 use super::{RunningSend, round_trip_manifest};
+
+#[test]
+fn send_recv_manifest_commits_regular_file_root() {
+    for payload in [b"single manifest file".as_slice(), b"".as_slice()] {
+        let source = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let file = source.path().join("manifest-root.txt");
+        std::fs::write(&file, payload).unwrap();
+        let modified = filetime::FileTime::from_unix_time(1_700_000_000, 0);
+        filetime::set_file_mtime(&file, modified).unwrap();
+
+        let received = round_trip_manifest(&file, source.path(), output.path());
+
+        assert_eq!(received, output.path().join("manifest-root.txt"));
+        assert!(received.is_file());
+        assert_eq!(std::fs::read(&received).unwrap(), payload);
+        assert_eq!(std::fs::read(&file).unwrap(), payload);
+        assert_eq!(
+            filetime::FileTime::from_last_modification_time(&std::fs::metadata(&received).unwrap()),
+            modified
+        );
+        assert_eq!(std::fs::read_dir(output.path()).unwrap().count(), 1);
+    }
+}
+
 #[test]
 fn send_recv_manifest_preserves_empty_directory_and_metadata() {
     let src_dir = tempfile::tempdir().unwrap();

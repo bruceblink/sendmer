@@ -11,14 +11,14 @@ use super::support::{
     assert_cached_payload, find_staging_dir, finish_cancelled_export_cleanup, poll_once_then_drop,
 };
 use crate::core::events::{TransferErrorCode, TransferPhase, classified_transfer_error};
-#[cfg(feature = "manifest")]
-use crate::core::filesystem::export_manifest_atomically;
 #[cfg(unix)]
 use crate::core::filesystem::get_export_path;
 use crate::core::filesystem::{
     collection_root_name, commit_staged_export, create_staging_dir,
     move_staged_root_without_replacing,
 };
+#[cfg(feature = "manifest")]
+use crate::core::filesystem::{commit_staged_export_path, export_manifest_atomically};
 #[cfg(feature = "manifest")]
 use crate::core::manifest::{
     MANIFEST_ENTRY_PREFIX, ManifestEntry, ManifestEntryKind, ManifestMetadata, ManifestPath,
@@ -85,6 +85,97 @@ async fn cancelled_manifest_export_cleans_staging_after_store_shutdown() {
     let staging_dir = find_staging_dir(&output_dir);
     assert_cached_payload(&db, payload_hash, payload_size as usize, 0xa5).await;
     finish_cancelled_export_cleanup(&mut active_staging_dir, &staging_dir, &db, &output_dir).await;
+}
+
+#[cfg(feature = "manifest")]
+#[test]
+fn manifest_commit_rejects_wrong_root_kind_and_preserves_staging() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = temp.path().join("downloads");
+    std::fs::create_dir_all(&output).unwrap();
+    let staging = create_staging_dir(&output).unwrap();
+    let file = staging.join("file.txt");
+    let directory = staging.join("directory");
+    std::fs::write(&file, b"verified payload").unwrap();
+    std::fs::create_dir(&directory).unwrap();
+
+    for (root, kind) in [
+        ("file.txt", ManifestEntryKind::Directory),
+        ("directory", ManifestEntryKind::File),
+    ] {
+        let error = commit_staged_export_path(&staging, &output, Path::new(root), kind)
+            .expect_err("a mismatched root kind must not be committed");
+        assert!(error.to_string().contains("does not match manifest kind"));
+        assert!(!output.join(root).exists());
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), b"verified payload");
+    assert!(directory.is_dir());
+}
+
+#[cfg(feature = "manifest")]
+#[test]
+fn manifest_file_commit_preserves_existing_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = temp.path().join("downloads");
+    std::fs::create_dir_all(&output).unwrap();
+    let staging = create_staging_dir(&output).unwrap();
+    let root = Path::new("file.txt");
+    std::fs::write(staging.join(root), b"verified payload").unwrap();
+    std::fs::write(output.join(root), b"existing content").unwrap();
+
+    let error = commit_staged_export_path(&staging, &output, root, ManifestEntryKind::File)
+        .expect_err("a manifest file must not replace existing data");
+    let details = classified_transfer_error(&error).expect("structured target conflict");
+    assert_eq!(details.code, TransferErrorCode::TargetConflict);
+    assert_eq!(details.phase, TransferPhase::Exporting);
+    assert!(!details.retryable);
+    assert_eq!(
+        std::fs::read(output.join(root)).unwrap(),
+        b"existing content"
+    );
+    assert_eq!(
+        std::fs::read(staging.join(root)).unwrap(),
+        b"verified payload"
+    );
+}
+
+#[cfg(all(unix, feature = "manifest"))]
+#[test]
+fn manifest_commit_rejects_symlink_and_special_root() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let output = temp.path().join("downloads");
+    std::fs::create_dir_all(&output).unwrap();
+    let staging = create_staging_dir(&output).unwrap();
+    let outside = temp.path().join("outside");
+    std::fs::write(&outside, b"untouched").unwrap();
+    symlink(&outside, staging.join("link")).unwrap();
+
+    let error = commit_staged_export_path(
+        &staging,
+        &output,
+        Path::new("link"),
+        ManifestEntryKind::File,
+    )
+    .expect_err("symlink root must be rejected");
+    assert!(error.to_string().contains("must not be a symbolic link"));
+    assert!(std::fs::symlink_metadata(output.join("link")).is_err());
+
+    let fifo = staging.join("fifo");
+    use std::os::unix::ffi::OsStrExt;
+    let fifo_path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the path is a valid NUL-terminated string in a private temp dir.
+    assert_eq!(unsafe { libc::mkfifo(fifo_path.as_ptr(), 0o600) }, 0);
+    let error = commit_staged_export_path(
+        &staging,
+        &output,
+        Path::new("fifo"),
+        ManifestEntryKind::File,
+    )
+    .expect_err("special file root must be rejected");
+    assert!(error.to_string().contains("does not match manifest kind"));
+    assert!(std::fs::symlink_metadata(output.join("fifo")).is_err());
+    assert_eq!(std::fs::read(outside).unwrap(), b"untouched");
 }
 
 #[test]
