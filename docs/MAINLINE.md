@@ -314,6 +314,10 @@ croc 的优势集中在短口令、PAKE 端到端加密、relay fallback、IPv6 
 当前先做 E13.1。完成安全和交互设计后，再决定 D13.1 是否进入实现。没有安全评审和跨平台
 测试的发现功能不进入默认构建，也不改变现有 ticket 传输流程。
 
+E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-confirmation-design.md)。当前
+已冻结威胁模型、邀请信封、生命周期、回退路径和错误文案。PAKE 实现选择、安全评审、协议样例
+验证和下游 UI 原型仍是进入实现前的未完成项。
+
 ## 2. 产品边界与当前基线
 
 当前核心发布基线为 `sendmer v0.13.0`。tag `v0.13.0` 指向 `198d650`，Release workflow
