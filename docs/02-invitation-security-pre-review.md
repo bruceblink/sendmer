@@ -20,7 +20,7 @@
 | 编号 | 证据 | 作用 |
 | --- | --- | --- |
 | E13.1-D1 | `docs/01-invitation-confirmation-design.md` | 威胁模型、状态机、字段、交互和回退路径 |
-| E13.1-D2 | `tests/fixtures/invitation_*_v1.json` | discovery、QR 和 Ticket 载荷样例 |
+| E13.1-D2 | `tests/fixtures/invitation_*_v1.json` | discovery、QR、Ticket 载荷和设备指纹样例 |
 | E13.1-T1 | `tests/validate-invitation-design.py` | JSON、长度和脱敏边界检查 |
 | E13.1-T2 | `tests/invitation_design.rs` | Cargo 测试入口和字段边界检查 |
 
@@ -30,7 +30,7 @@
 | --- | --- | --- | --- |
 | 发现数据泄露 Ticket | discovery 和 QR 不携带 Ticket，Ticket 通过加密载荷交付 | E13.1-D1、D2、T1、T2 | 设计覆盖，待适配器实现 |
 | 邀请重放 | UUIDv4、10 分钟默认期限、单次使用、发送方状态检查 | E13.1-D1、T1、T2 | 设计覆盖，待状态机测试 |
-| 局域网中间人 | 临时公钥指纹、PAKE transcript 绑定、双方确认 | E13.1-D1 | PAKE 参数和实现待独立评审 |
+| 局域网中间人 | 临时公钥指纹、PAKE transcript 绑定、双方确认 | E13.1-D1、D2、T1 | PAKE 参数和实现待独立评审 |
 | 复制 QR 后抢先接收 | 发送方查看接收设备临时指纹并确认后交付 Ticket | E13.1-D1 | 交互测试待完成 |
 | 短口令猜测 | 固定六词口令、PAKE、5 次/60 秒和 20 次累计失败限制 | E13.1-D1 | 参数待密码方案评审 |
 | 超大输入消耗资源 | discovery 2 KiB、QR 8 KiB、PAKE offer 4 KiB、端点数量和长度上限 | E13.1-D2、T1、T2 | 样例边界已验证 |

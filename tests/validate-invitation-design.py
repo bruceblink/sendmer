@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
 import re
+import uuid
 from pathlib import Path
 
 
@@ -43,6 +46,7 @@ def main() -> None:
     discovery = read_fixture("invitation_discovery_v1.json")
     qr = read_fixture("invitation_qr_v1.json")
     ticket_payload = read_fixture("invitation_ticket_payload_v1.json")
+    fingerprint_vector = read_fixture("invitation_fingerprint_vector_v1.json")
 
     check_common(discovery)
     check_common(qr)
@@ -64,7 +68,22 @@ def main() -> None:
     assert HEX_64.fullmatch(str(ticket_payload["content_hash"]))
     assert isinstance(ticket_payload["ticket"], str) and ticket_payload["ticket"]
 
-    print("invitation design fixtures: 3 valid samples, redaction and size checks passed")
+    assert fingerprint_vector["schema_version"] == 1
+    assert fingerprint_vector["domain"] == "sendmer/invitation-fingerprint/v1"
+    invitation_id = uuid.UUID(str(fingerprint_vector["invitation_id"]))
+    public_key = base64.urlsafe_b64decode(
+        str(fingerprint_vector["sender_ephemeral_public_key"]) + "=="
+    )
+    material = (
+        str(fingerprint_vector["domain"]).encode("utf-8")
+        + invitation_id.bytes
+        + public_key
+    )
+    expected = hashlib.sha256(material).hexdigest()
+    assert expected == fingerprint_vector["fingerprint"]
+    assert len(expected) == 64
+
+    print("invitation design fixtures: 3 samples and 1 fingerprint vector passed")
 
 
 if __name__ == "__main__":

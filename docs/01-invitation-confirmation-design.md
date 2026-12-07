@@ -19,6 +19,8 @@
 设备指纹输入固定为 `SHA-256(UTF-8("sendmer/invitation-fingerprint/v1") || invitation_id 的 16
 字节 || sender_ephemeral_public_key)`。列表显示前 12 个十六进制字符，详情页显示完整 64 个
 字符。指纹使用本次邀请的临时公钥，不表示长期设备身份。
+固定向量位于 `tests/fixtures/invitation_fingerprint_vector_v1.json`，校验脚本会验证 UUID 字节序、
+Base64url 解码和 SHA-256 结果。
 
 ## 1. 目标和范围
 
@@ -250,7 +252,7 @@ Core 返回可重试失败时，接收方继续使用当前已认证会话中的
 - 交互原型覆盖发送方发布、接收方核对、内容确认、拒绝、过期、重复邀请和恢复失败。
 - 真实设备测试覆盖两台设备、局域网断网、拒绝确认、过期和重复邀请。测试日志经过脱敏。
 
-协议样例保存在 `tests/fixtures/invitation_*_v1.json`。样例字段、脱敏边界和长度限制使用
+协议样例和指纹向量保存在 `tests/fixtures/invitation_*_v1.json`。样例字段、脱敏边界和长度限制使用
 `python3 tests/validate-invitation-design.py` 检查。该脚本验证设计样例，不代表 Core 已经实现
 邀请协议。
 

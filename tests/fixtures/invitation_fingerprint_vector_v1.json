@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "domain": "sendmer/invitation-fingerprint/v1",
+  "invitation_id": "b8a6e2d4-3f6b-4d84-b7d8-2c7b9f5a1e30",
+  "sender_ephemeral_public_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "fingerprint": "27f00f97b1d4c369c7d693dbbbf31367e8130dd7e084f027e2400b7ade905dcd"
+}

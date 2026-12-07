@@ -59,6 +59,8 @@ jobs:
         run: bash ./tests/release-assets.sh
       - name: release notes contract
         run: python3 ./tests/release-notes.py
+      - name: invitation design fixture validation
+        run: python3 ./tests/validate-invitation-design.py
       - name: shell installer target validation
         run: bash ./tests/install-target.sh
 
