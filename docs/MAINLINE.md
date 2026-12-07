@@ -274,6 +274,23 @@ store 逻辑字节 1,078,992,832。十万文件、每个 1 字节、1 次检查�
 macOS 主机缺少 MSVC C 编译器和 `ml64.exe` 阻塞，不能作为完整 Windows 编译或运行证据。独立的
 `windows-sys 0.61.2` API 检查已通过。Windows 原生采样和跨平台结果核对仍待专用平台执行。
 
+**R13.1 当前验收（2026-12-08）**：macOS ARM64、Rust 1.100.1 已执行真实 relay 和本机 UDP
+弱网用例。`SENDMER_RELAY_SMOKE=1 cargo test --locked --all-features --test relay_smoke -- --ignored`
+通过，relay-only Ticket 往返文件成功，运行时间 6.63 秒。`SENDMER_WEAK_NETWORK_SMOKE=1 cargo
+test --locked --all-features --test weak_network_smoke throttled_relay_transfer_recovers_after_sender_restart
+-- --ignored` 通过，运行时间 25.85 秒。测试确认发送方重启后 Ticket hash 和节点标识保持一致，接收方
+完成导出且内容一致。
+
+本机 UDP 基线的 10 个用例通过，包含单文件和 TM1 目录。配置使用 seed `21`、1 MiB 载荷、
+双向 3% 丢包、下行 256 KiB/s 限速、固定 75 ms 单向延迟、50–100 ms 抖动和 15 秒双向断网。
+所有用例输出相同的 BLAKE3 `696629d7b9e50215bf202da7e15c1558ba7b890aef43137eefa21312db681b71`，
+接收缓存完成后为空。基础弱网组运行 86.57 秒，延迟和组合故障组运行 214.96 秒。组合断网用例
+均记录恢复后的首个数据包、重试次数、实际转发字节和故障期间丢弃字节。
+
+这些结果证明当前测试环境中的 relay 路径、发送方重启恢复、局域网故障注入、内容完整性和缓存
+清理流程。真实两台设备的 Wi-Fi/热点切换、Windows 原生资源采样、跨平台断电持久性和独立的
+缺失范围传输统计仍待专用平台或专用采集实现。
+
 每个方向都需要建立独立提交、验证命令、未执行项和回滚边界。涉及 AlterSendmer 的工作必须先
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游
 适配清单，再开始实现。
