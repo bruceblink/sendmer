@@ -351,6 +351,8 @@ T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-
 I13.1 互通与移动端评估见 [`05-interoperability-mobile-evaluation.md`](05-interoperability-mobile-evaluation.md)。
 当前结论是先做 LocalSend discovery 只读适配器和 QR 回退，移动端先验收前台单次传输。完整
 LocalSend transfer、移动端后台恢复和跨平台发布仍需独立立项与真实设备矩阵。
+A13.1 局域网发现适配器评估见 [`06-local-discovery-adapter-evaluation.md`](06-local-discovery-adapter-evaluation.md)。
+首批候选范围为 IPv4 multicast、HTTP 回退、手工地址和 QR，安全评审和真实设备矩阵通过后再进入实现。
 
 E13.1 指纹向量和 CI 校验步骤已由 [GitHub Actions run 47930605161](https://github.com/bruceblink/sendmer/actions/runs/47930605161)
 回读通过，运行提交为 `d7213e6`。Windows MSVC/GNU、Linux x86_64/ARM64、macOS ARM64 和
