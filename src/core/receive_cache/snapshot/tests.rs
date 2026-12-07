@@ -2,9 +2,15 @@ use super::*;
 use iroh_blobs::api::proto::Bitfield;
 use iroh_blobs::format::collection::Collection;
 use iroh_blobs::protocol::{ChunkRanges, ChunkRangesSeq};
+use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::{Hash, HashAndFormat};
-#[cfg(unix)]
 use std::time::Instant;
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::FILETIME;
+#[cfg(windows)]
+use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 fn sample_record(key: &str) -> RecoveryRecord {
     let mut snapshot = RecoverySnapshot::new(Role::Receiver, TransferSessionId::new());
@@ -370,7 +376,6 @@ async fn failed_checkpoint_write_cannot_mark_complete() {
     store.shutdown().await.unwrap();
 }
 
-#[cfg(unix)]
 /// 递归统计测试目录的普通文件逻辑长度，跳过符号链接和特殊文件。
 fn directory_bytes(path: &std::path::Path) -> u64 {
     std::fs::read_dir(path)
@@ -403,6 +408,35 @@ fn process_cpu_micros() -> u128 {
     micros(usage.ru_utime) + micros(usage.ru_stime)
 }
 
+#[cfg(windows)]
+fn process_cpu_micros() -> u128 {
+    let mut creation = FILETIME::default();
+    let mut exit = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // 安全边界：Windows API 将四个 FILETIME 写入调用方提供的结构体。
+    let result = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(result, 0, "GetProcessTimes failed");
+    let micros = |time: FILETIME| {
+        let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        u128::from(ticks / 10)
+    };
+    micros(kernel) + micros(user)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn process_cpu_micros() -> u128 {
+    0
+}
+
 #[cfg(unix)]
 fn process_peak_rss_bytes() -> u64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
@@ -419,14 +453,31 @@ fn process_peak_rss_bytes() -> u64 {
     }
 }
 
+#[cfg(windows)]
+fn process_peak_rss_bytes() -> u64 {
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..PROCESS_MEMORY_COUNTERS::default()
+    };
+    let size = counters.cb;
+    // 安全边界：Windows API 将进程工作集计数写入已初始化的结构体。
+    let result = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+    assert_ne!(result, 0, "GetProcessMemoryInfo failed");
+    counters.PeakWorkingSetSize as u64
+}
+
+#[cfg(not(any(unix, windows)))]
+fn process_peak_rss_bytes() -> u64 {
+    0
+}
+
 /// 测量真实恢复检查点成本。常规测试不依赖该基准的耗时结果。
-#[cfg(unix)]
 #[tokio::test]
 #[ignore = "explicit P13.1 resource benchmark"]
 async fn recovery_checkpoint_resource_baseline() {
     let bytes = std::env::var("SENDMER_BENCH_RECOVERY_BYTES")
         .ok()
-        .and_then(|value| value.parse::<usize>().ok())
+        .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(1024 * 1024);
     let iterations = std::env::var("SENDMER_BENCH_RECOVERY_ITERATIONS")
@@ -434,22 +485,59 @@ async fn recovery_checkpoint_resource_baseline() {
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(8);
+    let file_count = std::env::var("SENDMER_BENCH_RECOVERY_FILES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1);
+    let file_bytes = std::env::var("SENDMER_BENCH_RECOVERY_FILE_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or_else(|| bytes.div_ceil(file_count as u64));
     let cache_dir = tempfile::tempdir().unwrap();
     let store_dir = tempfile::tempdir().unwrap();
-    let store = iroh_blobs::store::fs::FsStore::load(store_dir.path())
-        .await
-        .unwrap();
-    let payload = vec![0x5a_u8; bytes];
-    let tag = store.add_bytes(payload).temp_tag().await.unwrap();
-    let local = store
-        .remote()
-        .local(HashAndFormat::raw(tag.hash()))
-        .await
-        .unwrap();
+    let store = FsStore::load(store_dir.path()).await.unwrap();
+    let (local, layout) = if file_count == 1 {
+        let payload = vec![0x5a_u8; usize::try_from(file_bytes).unwrap()];
+        let tag = store.add_bytes(payload).temp_tag().await.unwrap();
+        (
+            store
+                .remote()
+                .local(HashAndFormat::raw(tag.hash()))
+                .await
+                .unwrap(),
+            None,
+        )
+    } else {
+        let mut collection = Collection::default();
+        let mut tags = Vec::with_capacity(file_count);
+        let mut sizes = Vec::with_capacity(file_count);
+        for index in 0..file_count {
+            let payload = vec![0x5a_u8; usize::try_from(file_bytes).unwrap()];
+            let tag = store.add_bytes(payload).temp_tag().await.unwrap();
+            collection.push(format!("file-{index:08}.bin"), tag.hash());
+            tags.push(tag);
+            sizes.push(file_bytes);
+        }
+        let root = collection.store(&store).await.unwrap();
+        drop(tags);
+        (
+            store
+                .remote()
+                .local(HashAndFormat::hash_seq(root.hash()))
+                .await
+                .unwrap(),
+            Some(sizes),
+        )
+    };
     assert!(local.is_complete());
     store.sync_db().await.unwrap();
     let mut journal =
         RecoveryJournal::open_enabled(cache_dir.path(), 3600, TransferSessionId::new()).unwrap();
+    if let Some(sizes) = layout {
+        journal.set_layout(sizes.into());
+    }
     let cpu_before = process_cpu_micros();
     let started = Instant::now();
     let mut peak_cache = 0_u64;
@@ -462,8 +550,9 @@ async fn recovery_checkpoint_resource_baseline() {
     let elapsed = started.elapsed();
     let cpu_micros = process_cpu_micros().saturating_sub(cpu_before);
     println!(
-        "recovery_checkpoint bytes={} iterations={} total_ms={:.3} avg_ms={:.3} cpu_ms={:.3} peak_rss_bytes={} peak_cache_bytes={} peak_store_bytes={} peak_disk_bytes={}",
-        bytes,
+        "recovery_checkpoint files={} file_bytes={} iterations={} total_ms={:.3} avg_ms={:.3} cpu_ms={:.3} peak_rss_bytes={} peak_cache_bytes={} peak_store_bytes={} peak_disk_bytes={}",
+        file_count,
+        file_bytes,
         iterations,
         elapsed.as_secs_f64() * 1_000.0,
         elapsed.as_secs_f64() * 1_000.0 / iterations as f64,

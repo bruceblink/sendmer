@@ -257,8 +257,19 @@ SENDMER_BENCH_RECOVERY_BYTES=1048576 SENDMER_BENCH_RECOVERY_ITERATIONS=8 \
 `sendmer::recovery_benchmark` tracing target 分别记录 `local`、`sync_db` 和 `journal` 的微秒耗时。
 默认运行不输出这些测量日志。该记录用于拆分恢复检查点成本，不改变超时、重试和快照写入行为。
 
-P13.1 当前完成项包括 sender 规模基线、Unix 恢复检查点资源基准和恢复阶段分段计时。剩余工作是
-完整接收缓存布局的大档位、1 GiB 与十万文件规模、Windows 资源采样和跨平台结果核对。
+P13.1 当前完成项包括 sender 规模基线、恢复检查点资源基准和恢复阶段分段计时。恢复检查点基准
+已支持通过 `SENDMER_BENCH_RECOVERY_FILES` 与 `SENDMER_BENCH_RECOVERY_FILE_BYTES` 构造多文件
+Collection，并保留 `SENDMER_BENCH_RECOVERY_BYTES` 的单 blob 兼容路径。Windows 目标使用
+`GetProcessTimes` 和 `GetProcessMemoryInfo` 采集进程 CPU 时间与峰值工作集。资源采样结果只作为
+同一系统和工具链的比较数据，不表示系统级内存上限或跨平台结论。
+
+**P13.1 基准补充（2026-12-08）**：macOS ARM64、Rust 1.100.1 的 4 个文件、每个 4 KiB、2 次
+检查点演练通过。输出为平均 7.905 ms、进程 CPU 0.809 ms、峰值 RSS 20,725,184 字节、缓存
+逻辑字节 280、store 逻辑字节 1,056,768。单 blob 1 MiB、2 次检查点演练也通过，平均 7.940 ms。
+`cargo fmt`、严格 Clippy、全功能测试编译和恢复快照单元测试通过。Windows 目标交叉检查受当前
+macOS 主机缺少 MSVC C 编译器和 `ml64.exe` 阻塞，不能作为完整 Windows 编译或运行证据。独立的
+`windows-sys 0.61.2` API 检查已通过。1 GiB、十万文件、Windows 原生采样和跨平台结果核对仍待
+专用平台执行。
 
 每个方向都需要建立独立提交、验证命令、未执行项和回滚边界。涉及 AlterSendmer 的工作必须先
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游
