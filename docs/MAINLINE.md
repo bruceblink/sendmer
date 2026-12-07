@@ -342,6 +342,7 @@ E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-con
 `cargo test --locked --all-features --test invitation_design`。PAKE 实现选择、安全评审和下游 UI
 原型仍是进入实现前的未完成项。内部预审记录见
 [`02-invitation-security-pre-review.md`](02-invitation-security-pre-review.md)。
+低保真交互原型见 [`03-invitation-ui-prototype.md`](03-invitation-ui-prototype.md)。
 
 ## 2. 产品边界与当前基线
 
