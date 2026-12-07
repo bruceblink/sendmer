@@ -106,16 +106,16 @@ multicast 和 HTTP 注册只发送公开字段。信封不包含 Ticket、短口
 ```json
 {
   "schema_version": 1,
-  "invitation_id": "01JINVITE000000000000000001",
+  "invitation_id": "b8a6e2d4-3f6b-4d84-b7d8-2c7b9f5a1e30",
   "expires_at_ms": 1790000000000,
   "sender_label": "Office Mac",
-  "device_fingerprint": "9c4e7a...64 hex chars",
+  "device_fingerprint": "9c4e7a12d4c3f7a9b5e4c1d2f0a8b7c6e5d4c3b2a1908f7e6d5c4b3a29181716",
   "protocol": "sendmer-invite-v1",
   "control_port": 53318
 }
 ```
 
-`invitation_id` 使用随机 128 位值的规范字符串。`sender_label` 最多 32 个 Unicode 标量值，
+`invitation_id` 使用随机 UUIDv4 的规范字符串。`sender_label` 最多 32 个 Unicode 标量值，
 只用于列表展示。`control_port` 只表示邀请适配器的连接端口，不能推导 Ticket。发现消息必须
 限制为 2 KiB。超出限制或字段类型错误时丢弃，并记录稳定错误类别。
 
@@ -128,14 +128,14 @@ QR 数据包含一次性连接所需的公开 PAKE 初始消息和控制端点�
 ```json
 {
   "schema_version": 1,
-  "invitation_id": "01JINVITE000000000000000001",
+  "invitation_id": "b8a6e2d4-3f6b-4d84-b7d8-2c7b9f5a1e30",
   "expires_at_ms": 1790000000000,
   "sender_label": "Office Mac",
-  "device_fingerprint": "9c4e7a...64 hex chars",
+  "device_fingerprint": "9c4e7a12d4c3f7a9b5e4c1d2f0a8b7c6e5d4c3b2a1908f7e6d5c4b3a29181716",
   "control_endpoints": ["https://192.0.2.10:53318"],
-  "pake_offer": "base64url-public-message",
+  "pake_offer": "U0VORE1FUi1QQUtFLU9GRkVS",
   "secret_mode": "qr",
-  "qr_secret": "base64url-128-bit-single-use-secret"
+  "qr_secret": "Y3Jvc3Mtc2Vzc2lvbi1xci1zZWNyZXQ"
 }
 ```
 
@@ -155,12 +155,12 @@ PAKE 双方使用用途字符串 `sendmer/invitation/v1`、`invitation_id`、双
 ```json
 {
   "schema_version": 1,
-  "invitation_id": "01JINVITE000000000000000001",
+  "invitation_id": "b8a6e2d4-3f6b-4d84-b7d8-2c7b9f5a1e30",
   "root_kind": "directory",
   "file_count": 12,
   "total_size_bytes": 1048576,
-  "content_hash": "blake3-hex",
-  "ticket": "opaque-sendmer-ticket"
+  "content_hash": "696629d7b9e50215bf202da7e15c1558ba7b890aef43137eefa21312db681b71",
+  "ticket": "ZW5jcnlwdGVkLXNlbmRtZXItdGlja2V0"
 }
 ```
 
@@ -249,6 +249,10 @@ Core 返回可重试失败时，接收方继续使用当前已认证会话中的
 - English 和简体中文错误文案固定，其他 locale 通过完整性检查。
 - 交互原型覆盖发送方发布、接收方核对、内容确认、拒绝、过期、重复邀请和恢复失败。
 - 真实设备测试覆盖两台设备、局域网断网、拒绝确认、过期和重复邀请。测试日志经过脱敏。
+
+协议样例保存在 `tests/fixtures/invitation_*_v1.json`。样例字段、脱敏边界和长度限制使用
+`python3 tests/validate-invitation-design.py` 检查。该脚本验证设计样例，不代表 Core 已经实现
+邀请协议。
 
 安全评审未通过前不新增 Core API，不把发现结果当作可信设备，不把短口令作为长期授权，
 不进入默认构建。

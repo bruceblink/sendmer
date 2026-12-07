@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "invitation_id": "b8a6e2d4-3f6b-4d84-b7d8-2c7b9f5a1e30",
+  "expires_at_ms": 1790000000000,
+  "sender_label": "Office Mac",
+  "device_fingerprint": "9c4e7a12d4c3f7a9b5e4c1d2f0a8b7c6e5d4c3b2a1908f7e6d5c4b3a29181716",
+  "protocol": "sendmer-invite-v1",
+  "control_port": 53318
+}
