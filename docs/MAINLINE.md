@@ -348,6 +348,10 @@ T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
 
+I13.1 互通与移动端评估见 [`05-interoperability-mobile-evaluation.md`](05-interoperability-mobile-evaluation.md)。
+当前结论是先做 LocalSend discovery 只读适配器和 QR 回退，移动端先验收前台单次传输。完整
+LocalSend transfer、移动端后台恢复和跨平台发布仍需独立立项与真实设备矩阵。
+
 ## 2. 产品边界与当前基线
 
 当前核心发布基线为 `sendmer v0.13.0`。tag `v0.13.0` 指向 `198d650`，Release workflow
