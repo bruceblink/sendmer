@@ -352,6 +352,10 @@ I13.1 互通与移动端评估见 [`05-interoperability-mobile-evaluation.md`](0
 当前结论是先做 LocalSend discovery 只读适配器和 QR 回退，移动端先验收前台单次传输。完整
 LocalSend transfer、移动端后台恢复和跨平台发布仍需独立立项与真实设备矩阵。
 
+E13.1 指纹向量和 CI 校验步骤已由 [GitHub Actions run 47930605161](https://github.com/bruceblink/sendmer/actions/runs/47930605161)
+回读通过，运行提交为 `d7213e6`。Windows MSVC/GNU、Linux x86_64/ARM64、macOS ARM64 和
+Rust 1.91 API contract 作业均完成；macOS ARM64 nightly 重跑也已纳入该次结果。
+
 ## 2. 产品边界与当前基线
 
 当前核心发布基线为 `sendmer v0.13.0`。tag `v0.13.0` 指向 `198d650`，Release workflow
