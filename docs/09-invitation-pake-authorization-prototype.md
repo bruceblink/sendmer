@@ -69,7 +69,12 @@ cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test excha
 cargo clippy --locked --manifest-path tests/pake-prototype/Cargo.toml --all-targets -- -D warnings
 ```
 
-## 4. 下一切片
+## 4. 后续切片
+
+[PR #24](https://github.com/bruceblink/sendmer/pull/24) 已合并。普通 CI 的 Rust 工具链
+下载超时经单 job 重跑恢复，20/20；专项 4/4。后续 SMI3 的真实摘要、Ticket 交付和文件
+传输验收见 [10-invitation-pake-live-ticket-validation.md](10-invitation-pake-live-ticket-validation.md)。
+本文件保留 SMI2 合成授权的历史验收。
 
 使用真实 sendmer sender 所有的 Ticket 替换合成载荷，接收端经本机 PAKE、双方确认及
 一次性交付后调用现有 receive 接口，验证真实文件导出和持久缓存清理。

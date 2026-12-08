@@ -1,5 +1,5 @@
 //! Isolated cryptographic proof of concept, not a production invitation adapter.
-//! No network listener, live Ticket, user-secret input, or exported API.
+//! Local test peers and synthetic fixture shares only; no production entry point.
 //! SPAKE2 arithmetic and confirmation are provided by the RFC 9382 library.
 
 #![forbid(unsafe_code)]
@@ -21,6 +21,8 @@ use zeroize::Zeroizing;
 
 const CONTEXT_DOMAIN: &[u8] = b"sendmer/invitation-context/v1\0";
 const KEY_DOMAIN: &[u8] = b"sendmer/invitation-ticket-key/v1\0";
+const SUMMARY_KEY_DOMAIN: &[u8] = b"sendmer/invitation-summary-key/v1\0";
+const MAX_SUMMARY_PAYLOAD: usize = 512;
 const SALT_DOMAIN: &[u8] = b"sendmer/invitation-password/v1\0";
 const MAX_TICKET_PAYLOAD: usize = 4096;
 const TAG_BYTES: usize = 16;
@@ -135,7 +137,13 @@ impl Pending {
         let binding = self.context.bytes();
         let prk = HkdfSha256::extract(&binding, self.output.session_key.as_bytes());
         let key = HkdfSha256::expand(&prk, KEY_DOMAIN, 16).map_err(|_| Error::Key)?;
-        Ok(Confirmed { key, binding })
+        let summary_key =
+            HkdfSha256::expand(&prk, SUMMARY_KEY_DOMAIN, 16).map_err(|_| Error::Key)?;
+        Ok(Confirmed {
+            key,
+            summary_key: Some(summary_key),
+            binding,
+        })
     }
 }
 
@@ -173,6 +181,7 @@ fn exchange(
 
 struct Confirmed {
     key: Zeroizing<Vec<u8>>,
+    summary_key: Option<Zeroizing<Vec<u8>>>,
     binding: Vec<u8>,
 }
 
@@ -194,48 +203,68 @@ fn confirm_pair(a: Pending, b: Pending) -> Result<(Receiver, Sender), Error> {
     Ok((receiver, sender))
 }
 
+fn seal_payload(key: &[u8], binding: &[u8], plaintext: &[u8], max: usize) -> Result<Sealed, Error> {
+    if plaintext.is_empty() || plaintext.len() > max {
+        return Err(Error::PayloadSize);
+    }
+    let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| Error::Key)?;
+    let mut nonce = [0_u8; 12];
+    getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: binding,
+            },
+        )
+        .map_err(|_| Error::Ciphertext)?;
+    Ok(Sealed { nonce, ciphertext })
+}
+
+fn open_payload(
+    key: &[u8],
+    binding: &[u8],
+    sealed: Sealed,
+    max: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    if sealed.ciphertext.len() <= TAG_BYTES || sealed.ciphertext.len() > max + TAG_BYTES {
+        return Err(Error::PayloadSize);
+    }
+    let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| Error::Key)?;
+    cipher
+        .decrypt(
+            Nonce::from_slice(&sealed.nonce),
+            Payload {
+                msg: &sealed.ciphertext,
+                aad: binding,
+            },
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Ciphertext)
+}
+
 impl Sender {
-    // Consume the authenticated delivery capability. A new encrypted handoff
-    // must use a new authenticated attempt/key, not reuse this state.
+    // Separate purpose-derived keys, each consumed even on failure.
+    fn seal_summary(&mut self, plaintext: &[u8]) -> Result<Sealed, Error> {
+        let key = self.0.summary_key.take().ok_or(Error::Key)?;
+        seal_payload(&key, &self.0.binding, plaintext, MAX_SUMMARY_PAYLOAD)
+    }
+
     fn seal(self, plaintext: &[u8]) -> Result<Sealed, Error> {
-        if plaintext.is_empty() || plaintext.len() > MAX_TICKET_PAYLOAD {
-            return Err(Error::PayloadSize);
-        }
-        let cipher = Aes128Gcm::new_from_slice(&self.0.key).map_err(|_| Error::Key)?;
-        let mut nonce = [0_u8; 12];
-        getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
-        let ciphertext = cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: plaintext,
-                    aad: &self.0.binding,
-                },
-            )
-            .map_err(|_| Error::Ciphertext)?;
-        Ok(Sealed { nonce, ciphertext })
+        seal_payload(&self.0.key, &self.0.binding, plaintext, MAX_TICKET_PAYLOAD)
     }
 }
 
 impl Receiver {
-    // The receiver is consumed even on failure: no retry with the same key.
+    fn open_summary(&mut self, sealed: Sealed) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let key = self.0.summary_key.take().ok_or(Error::Key)?;
+        open_payload(&key, &self.0.binding, sealed, MAX_SUMMARY_PAYLOAD)
+    }
+
+    // Consume the authenticated delivery capability, including on failure.
     fn open(self, sealed: Sealed) -> Result<Zeroizing<Vec<u8>>, Error> {
-        if sealed.ciphertext.len() <= TAG_BYTES
-            || sealed.ciphertext.len() > MAX_TICKET_PAYLOAD + TAG_BYTES
-        {
-            return Err(Error::PayloadSize);
-        }
-        let cipher = Aes128Gcm::new_from_slice(&self.0.key).map_err(|_| Error::Key)?;
-        cipher
-            .decrypt(
-                Nonce::from_slice(&sealed.nonce),
-                Payload {
-                    msg: &sealed.ciphertext,
-                    aad: &self.0.binding,
-                },
-            )
-            .map(Zeroizing::new)
-            .map_err(|_| Error::Ciphertext)
+        open_payload(&self.0.key, &self.0.binding, sealed, MAX_TICKET_PAYLOAD)
     }
 }
 
@@ -424,4 +453,31 @@ fn payload_limits_fail_closed() {
         ciphertext: vec![0; MAX_TICKET_PAYLOAD + TAG_BYTES + 1],
     };
     assert!(matches!(receiver.open(oversized), Err(Error::PayloadSize)));
+}
+
+#[test]
+fn summary_key_is_distinct_and_one_shot() {
+    let (mut receiver, mut sender) = test_pair();
+    let sealed = sender.seal_summary(b"approved summary").unwrap();
+    assert_eq!(
+        &*receiver.open_summary(sealed).unwrap(),
+        b"approved summary"
+    );
+    assert!(matches!(sender.seal_summary(b"again"), Err(Error::Key)));
+    assert!(matches!(
+        receiver.open_summary(Sealed {
+            nonce: [0; 12],
+            ciphertext: vec![0; 29]
+        }),
+        Err(Error::Key)
+    ));
+    assert_eq!(
+        &*receiver.open(sender.seal(b"ticket").unwrap()).unwrap(),
+        b"ticket"
+    );
+    let (mut receiver, sender) = test_pair();
+    assert!(matches!(
+        receiver.open_summary(sender.seal(b"wrong key").unwrap()),
+        Err(Error::Ciphertext)
+    ));
 }
