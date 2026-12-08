@@ -61,6 +61,8 @@ jobs:
         run: python3 ./tests/release-notes.py
       - name: invitation design fixture validation
         run: python3 ./tests/validate-invitation-design.py
+      - name: recovery benchmark evidence runner regression
+        run: python3 -B tests/recovery-benchmark-runner.py
       - name: shell installer target validation
         run: bash ./tests/install-target.sh
 

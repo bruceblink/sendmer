@@ -274,6 +274,31 @@ store 逻辑字节 1,078,992,832。十万文件、每个 1 字节、1 次检查�
 macOS 主机缺少 MSVC C 编译器和 `ml64.exe` 阻塞，不能作为完整 Windows 编译或运行证据。独立的
 `windows-sys 0.61.2` API 检查已通过。Windows 原生采样和跨平台结果核对仍待专用平台执行。
 
+**P13.1 原生资源基准契约修订（2026-12-08）**：在 v0.13.1 开发主线上补齐 Windows 实测入口。
+既有多文件检查点 fixture 仅将 payload 大小传入布局，未包括 Collection 元数据子 blob，
+因而不能证明其检查点覆盖完整逻辑坐标。修订只影响测试：补齐真实元数据长度，核对
+root hash sequence 与全部子 blob 逻辑长度，保留根 TempTag，并在每次检查点后验证
+完整提交证明；目录统计遇到读取或元数据错误即失败。生产恢复代码、同步屏障和协议不变。
+
+新基准标识为 `complete-collection-layout-v2`。此前多文件测量保留为历史结果，不直接与
+新契约比较。十万文件是十万个逻辑 Collection 条目，payload 内容相同，可发生 blob 去重；
+它不是十万个独立 payload 的导入成本或磁盘文件数量基准。计时包含检查点调用及逐次目录
+逻辑长度采样，不包含初始导入和 sync_db。RSS 为单独测试进程的生命周期峰值，
+Windows 为峰值工作集；磁盘合计为 cache 和 store 各自采样峰值之和，并非分配块数或
+精确同时峰值。不以这些值推断网络吞吐、跨平台性能排名或断电持久性。
+
+使用 `python -B scripts/run-recovery-benchmark.py <fresh-output-directory> --profile baseline`
+执行 1 MiB 单文件（2 次检查点）、1 GiB 单文件（1 次）和十万 1 字节逻辑文件（1 次）。
+`--profile smoke` 仅执行四文件 4 KiB 与 1 MiB 小规模验证。输出目录必须为仓库之外的新目录。
+运行器从 Cargo JSON 取得唯一库测试二进制，每个负载独立执行精确的 ignored 测试；
+核对实际用例数量、退出状态、负载参数、指标及日志 SHA-256，记录源码提交、树、工具链、
+原生 host 与二进制摘要。保留失败报告，不以耗时阈值代替正确性验收。
+
+独立工作流 `.github/workflows/recovery-benchmark.yml` 在 Windows MSVC 原生 runner 执行
+三个规模，仅相关 PR 和手动 dispatch 触发，避免每次普通 CI 重跑大规模实验。
+Windows 必须以当前候选的实际工件通过为准；编译或其他平台结果不能代替该验收。
+本轮不改变发行版本，不进入后续邀请、发现或客户端实现阶段。
+
 **R13.1 当前验收（2026-12-08）**：macOS ARM64、Rust 1.100.1 已执行真实 relay 和本机 UDP
 弱网用例。`SENDMER_RELAY_SMOKE=1 cargo test --locked --all-features --test relay_smoke -- --ignored`
 通过，relay-only Ticket 往返文件成功，运行时间 6.63 秒。`SENDMER_WEAK_NETWORK_SMOKE=1 cargo

@@ -102,6 +102,29 @@ cargo test -q
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
+## P13.1 原生恢复资源基准
+
+在 Rust stable 的原生环境运行，不需要额外 Python 依赖。先使用小规模演练：
+
+```bash
+python3 -B scripts/run-recovery-benchmark.py /tmp/sendmer-recovery-smoke --profile smoke
+```
+
+Windows MSVC 的完整三规模基准：
+
+```powershell
+python -B scripts/run-recovery-benchmark.py "$env:TEMP/sendmer-recovery-baseline" --profile baseline --expected-host x86_64-pc-windows-msvc
+```
+
+每次使用仓库之外的新输出目录，不覆盖以前的工件。完整基准包括 1 GiB 内存载荷和十万逻辑文件；
+需要足够的可用内存与磁盘空间。独立的 GitHub Actions 工作流 **P13.1 native recovery benchmark**
+可以在 Windows 原生 runner 手动执行。相关 PR 会自动触发一次同样的验收。
+
+检查 `report.json`、`build.log` 和每个负载的原始日志。报告记录运行状态、源码/工具链身份、
+日志摘要、检查点耗时、CPU、峰值 RSS/工作集、缓存和 store 逻辑字节。退出非零、超时、零测试、
+负载不匹配或指标不一致均为失败。不要将十万同内容逻辑条目解释为十万独立 payload，
+不要将检查点与采样耗时解释为文件传输吞吐。完整测量范围见 [主线计划 P13.1](docs/MAINLINE.md)。
+
 ## Windows 原生弱网验收
 
 该验收使用 Windows 原生进程和本机 UDP 转发器。测试会注入限速、丢包、固定延迟、抖动和
