@@ -438,8 +438,25 @@ E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-con
 成功、失败和身份为合成输入，不能将此测试作为运行时身份认证或协议安全证据。
 生产实现还须处理认证超时、异步结果关联、加密交付失败以及密钥和 Ticket 生命周期。
 已在 Linux x86_64、Rust 1.99.1 运行 12/12 状态机测试并通过该目标 Clippy。
-当前切片待完整 CI 和普通代码审查；后续优先冻结 PAKE 方案、规范化绑定及跨实现测试向量。
-本轮不增加生产模块、依赖或公开 API。
+[PR #21](https://github.com/bruceblink/sendmer/pull/21) 已完成普通代码复核及 Rebase 合并；
+[候选 CI 47977037814](https://github.com/bruceblink/sendmer/actions/runs/47977037814)
+和 [合并后 CI 47978184108](https://github.com/bruceblink/sendmer/actions/runs/47978184108)
+均为 20/20 通过。合并提交 d9983c9603ac629cd5092c6ed911e3f015dcfc6d，
+代码树 dbb8ad181c4ca00db320b3c62854664d9f1a9517。生产模块、依赖和公开 API 不变。
+
+**E13.1 PAKE 原型切片（2026-12-08）**：按维护者最新方向，PAKE 与直接 Ticket 二维码
+均保留。直接二维码仅是 bearer Ticket 的编码载体；短口令邀请通过 PAKE 协商，
+双方密钥确认和用户确认后交付加密 Ticket。PAKE 不代替远端定位或 rendezvous。
+独立候选契约见 [07-invitation-pake-prototype.md](07-invitation-pake-prototype.md)。
+新增独立测试包 tests/pake-prototype，锁定 pakery 0.6.2 的 RFC 9382 P-256 套件，
+复跑 RFC 第一个向量、独立上下文摘要，使用 Argon2id 口令标量候选、真实双向密钥确认
+和 HKDF/AES-128-GCM 加密合成 Ticket 载荷。错误口令、六类上下文字段修改、旧确认、
+畸形 share、密文/nonce/AAD 篡改及载荷上限均有回归。Linux x86_64、Rust 1.99.1
+独立原型 9/9 通过，严格 Clippy 通过。候选包 publish=false，test-utils 与根生产
+Cargo 依赖图隔离；未取得库独立安全审计证据，不宣称生产密码协议已经实现。
+相关 PR 的独立工作流覆盖 Linux Rust 1.91 和 Linux/macOS/Windows stable；
+当前待 CI 及普通代码审查。下一切片验证真实邀请身份、有限长消息帧和本机独立进程交互，
+再结合生命周期与真实 Ticket 交付/接收验证。保留直接 QR 独立开发，不修改客户端仓库。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

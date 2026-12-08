@@ -1,0 +1,29 @@
+[package]
+name = "sendmer-pake-prototype"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+license = "AGPL-3.0-only"
+
+# Independent test package. Never add deterministic SPAKE2 constructors to
+# sendmer's production dependency graph.
+[workspace]
+
+[[test]]
+name = "exchange"
+path = "exchange.rs"
+
+[dev-dependencies]
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc", "zeroize"] }
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = { version = "=0.4.3", features = ["sys_rng"] }
+hex = "=0.4.3"
+pakery-core = "=0.6.2"
+pakery-crypto = { version = "=0.6.2", default-features = false, features = ["std", "p256", "spake2"] }
+pakery-spake2 = { version = "=0.6.2", features = ["test-utils"] }
+rand_core = "=0.10.1"
+zeroize = "=1.9.1"
+
+[profile.test]
+opt-level = 2

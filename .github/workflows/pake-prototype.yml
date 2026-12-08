@@ -1,0 +1,66 @@
+name: E13.1 isolated PAKE prototype
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/pake-prototype.yml'
+      - 'tests/pake-prototype/**'
+      - 'tests/fixtures/invitation_ticket_payload_v1.json'
+      - 'docs/07-invitation-pake-prototype.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/pake-prototype.yml'
+      - 'tests/pake-prototype/**'
+      - 'tests/fixtures/invitation_ticket_payload_v1.json'
+      - 'docs/07-invitation-pake-prototype.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pake-prototype-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prototype:
+    name: PAKE proof (${{ matrix.os }}, Rust ${{ matrix.rust }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rust: "1.91.0"
+          - os: ubuntu-latest
+            rust: stable
+          - os: macos-15
+            rust: stable
+          - os: windows-latest
+            rust: stable
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/pake-prototype
+    env:
+      RUSTFLAGS: -Dwarnings
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: tests/pake-prototype -> target
+      - name: Verify isolated formatting
+        run: cargo fmt --all -- --check
+      - name: Verify RFC vector and real exchange
+        run: cargo test --locked --test exchange -- --nocapture
+      - name: Check isolated prototype
+        run: cargo clippy --locked --all-targets -- -D warnings
