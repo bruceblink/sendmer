@@ -5,7 +5,7 @@ use super::super::Context;
 use super::wire::Fault;
 use crate::lifecycle::{
     Authentication, DEFAULT_TTL, Error, Party,
-    registry::{Error as RegistryError, Limits, Permit, Registry, Session},
+    registry::{Error as RegistryError, Permit, Registry, Session},
 };
 use std::time::Instant;
 
@@ -67,17 +67,10 @@ pub(super) struct Gate {
 }
 
 impl Gate {
-    pub(super) fn admit(context: &Context) -> Result<Self, Fault> {
-        let now = Instant::now();
-        let registry = Registry::new(now, Limits::default()).map_err(fault)?;
-        registry
-            .register(context.invitation_id, now, DEFAULT_TTL)
-            .map_err(fault)?;
-        Self::admit_registered(registry, context, now)
-    }
-
-    fn admit_registered(
-        registry: Registry,
+    // The sender owner registers invitations and supplies the shared registry.
+    // Admission must never create a registry or publish a new invitation.
+    pub(super) fn admit(
+        registry: &Registry,
         context: &Context,
         now: Instant,
     ) -> Result<Self, Fault> {
@@ -89,7 +82,7 @@ impl Gate {
             )
             .map_err(fault)?;
         Ok(Self {
-            registry,
+            registry: registry.clone(),
             permit: Some(permit),
             session: None,
             id: context.invitation_id,
@@ -107,15 +100,13 @@ impl Gate {
         Ok(())
     }
 
-    pub(super) fn failed_authentication(&mut self) {
-        let permit = self.permit.take().expect("admitted authentication");
-        let result = permit.finish(Instant::now(), Authentication::Failed);
-        assert!(matches!(
-            result,
-            Err(RegistryError::Lifecycle(
-                Error::AuthenticationFailed | Error::Expired
-            ))
-        ));
+    pub(super) fn failed_authentication(&mut self) -> Result<(), Fault> {
+        let permit = self.permit.take().ok_or(Fault::Authorization)?;
+        match permit.finish(Instant::now(), Authentication::Failed) {
+            Err(RegistryError::Lifecycle(Error::AuthenticationFailed | Error::Expired)) => Ok(()),
+            Err(error) => Err(fault(error)),
+            Ok(_) => Err(Fault::Authorization),
+        }
     }
 
     pub(super) fn decision(&mut self, party: Party, allow: bool) -> Result<(), Fault> {
@@ -153,7 +144,14 @@ impl Gate {
 
 #[test]
 fn authorization_requires_both_decisions_and_is_one_shot() {
-    let mut gate = Gate::admit(&super::super::sample_context()).unwrap();
+    use crate::lifecycle::registry::Limits;
+    let now = Instant::now();
+    let context = super::super::sample_context();
+    let registry = Registry::new(now, Limits::default()).unwrap();
+    registry
+        .register(context.invitation_id, now, DEFAULT_TTL)
+        .unwrap();
+    let mut gate = Gate::admit(&registry, &context, now).unwrap();
     assert_eq!(gate.authorize(Policy::Allow), Err(Fault::Authorization));
     gate.authenticated().unwrap();
     assert_eq!(
@@ -167,12 +165,43 @@ fn authorization_requires_both_decisions_and_is_one_shot() {
     assert_eq!(gate.authorize(Policy::Allow), Err(Fault::Authorization));
     gate.failed_delivery().unwrap();
     assert_eq!(gate.authorize(Policy::Allow), Err(Fault::Authorization));
+    assert!(matches!(
+        Gate::admit(&registry, &context, Instant::now()),
+        Err(Fault::Authorization)
+    ));
+}
+
+#[test]
+fn gate_requires_registration_and_preserves_revocation() {
+    use crate::lifecycle::registry::Limits;
+    let now = Instant::now();
+    let context = super::super::sample_context();
+    let registry = Registry::new(now, Limits::default()).unwrap();
+    assert!(matches!(
+        Gate::admit(&registry, &context, now),
+        Err(Fault::Authorization)
+    ));
+    registry
+        .register(context.invitation_id, now, DEFAULT_TTL)
+        .unwrap();
+    let mut gate = Gate::admit(&registry, &context, now).unwrap();
+    assert!(matches!(
+        Gate::admit(&registry, &context, now),
+        Err(Fault::Authorization)
+    ));
+    registry.revoke(context.invitation_id, now).unwrap();
+    assert_eq!(gate.failed_authentication(), Err(Fault::Revoked));
+    assert!(matches!(
+        Gate::admit(&registry, &context, Instant::now()),
+        Err(Fault::Revoked)
+    ));
 }
 
 // Real KSF calls in independently admitted worker threads share a registry.
 // The barriers assert reservation pressure, not a measured process RSS cap.
 #[test]
 fn shared_registry_bounds_real_ksf_workers_before_execution() {
+    use crate::lifecycle::registry::Limits;
     use std::sync::Barrier;
     let now = Instant::now();
     let registry = Registry::new(now, Limits::default()).unwrap();
@@ -192,7 +221,7 @@ fn shared_registry_bounds_real_ksf_workers_before_execution() {
             let registry = registry.clone();
             let barrier = &barrier;
             workers.push(scope.spawn(move || {
-                let admitted = Gate::admit_registered(registry, context, now);
+                let admitted = Gate::admit(&registry, context, now);
                 barrier.wait();
                 // Do not panic before all workers have left the barriers.
                 barrier.wait();
@@ -200,19 +229,19 @@ fn shared_registry_bounds_real_ksf_workers_before_execution() {
                 let scalar =
                     super::super::password_scalar(b"synthetic test words", context).unwrap();
                 drop(scalar);
-                gate.failed_authentication();
+                gate.failed_authentication().unwrap();
             }));
         }
         barrier.wait();
-        let denied = Gate::admit_registered(registry.clone(), &contexts[2], now);
+        let denied = Gate::admit(&registry, &contexts[2], now);
         barrier.wait();
         assert!(matches!(denied, Err(Fault::Authorization)));
         for worker in workers {
             worker.join().unwrap();
         }
     });
-    let mut gate = Gate::admit_registered(registry, &contexts[2], Instant::now()).unwrap();
+    let mut gate = Gate::admit(&registry, &contexts[2], Instant::now()).unwrap();
     let scalar = super::super::password_scalar(b"synthetic test words", &contexts[2]).unwrap();
     drop(scalar);
-    gate.failed_authentication();
+    gate.failed_authentication().unwrap();
 }
