@@ -140,6 +140,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
       - name: cargo test
         run: cargo test --locked --workspace --all-features --bins --tests --examples
+      - name: Native missing-range recovery evidence
+        if: matrix.channel == 'stable'
+        run: cargo test --locked --all-features --test cli recovery_ranges::persistent_receive_cache_proves_actual_missing_range_request -- --exact --nocapture
       - name: macOS system Bash installer target validation
         if: matrix.target.toolchain == 'aarch64-apple-darwin' && matrix.channel == 'stable'
         run: /bin/bash ./tests/install-target.sh

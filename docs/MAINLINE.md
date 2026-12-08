@@ -299,6 +299,20 @@ Windows 为峰值工作集；磁盘合计为 cache 和 store 各自采样峰值�
 Windows 必须以当前候选的实际工件通过为准；编译或其他平台结果不能代替该验收。
 本轮不改变发行版本，不进入后续邀请、发现或客户端实现阶段。
 
+**P13.1 Windows 原生采样验收（2026-12-08）**：[PR #19](https://github.com/bruceblink/sendmer/pull/19)
+已合并，候选代码树 `8fa6192bb0e5e445213993f5b0ed3ebe8d57fbbe` 与主线一致；
+[合并后 CI 47969721731](https://github.com/bruceblink/sendmer/actions/runs/47969721731) 通过。
+Windows Server 2025、x86_64 MSVC、Rust 1.100.1 的
+[原生基准 CI 47963880827](https://github.com/bruceblink/sendmer/actions/runs/47963880827)
+三规模通过，使用 `complete-collection-layout-v2`。1 MiB（2 次）平均 8.040 ms、
+峰值工作集 17,186,816 字节；1 GiB（1 次）平均 95.267 ms、峰值工作集 1,088,282,624 字节；
+十万同内容逻辑条目（1 次）平均 357.703 ms、峰值工作集 39,481,344 字节。
+前两组 CPU 增量采样为 0，第三组为 359.375 ms；短时计数为 0 不代表没有 CPU 开销。
+[原始工件 16125880515](https://github.com/bruceblink/sendmer/actions/runs/47963880827/artifacts/16125880515)
+ZIP SHA-256 为 `d58d28e4f9693f68f338dc10bb3031342db7bc212cbc37cd9cbd2861f06628ec`，
+报告 SHA-256 为 `3e0efda12b615a24e77e6978ebb6a2b2146445f759ad79937fbcbf35df21ddfe`；
+构建及三组原始日志的长度和摘要已核对。Windows 原生资源采样切片完成，不作跨平台性能排名。
+
 **R13.1 当前验收（2026-12-08）**：macOS ARM64、Rust 1.100.1 已执行真实 relay 和本机 UDP
 弱网用例。`SENDMER_RELAY_SMOKE=1 cargo test --locked --all-features --test relay_smoke -- --ignored`
 通过，relay-only Ticket 往返文件成功，运行时间 6.63 秒。`SENDMER_WEAK_NETWORK_SMOKE=1 cargo
@@ -318,8 +332,30 @@ test --locked --all-features --test weak_network_smoke throttled_relay_transfer_
 和禁用快照回退用例运行 1.02 秒，均保持已验证 blob 数据可用。
 
 这些结果证明当前测试环境中的 relay 路径、发送方重启恢复、局域网故障注入、内容完整性和缓存
-清理流程。真实两台设备的 Wi-Fi/热点切换、Windows 原生资源采样、跨平台断电持久性和独立的
-缺失范围传输统计仍待专用平台或专用采集实现。
+清理流程。Windows 原生资源采样已在 P13.1 完成。真实两台设备的 Wi-Fi/热点切换、跨平台断电
+持久性仍待专用环境。下面的独立请求观测补充接收进程重启时的实际缺失范围证据。
+
+**R13.1 缺失范围独立观测切片（2026-12-08）**：此前进程强杀测试通过重开 FsStore 计算
+后续应请求的范围，但未核对实际发送端收到的请求。本切片新增
+`tests/cli/recovery_ranges.rs`，使用锁定的 iroh-blobs 0.103.1 原生 ProviderMessage，
+独立于 sendmer sender 进度遥测。真实 CLI 接收进程提交有效部分检查点后被终止并回收；
+先重开持久 Store 获得实际 `GetRequest`，关闭该检查 Store，再启动新的真实 CLI 接收进程。
+测试发送端记录实际解码的请求及完成统计。核对 root、Collection metadata 与完整文件不进入
+数据缺失请求；将剩余文件的 BAO 范围按已知大小截断末尾 chunk。实际数据请求必须与重开的
+Store 所得请求完全一致，发送端完成载荷字节必须等于逻辑总量减去持久已验证字节，且与
+范围独立计数一致。metadata probe 单独计数，不将它误记为重传或断点后的缺失数据。
+还要求恢复前未提交最终输出、恢复后两个文件逐字节一致、完成缓存删除。
+
+Linux x86_64、Rust 1.99.1、本机回环且 relay disabled：候选连续重复 5/5 通过，
+每次逻辑总量 2,162,856 字节，持久已验证 262,299 字节；实际缺失请求和发送端数据载荷
+均为 1,900,557 字节。数据请求 BAO/协议非 payload 字节 7,560，重启后的 metadata probe
+载荷 1,192 字节、非 payload 字节 480。每次观测两个进程共 4 次 GetRequest
+（两次元数据探测、初始完整数据请求和恢复数据请求），三项完整 blob 不进入恢复数据请求。
+重复日志 SHA-256 `011a9a887a3d918361f1809b4507322900371a0c1cd984cb57e751ef0fbcb7cb`。
+这些数值是单独请求在 iroh-blobs provider 层的计数，不代表加密 UDP 字节或 QUIC 重传。
+fixture 使用含两个不同 payload 的 legacy Collection；不声称覆盖任意 TM1 布局、真实 relay
+或双设备网络切换。五个发行目标的原生 stable CI 额外运行此精确用例并保留数值输出。
+候选仍需当前提交 CI 验收；生产协议、公开 API、超时、缓存和安全语义不变。
 
 每个方向都需要建立独立提交、验证命令、未执行项和回滚边界。涉及 AlterSendmer 的工作必须先
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游

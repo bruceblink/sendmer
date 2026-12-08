@@ -362,3 +362,7 @@ mod transport;
 #[cfg(feature = "persistent-recovery")]
 #[path = "cli/recovery.rs"]
 mod recovery;
+
+#[cfg(feature = "persistent-recovery")]
+#[path = "cli/recovery_ranges.rs"]
+mod recovery_ranges;

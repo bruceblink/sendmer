@@ -125,6 +125,21 @@ python -B scripts/run-recovery-benchmark.py "$env:TEMP/sendmer-recovery-baseline
 负载不匹配或指标不一致均为失败。不要将十万同内容逻辑条目解释为十万独立 payload，
 不要将检查点与采样耗时解释为文件传输吞吐。完整测量范围见 [主线计划 P13.1](docs/MAINLINE.md)。
 
+## R13.1 跨进程缺失范围验收
+
+```bash
+cargo test --locked --all-features --test cli recovery_ranges::persistent_receive_cache_proves_actual_missing_range_request -- --exact --nocapture
+```
+
+此用例运行真实本机 iroh-blobs 测试发送端及两个独立 sendmer CLI 接收进程，不依赖 relay。
+首次进程受测试发送端限速并在持久检查点后强杀。实际恢复数据请求必须与重开的 FsStore
+计算的缺失范围完全一致，并且最终输出、内容与缓存清理通过。
+`recovery_range_evidence` 行记录逻辑总字节、持久已验证字节、请求缺失字节、发送端数据
+载荷与非载荷字节、元数据探测的独立计数及完整 blob 数。只输出数值和固定标签，不输出
+Ticket、hash、设备身份、文件路径或请求正文。
+本机回环不代表真实设备网络切换；provider 字节统计也不代表链路上的 QUIC 重传字节。
+native stable CI 会输出该记录，其他工具链按普通全功能 CLI 回归执行。
+
 ## Windows 原生弱网验收
 
 该验收使用 Windows 原生进程和本机 UDP 转发器。测试会注入限速、丢包、固定延迟、抖动和
