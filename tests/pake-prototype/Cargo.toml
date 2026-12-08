@@ -18,6 +18,7 @@ path = "exchange.rs"
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc", "zeroize"] }
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 getrandom = { version = "=0.4.3", features = ["sys_rng"] }
+ed25519-dalek = "=2.2.0"
 hex = "=0.4.3"
 pakery-core = "=0.6.2"
 pakery-crypto = { version = "=0.6.2", default-features = false, features = ["std", "p256", "spake2"] }
