@@ -84,7 +84,12 @@ cargo clippy --locked --manifest-path tests/pake-prototype/Cargo.toml --all-targ
 沿用独立 PAKE CI，验收 Rust 1.91 和 Linux/macOS/Windows stable 的真实进程与回环 TCP 行为。
 本轮本机测试不代替这些原生目标的待执行验收，也不代表候选密码库已独立审计。
 
-## 4. 下一切片
+## 4. 后续切片
+
+[PR #23](https://github.com/bruceblink/sendmer/pull/23) 已通过普通 CI 20/20、PAKE 专项 CI
+4/4 和当前提交代码审查，并合并。后续授权整合与 SMI2 实验帧见
+[09-invitation-pake-authorization-prototype.md](09-invitation-pake-authorization-prototype.md)。
+本文件保留历史 SMI1 验收证据；不要将原六帧流程解释为双方用户确认。
 
 将已验证的帧与密码学原型同生命周期契约结合：可信邀请身份绑定、限流、单次准入、
 单调过期检查、发送方及接收方确认、撤销、一次性授权交付、失败交付终态和秘密清理。

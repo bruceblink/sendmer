@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 pub(super) const HEADER_BYTES: usize = 9;
 pub(super) const MAX_BODY: usize = 12 + super::super::MAX_TICKET_PAYLOAD + 16;
-const MAGIC: &[u8; 4] = b"SMI1";
+const MAGIC: &[u8; 4] = b"SMI2";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Fault {
@@ -17,6 +17,11 @@ pub(super) enum Fault {
     Identity,
     Authentication,
     Payload,
+    Rejected,
+    Expired,
+    Revoked,
+    Authorization,
+    Delivery,
 }
 
 impl Fault {
@@ -42,6 +47,8 @@ pub(super) enum Kind {
     SenderMac = 4,
     Ready = 5,
     Envelope = 6,
+    SenderApproval = 7,
+    ReceiverApproval = 8,
 }
 
 impl Kind {
@@ -50,6 +57,7 @@ impl Kind {
             Self::ReceiverShare | Self::SenderShare => len == 65 + 64,
             Self::ReceiverMac | Self::SenderMac => len == 32,
             Self::Ready => len == 64,
+            Self::SenderApproval | Self::ReceiverApproval => len == 65,
             Self::Envelope => (12 + 16 + 1..=MAX_BODY).contains(&len),
         }
     }
@@ -176,7 +184,7 @@ fn frame_header_rejects_version_order_and_size_before_allocation() {
         Err(Fault::Frame)
     );
     let mut old = header(Kind::ReceiverShare, 129);
-    old[3] = b'0';
+    old[3] = b'1';
     assert_eq!(
         validate_header(Kind::ReceiverShare, &old),
         Err(Fault::Frame)
