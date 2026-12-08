@@ -54,9 +54,16 @@ PAKE 本身不提供远端寻址或中转。手工地址、局域网发现或后
     cargo fmt --manifest-path tests/pake-prototype/Cargo.toml -- --check
 
 实际 Linux x86_64 / Rust 1.99.1：9/9 通过，包含 RFC 第一个已知答案、独立上下文摘要、真实同口令及错口令交换、六类上下文修改、旧 MAC 重放、畸形 share、密文/nonce/AAD 篡改、边界大小。本轮重跑日志 SHA-256：03ed68d58944a4c55292269852e490ef1e3c13c087924a82fe63c719ea3801d5。
-测试包锁定依赖；未将确定性随机工具引入 sendmer 生产构建。独立工作流覆盖 Rust 1.91 及 Linux/macOS/Windows stable，实际 CI 结果待验收，不提前标为通过。
+测试包锁定依赖；未将确定性随机工具引入 sendmer 生产构建。[PR #22](https://github.com/bruceblink/sendmer/pull/22) 已合并。
+独立工作流 [47980865809](https://github.com/bruceblink/sendmer/actions/runs/47980865809)
+4/4 通过，普通 CI [47980865501](https://github.com/bruceblink/sendmer/actions/runs/47980865501)
+20/20 通过。当前密码学实现仍为隔离原型。
 
 下一阶段：建立真实的邀请身份绑定和严格有限长的消息帧；以真实独立本机进程运行 sender/receiver control exchange，结合生命周期的准入、双方确认、过期、拒绝、撤销与一次性交付；最终使用真实 Ticket 完成现有 Core receive、完整性校验及清理。冻结算法和运行时边界之前不启用默认生产功能。直接 Ticket QR 是另一独立切片，不取消 PAKE。
+
+后续有界 TCP 帧、预固定身份公钥持有证明和真实独立进程测试的候选契约见
+[08-invitation-pake-control-prototype.md](08-invitation-pake-control-prototype.md)。
+本文件保留 PR #22 的初始密码学范围及历史测量，不以新原型宣称生产安全性。
 
 ## 5. 依据
 

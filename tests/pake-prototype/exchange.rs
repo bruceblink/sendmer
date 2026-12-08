@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "control/mod.rs"]
+mod control;
+
 use aes_gcm::{
     Aes128Gcm, KeyInit, Nonce,
     aead::{Aead, Payload},

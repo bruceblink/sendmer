@@ -454,9 +454,23 @@ E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-con
 畸形 share、密文/nonce/AAD 篡改及载荷上限均有回归。Linux x86_64、Rust 1.99.1
 独立原型 9/9 通过，严格 Clippy 通过。候选包 publish=false，test-utils 与根生产
 Cargo 依赖图隔离；未取得库独立安全审计证据，不宣称生产密码协议已经实现。
-相关 PR 的独立工作流覆盖 Linux Rust 1.91 和 Linux/macOS/Windows stable；
-当前待 CI 及普通代码审查。下一切片验证真实邀请身份、有限长消息帧和本机独立进程交互，
-再结合生命周期与真实 Ticket 交付/接收验证。保留直接 QR 独立开发，不修改客户端仓库。
+[PR #22](https://github.com/bruceblink/sendmer/pull/22) 已完成普通代码复核及 Rebase 合并，
+[普通 CI 47980865501](https://github.com/bruceblink/sendmer/actions/runs/47980865501) 20/20、
+[专项 CI 47980865809](https://github.com/bruceblink/sendmer/actions/runs/47980865809) 4/4 通过，
+覆盖 Linux Rust 1.91 与 Linux/macOS/Windows stable。主线提交
+`803d98353da4b7176701f30e26d85525ec1e4cf0` 与候选代码树一致。
+
+**E13.1 控制通道原型切片（2026-12-08）**：复用隔离 PAKE 密码学实现，新增真实独立进程、
+TCP 回环故障注入代理、预固定临时 Ed25519 公钥的持有证明和有界控制帧。
+契约见 [08-invitation-pake-control-prototype.md](08-invitation-pake-control-prototype.md)。
+按序验证双方 share 签名、cA、cB 和 transcript Ready 签名后才交付加密的合成载荷。
+固定 9 字节头，严格限定版本、消息类型和长度，30 秒单调绝对截止时间，拒绝乱序、超长和截断。
+14 场景真实进程矩阵重复 3/3 通过，共 42 场景；完整专项测试 13 项通过、1 项子进程专用
+入口按设计 ignored。错误口令、上下文及身份签名修改、旧 MAC、确认修改与密文篡改均拒绝。
+生产依赖、传输 API 和 Core 行为不变。真实公钥持有证明只针对测试框架预固定的公钥，
+不代表发现结果可信；Ready 不是用户同意。当前候选仍须普通代码审查和全部适用 CI。
+后续将控制通道同生命周期、可信邀请身份绑定、准入及双用户确认结合，再验证一次性交付
+真实 Ticket 并调用现有 receive。直接 Ticket 二维码保留为独立开发，不修改客户端仓库。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
