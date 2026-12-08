@@ -585,10 +585,8 @@ fn live_ticket_handoff_through_existing_core() {
     }
 }
 
-// Intentionally expects a successful exact-limit TM1 transfer. This is a
-// new reproducer, not an existing CI gate that has been relaxed.
+// Regression: the real TM1 Ticket must obey exact user-payload quotas.
 #[test]
-#[ignore = "known Core TM1 metadata quota mismatch; explicit reproduction until separate fix"]
 fn live_tm1_exact_payload_quota() {
     let fixture = live::Fixture::new(true);
     run_case(Case::Clean, None, Some(&fixture)).unwrap();

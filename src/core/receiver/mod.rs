@@ -14,6 +14,8 @@ mod prepare;
 mod recovery;
 mod retry;
 mod shutdown;
+#[cfg(feature = "manifest")]
+mod tm1_quota;
 
 pub use entry::receive;
 pub use entry::receive_with_cancellation;

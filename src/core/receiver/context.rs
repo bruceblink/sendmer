@@ -35,11 +35,12 @@ pub(super) struct ReceiveArtifacts {
     pub(super) root_item_path: PathBuf,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct DownloadPlan {
     pub(super) total_files: u64,
     pub(super) payload_size: u64,
     pub(super) transfer_total: u64,
+    pub(super) manifest_children: u64,
 }
 
 impl ReceiveContext {
@@ -167,6 +168,7 @@ impl DownloadPlan {
             total_files,
             payload_size,
             transfer_total,
+            manifest_children: 0,
         })
     }
 }

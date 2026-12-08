@@ -1,6 +1,6 @@
 # E13.1 真实 Ticket 受保护交付验收
 
-日期：2026-12-08。状态：legacy Collection 正向闭环通过本机验收；TM1 精确配额阻塞。
+日期：2026-12-08。状态：PR #25 已合并；独立 TM1 精确配额修复候选通过本机验收，远端 CI 待核验。
 
 ## 1. 实现边界
 
@@ -52,7 +52,7 @@ ignored 分别为由矩阵显式启动的子进程入口，以及新增的 TM1 �
 f35e7436ba9e3ccb4ceaf4339f904a1e28d89c39789e4c2a1a982b07ee4b090b。
 最终专项全量及根项目回归见 PR 实际验收记录。原生 CI 待验证。
 
-## 4. 必须修复的 TM1 精确配额缺口
+## 4. 历史 TM1 精确配额缺口与独立修复
 
 实际 TM1 单文件在相同 1 文件、131,085 payload 字节配额下稳定失败；
 真实结构化错误为 RemoteRejected / Metadata，发送方没有成功回执。
@@ -68,11 +68,13 @@ f35e7436ba9e3ccb4ceaf4339f904a1e28d89c39789e4c2a1a982b07ee4b090b。
 ```bash
 cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange -- --nocapture
 cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange control::live_ticket_handoff_through_existing_core -- --exact --nocapture
-cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange control::live_tm1_exact_payload_quota -- --exact --ignored --nocapture
+cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange control::live_tm1_exact_payload_quota -- --exact --nocapture
 ```
 
-最后一条当前明确预期暴露缺陷（本次实际 exit 101），正向断言保留；Core 修复后移除
-新复现的 ignored 标记，将 TM1 纳入正常真实矩阵。此切片不宣称完整 E13.1 验收完成。
+原 PR #25 的最后一条曾通过 `--ignored` 显式复现缺陷（实际 exit 101）。独立 Core 修复候选
+保留正向断言并移除该 ignored 标记，本机真实 TM1 单文件传输已按原配额通过，专项 32 项通过，
+仅子进程入口 ignored。新增目录及超限拒绝、恶意映射和持久缓存跨进程恢复验证；详细实现边界与日志
+见 [主线计划](MAINLINE.md)。原生 CI 仍需核验，此切片不宣称完整 E13.1 验收完成。
 
 ## 5. 后续
 

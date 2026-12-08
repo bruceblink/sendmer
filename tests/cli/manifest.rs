@@ -186,3 +186,138 @@ fn send_recv_manifest_round_trips_non_utf8_filename() {
         b"raw name payload"
     );
 }
+
+#[test]
+fn tm1_exact_directory_quota_and_over_limit_rejection() {
+    use std::num::NonZeroU64;
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path().join("quota-share");
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    std::fs::write(root.join("a"), b"abc").unwrap();
+    std::fs::write(root.join("b"), b"").unwrap();
+    let mut sender = RunningSend::spawn_with_manifest(&root, source.path()).unwrap();
+    let ticket = sender.read_ticket();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (files, bytes, accepted) in [(2, 3, true), (1, 3, false), (2, 2, false)] {
+        let output = tempfile::tempdir().unwrap();
+        let options = sendmer::ReceiveOptions {
+            output_dir: Some(output.path().to_path_buf()),
+            relay_mode: sendmer::RelayModeOption::Disabled,
+            ..Default::default()
+        };
+        let limits = sendmer::ReceiveLimits {
+            max_files: NonZeroU64::new(files),
+            max_total_size_bytes: NonZeroU64::new(bytes),
+        };
+        let result = rt.block_on(sendmer::receive_with_limits(
+            ticket.to_string(),
+            options,
+            limits,
+            None,
+        ));
+        assert_eq!(
+            result.is_ok(),
+            accepted,
+            "unexpected quota result: {result:?}"
+        );
+        if accepted {
+            assert_eq!(
+                std::fs::read(output.path().join("quota-share/a")).unwrap(),
+                b"abc"
+            );
+            assert_eq!(
+                std::fs::read(output.path().join("quota-share/b")).unwrap(),
+                b""
+            );
+            assert!(output.path().join("quota-share/empty").is_dir());
+        } else {
+            assert_eq!(std::fs::read_dir(output.path()).unwrap().count(), 0);
+        }
+    }
+    sender.cleanup();
+}
+
+#[cfg(feature = "persistent-recovery")]
+#[test]
+fn tm1_exact_quota_survives_receiver_process_restart() {
+    use super::{
+        recovery::{read_snapshot, wait_for_live_checkpoint},
+        sendmer_bin,
+    };
+    use std::process::{Command, Stdio};
+    const BYTES: usize = 2 * 1024 * 1024 + 13;
+    let source = tempfile::tempdir().unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let path = source.path().join("tm1-restart.bin");
+    let data = (0..BYTES).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    std::fs::write(&path, &data).unwrap();
+    let mut sender =
+        RunningSend::spawn_with_manifest_rate(&path, source.path(), Some(256 * 1024)).unwrap();
+    let ticket = sender.read_ticket();
+    let entry = cache
+        .path()
+        .join("v1")
+        .join(format!("1-{}", ticket.hash().to_hex()));
+    let receiver = || {
+        let mut command = Command::new(sendmer_bin());
+        command
+            .args([
+                "receive",
+                "--relay",
+                "disabled",
+                "--magic-ipv4-addr",
+                "127.0.0.1:0",
+                "--no-progress",
+                "--max-files",
+                "1",
+                "--max-total-size",
+            ])
+            .arg(BYTES.to_string())
+            .arg("--cache-dir")
+            .arg(cache.path())
+            .arg("--output-dir")
+            .arg(output.path())
+            .arg(ticket.to_string())
+            .env_remove("RUST_LOG");
+        command
+    };
+    let mut interrupted = receiver()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for_live_checkpoint(&entry, &mut interrupted, 256 * 1024);
+    interrupted.kill().unwrap();
+    interrupted.wait().unwrap();
+    assert!(!output.path().join("tm1-restart.bin").exists());
+    assert!(read_snapshot(&entry).can_resume());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let store = iroh_blobs::store::fs::FsStore::load(&entry).await.unwrap();
+        let local = store
+            .remote()
+            .local(ticket.hash_and_format())
+            .await
+            .unwrap();
+        assert!(!local.is_complete());
+        assert!(local.local_bytes() >= 256 * 1024);
+        assert_ne!(
+            local.missing(),
+            iroh_blobs::protocol::GetRequest::all(ticket.hash())
+        );
+        store.shutdown().await.unwrap();
+    });
+    let result = receiver().output().unwrap();
+    sender.cleanup();
+    assert!(
+        result.status.success(),
+        "resumed TM1 receive failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read(output.path().join("tm1-restart.bin")).unwrap(),
+        data
+    );
+    assert!(!entry.exists());
+}
