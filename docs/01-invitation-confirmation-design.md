@@ -40,6 +40,10 @@ Ticket、内容校验、恢复、原子导出和结构化事件。适配器负�
 
 本阶段不新增 Core 公开 API，不改变现有 Ticket 格式，不实现 multicast、HTTP 注册或移动端
 后台服务。Core 的现有 `receive(ticket, options)` 是邀请完成后的唯一接收入口。
+2026-12-08：PAKE 短口令邀请和直接 Ticket 二维码是两条独立入口。直接二维码包含原始 bearer
+Ticket，不提供受保护邀请的身份、口令或双确认语义。PAKE 保留为正式开发方向，候选实现与
+验证见 [07-invitation-pake-prototype.md](07-invitation-pake-prototype.md)。PAKE 本身不提供
+网络定位，远端 rendezvous 需另行设计。
 
 ## 2. 威胁模型
 
@@ -128,8 +132,9 @@ multicast 和 HTTP 注册只发送公开字段。信封不包含 Ticket、短口
 
 ### 4.2 QR 和手工地址数据
 
-QR 数据包含一次性连接所需的公开 PAKE 初始消息和控制端点。QR 中的 `qr_secret` 是一次性
-高熵随机值。手工输入模式不发送 `qr_secret`，接收方输入六个固定词表中的单词作为短口令。
+受保护邀请的 QR 数据包含公开协商配置和控制端点。QR 中的 `qr_secret` 是一次性
+高熵随机值。每次认证必须生成新的 SPAKE2 share；公开 offer 不得携带供重复认证使用的
+固定 share。直接 Ticket 二维码不属于本节受保护邀请格式。手工输入模式不发送 `qr_secret`，接收方输入六个固定词表中的单词作为短口令。
 两种模式都必须绑定同一个 `invitation_id`、用途和临时公钥。
 
 ```json
@@ -156,7 +161,8 @@ QR 信封最多 8 KiB，`pake_offer` 最多 4 KiB，控制端点最多 4 个，�
 
 PAKE 双方使用用途字符串 `sendmer/invitation/v1`、`invitation_id`、双方临时公钥、规范化
 信封和 PAKE transcript 派生会话密钥。双方完成密钥确认后，发送方使用 AEAD 加密以下载荷。
-`pake_offer` 包含发送方临时公钥和 PAKE 协议版本。接收方临时公钥在 PAKE 首次消息中提供，
+`pake_offer` 包含发送方临时身份公钥和 PAKE 协议版本；PAKE 的随机 share 在每次协商中生成。
+接收方临时身份公钥在 PAKE 首次消息中提供，
 两把临时公钥都进入 transcript 和指纹计算。
 
 ```json
