@@ -94,7 +94,8 @@ fn password_scalar(password: &[u8], context: &Context) -> Result<Zeroizing<Scala
         return Err(Error::Password);
     }
     let salt = [SALT_DOMAIN, &context.invitation_id].concat();
-    let params = Params::new(64 * 1024, 3, 1, Some(64)).map_err(|_| Error::Password)?;
+    let params = Params::new(lifecycle::registry::KSF_MEMORY_KIB, 3, 1, Some(64))
+        .map_err(|_| Error::Password)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut wide = Zeroizing::new([0_u8; 64]);
     argon
