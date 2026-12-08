@@ -7,7 +7,10 @@ use super::super::{
 use super::approval::{Gate, Policy};
 use super::live;
 use super::wire::{Fault, Kind, Wire};
-use crate::lifecycle::Party;
+use crate::lifecycle::{
+    DEFAULT_TTL, Party,
+    registry::{Limits, Registry},
+};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
@@ -280,12 +283,13 @@ fn sender_protocol(
     password: &[u8],
     policy: Policy,
     config: Option<&live::Config>,
+    registry: &Registry,
 ) -> Result<(), Fault> {
-    let mut gate = Gate::admit(context)?;
+    let mut gate = Gate::admit(registry, context, Instant::now())?;
     let (sender, transcript) = match authenticate_sender(wire, context, key, password) {
         Ok(value) => value,
         Err(error) => {
-            gate.failed_authentication();
+            gate.failed_authentication()?;
             return Err(error);
         }
     };
@@ -503,7 +507,22 @@ pub(super) fn worker() -> Result<(), Fault> {
             receiver_protocol(&mut wire, &context, &key, password, policy, config.as_ref())
         }
         Role::Sender => {
-            sender_protocol(&mut wire, &context, &key, password, policy, config.as_ref())
+            // Trusted process bootstrap, not a per-connection protocol operation.
+            // The current harness serves one connection per sender process.
+            let now = Instant::now();
+            let registry = Registry::new(now, Limits::default()).map_err(|_| Fault::Setup)?;
+            registry
+                .register(context.invitation_id, now, DEFAULT_TTL)
+                .map_err(|_| Fault::Setup)?;
+            sender_protocol(
+                &mut wire,
+                &context,
+                &key,
+                password,
+                policy,
+                config.as_ref(),
+                &registry,
+            )
         }
     }
 }
