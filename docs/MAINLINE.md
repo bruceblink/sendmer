@@ -355,7 +355,27 @@ Linux x86_64、Rust 1.99.1、本机回环且 relay disabled：候选连续重复
 这些数值是单独请求在 iroh-blobs provider 层的计数，不代表加密 UDP 字节或 QUIC 重传。
 fixture 使用含两个不同 payload 的 legacy Collection；不声称覆盖任意 TM1 布局、真实 relay
 或双设备网络切换。五个发行目标的原生 stable CI 额外运行此精确用例并保留数值输出。
-候选仍需当前提交 CI 验收；生产协议、公开 API、超时、缓存和安全语义不变。
+[PR #20](https://github.com/bruceblink/sendmer/pull/20) 已合并。
+[CI 47973861239](https://github.com/bruceblink/sendmer/actions/runs/47973861239) 20/20 通过，
+五个 stable 原生目标的精确测试全部通过。Linux x86_64、Linux ARM64 和 macOS ARM64 的
+持久已验证量均为 262,299 字节，实际请求及发送载荷均为 1,900,557 字节；Windows MSVC/GNU
+的持久已验证量均为 491,675 字节，实际请求及发送载荷均为 1,671,181 字节。
+五个目标均验证三个完整 blob 不进入恢复数据请求，元数据探测载荷均为 1,192 字节。
+候选与合并代码树 `0eca0b36694252eb90b51c3fec9e38e82e358562` 一致；
+[合并后 CI 47975059531](https://github.com/bruceblink/sendmer/actions/runs/47975059531) 20/20 通过。
+生产协议、公开 API、超时、缓存和安全语义不变。
+
+**2026-12-08 主线开发验收与项目边界调整**：按维护者确认，sendmer 与 RoamSend 独立开发。
+sendmer 当前开发门禁为本机真实进程间传输、既有模拟弱网/重启恢复、内容完整性、
+缓存清理、适用平台 CI 及普通代码审查。实体双设备、实际 Wi-Fi/热点切换、物理断电与
+不可用的专用 Windows 网络隔离实验列为未执行或延期的非阻塞事项；不将其标记为通过。
+此前已执行的真实 relay 结果继续有效，不要求每个切片重复验证外部环境。
+R13.1 当前开发验收结束，P13.1 Windows 原生资源采样切片完成，当前执行位置转入 E13.1。
+客户端 UI、发行与真实窗口验收由其独立项目负责，不阻塞 sendmer 的测试和设计切片。
+取消独立自动安全审查及其等待门禁；密码协议的威胁模型、参数与边界验证仍属于普通
+设计/代码审查及测试内容，不以此变更替代密码方案确认或削弱生产安全约束。
+每个切片通过本地检查、普通代码审查和适用 CI 后合并，合并后清理分支；
+正式发行仍单独授权。不重写历史验收事实。
 
 每个方向都需要建立独立提交、验证命令、未执行项和回滚边界。涉及 AlterSendmer 的工作必须先
 确认 sendmer 已有公开 API 可以满足需求。核心 API 变更必须先更新本文件、示例、迁移说明和下游
@@ -389,21 +409,37 @@ croc 的优势集中在短口令、PAKE 端到端加密、relay fallback、IPv6 
 
 | 阶段 | 负责组件 | 目标 | 进入条件 | 退出证据 |
 | --- | --- | --- | --- | --- |
-| E13.1 邀请与确认 | sendmer + AlterSendmer | 设计短口令、QR、ticket 保护、设备指纹和接收确认 | 威胁模型、过期规则、重放处理和错误文案已冻结 | 安全评审、协议样例、下游 UI 交互原型 |
+| E13.1 邀请与确认 | sendmer 侧契约与适配器评估；客户端独立验收 | 设计短口令、QR、ticket 保护、设备指纹和接收确认 | 威胁模型、过期规则、重放处理和错误文案明确 | 普通设计/代码审查、协议及状态机测试、适用 CI；下游 UI 独立验收 |
 | D13.1 局域网发现 | AlterSendmer adapter | 支持 multicast、HTTP 回退和手工地址，显示设备指纹 | E13.1 通过，平台网络权限和隐私边界明确 | 两台设备发现、确认、拒绝、过期和回退测试 |
 | W13.1 浏览器与文本 | 独立 web adapter | 评估浏览器接收、短文本和 QR 入口 | 文件大小、内容保密、浏览器权限和存储边界明确 | 浏览器端到端测试、兼容矩阵和运维成本报告 |
 | O13.1 relay 与互通 | sendmer operations | 固定自托管 relay、代理、IPv6/IPv4 和互通方案 | 连接路径、身份保护、限额和日志字段已冻结 | relay 健康检查、跨网络测试和回退说明 |
 
-当前先做 E13.1。完成安全和交互设计后，再决定 D13.1 是否进入实现。没有安全评审和跨平台
-测试的发现功能不进入默认构建，也不改变现有 ticket 传输流程。
+当前先做 E13.1。先完成 sendmer 侧可执行契约及密码方案的普通设计/代码审查，
+再决定生产邀请适配器边界与 D13.1 入口。未经参数确认及适用测试的密码或发现功能
+不进入默认构建，也不改变现有 ticket 传输流程。独立客户端的真实 UI 验收不作为本阶段
+sendmer 测试模型的门禁。
 
 E13.1 设计草案见 [`01-invitation-confirmation-design.md`](01-invitation-confirmation-design.md)。当前
 已冻结威胁模型、邀请信封、生命周期、回退路径和错误文案。协议样例已放入
 `tests/fixtures/invitation_*_v1.json`，并通过 `python3 tests/validate-invitation-design.py` 和
-`cargo test --locked --all-features --test invitation_design`。PAKE 实现选择、安全评审和下游 UI
-原型的真实窗口验收仍是进入实现前的未完成项。内部预审记录见
+`cargo test --locked --all-features --test invitation_design`。PAKE 实现选择、参数确认及真实互操作证据仍是生产实现前的未完成项。内部预审记录见
 [`02-invitation-security-pre-review.md`](02-invitation-security-pre-review.md)。
 低保真交互原型见 [`03-invitation-ui-prototype.md`](03-invitation-ui-prototype.md)。
+
+**E13.1 生命周期契约切片（2026-12-08）**：新增测试专用 Rust 模型
+`tests/invitation_lifecycle.rs`，验证单调时钟有效期、一次只允许一个认证尝试、
+滚动 60 秒最多 5 次已准入尝试、累计 20 次认证失败撤销、会话身份绑定、
+发送方先确认与接收方确认、任一方拒绝、同一发送方锁下并发接受仅一次成功、
+同一会话的可重试失败/取消恢复、终态和关闭撤销。此前文档中的“每个邀请最多 5 次失败”
+与累计 20 次撤销矛盾，按 5 次/60 秒及 20 次累计失败的已记录规则明确测试语义；
+准入窗口计数包含成功与失败尝试，阻塞或被拒绝的准入不启动认证。
+这些规则仅作为候选状态契约，由本轮普通代码审查确认；密码方案与最终参数尚未冻结。
+模型不实现 PAKE、QR 解析、真实 Ticket 交付、网络监听、密码学身份核验或 Core 取消。
+成功、失败和身份为合成输入，不能将此测试作为运行时身份认证或协议安全证据。
+生产实现还须处理认证超时、异步结果关联、加密交付失败以及密钥和 Ticket 生命周期。
+已在 Linux x86_64、Rust 1.99.1 运行 12/12 状态机测试并通过该目标 Clippy。
+当前切片待完整 CI 和普通代码审查；后续优先冻结 PAKE 方案、规范化绑定及跨实现测试向量。
+本轮不增加生产模块、依赖或公开 API。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
