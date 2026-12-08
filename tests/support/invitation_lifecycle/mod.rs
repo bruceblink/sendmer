@@ -335,5 +335,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     }
 }
 
+pub(crate) mod registry;
+
 #[cfg(test)]
 mod tests;
