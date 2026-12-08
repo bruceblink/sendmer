@@ -1,0 +1,55 @@
+name: P13.1 native recovery benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/recovery-benchmark.yml'
+      - 'scripts/run-recovery-benchmark.py'
+      - 'tests/recovery-benchmark-runner.py'
+      - 'src/core/receive_cache/snapshot/tests.rs'
+      - 'src/core/receive_cache/snapshot.rs'
+
+permissions:
+  contents: read
+
+# Separate from the normal test matrix. Do not run on unrelated PRs.
+concurrency:
+  group: recovery-benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-native:
+    name: Windows MSVC recovery resource baseline
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUST_BACKTRACE: 1
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - uses: swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate the benchmark evidence runner
+        run: python -B tests/recovery-benchmark-runner.py
+      - name: Run three actual native workloads
+        shell: pwsh
+        run: |
+          python -B scripts/run-recovery-benchmark.py "$env:RUNNER_TEMP/sendmer-recovery-benchmark" --profile baseline --expected-host x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload raw logs and verified resource samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-benchmark-windows-msvc
+          path: ${{ runner.temp }}/sendmer-recovery-benchmark
+          if-no-files-found: error
+          retention-days: 30

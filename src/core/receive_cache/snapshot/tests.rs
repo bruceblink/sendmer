@@ -377,20 +377,32 @@ async fn failed_checkpoint_write_cannot_mark_complete() {
 }
 
 /// 递归统计测试目录的普通文件逻辑长度，跳过符号链接和特殊文件。
-fn directory_bytes(path: &std::path::Path) -> u64 {
-    std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| {
-            let path = entry.path();
-            match entry.file_type() {
-                Ok(file_type) if file_type.is_dir() => directory_bytes(&path),
-                Ok(file_type) if file_type.is_file() => entry.metadata().map_or(0, |m| m.len()),
-                _ => 0,
-            }
+fn directory_bytes(path: &std::path::Path) -> std::io::Result<u64> {
+    std::fs::read_dir(path)?.try_fold(0_u64, |total, entry| {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let bytes = if kind.is_dir() {
+            directory_bytes(&entry.path())?
+        } else if kind.is_file() {
+            entry.metadata()?.len()
+        } else {
+            0
+        };
+        total.checked_add(bytes).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "logical byte count overflow",
+            )
         })
-        .sum()
+    })
+}
+
+#[test]
+fn benchmark_directory_bytes_propagates_read_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(directory_bytes(&dir.path().join("missing")).is_err());
+    std::fs::write(dir.path().join("fixture"), b"abc").unwrap();
+    assert_eq!(directory_bytes(dir.path()).unwrap(), 3);
 }
 
 #[cfg(unix)]
@@ -498,7 +510,8 @@ async fn recovery_checkpoint_resource_baseline() {
     let cache_dir = tempfile::tempdir().unwrap();
     let store_dir = tempfile::tempdir().unwrap();
     let store = FsStore::load(store_dir.path()).await.unwrap();
-    let (local, layout) = if file_count == 1 {
+    // Keep the root tag alive throughout measurement.
+    let (local, layout, _root_tag) = if file_count == 1 {
         let payload = vec![0x5a_u8; usize::try_from(file_bytes).unwrap()];
         let tag = store.add_bytes(payload).temp_tag().await.unwrap();
         (
@@ -508,11 +521,12 @@ async fn recovery_checkpoint_resource_baseline() {
                 .await
                 .unwrap(),
             None,
+            tag,
         )
     } else {
         let mut collection = Collection::default();
         let mut tags = Vec::with_capacity(file_count);
-        let mut sizes = Vec::with_capacity(file_count);
+        let mut sizes = Vec::with_capacity(file_count.checked_add(1).unwrap());
         for index in 0..file_count {
             let payload = vec![0x5a_u8; usize::try_from(file_bytes).unwrap()];
             let tag = store.add_bytes(payload).temp_tag().await.unwrap();
@@ -521,6 +535,12 @@ async fn recovery_checkpoint_resource_baseline() {
             sizes.push(file_bytes);
         }
         let root = collection.store(&store).await.unwrap();
+        // A Collection's first child is metadata, not its first payload.
+        // Include it in the flattened range coordinate system.
+        let links =
+            iroh_blobs::hashseq::HashSeq::new(store.get_bytes(root.hash()).await.unwrap()).unwrap();
+        let metadata = store.get_bytes(links.get(0).unwrap()).await.unwrap();
+        sizes.insert(0, metadata.len() as u64);
         drop(tags);
         (
             store
@@ -529,6 +549,7 @@ async fn recovery_checkpoint_resource_baseline() {
                 .await
                 .unwrap(),
             Some(sizes),
+            root,
         )
     };
     assert!(local.is_complete());
@@ -536,6 +557,7 @@ async fn recovery_checkpoint_resource_baseline() {
     let mut journal =
         RecoveryJournal::open_enabled(cache_dir.path(), 3600, TransferSessionId::new()).unwrap();
     if let Some(sizes) = layout {
+        assert_eq!(root_bytes_len(&sizes), local.local_bytes());
         journal.set_layout(sizes.into());
     }
     let cpu_before = process_cpu_micros();
@@ -544,8 +566,9 @@ async fn recovery_checkpoint_resource_baseline() {
     let mut peak_store = 0_u64;
     for _ in 0..iterations {
         assert!(journal.checkpoint(&local, None).unwrap());
-        peak_cache = peak_cache.max(directory_bytes(cache_dir.path()));
-        peak_store = peak_store.max(directory_bytes(store_dir.path()));
+        assert!(journal.has_fresh_complete_checkpoint_at(journal.record.updated_at_unix_seconds));
+        peak_cache = peak_cache.max(directory_bytes(cache_dir.path()).unwrap());
+        peak_store = peak_store.max(directory_bytes(store_dir.path()).unwrap());
     }
     let elapsed = started.elapsed();
     let cpu_micros = process_cpu_micros().saturating_sub(cpu_before);
