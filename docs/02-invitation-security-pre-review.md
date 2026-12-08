@@ -63,7 +63,10 @@ P-256 标准向量及真实双向确认、错误口令和加密载荷回归。�
 后续测试通道使用预固定 Ed25519 公钥、每次新随机尝试及严格有界帧验证实际持有证明，
 见 [08-invitation-pake-control-prototype.md](08-invitation-pake-control-prototype.md)。
 不将预固定公钥当作网络信任建立，不将 Ready 签名当作真实用户确认；
-实际邀请有效期、撤销、接收确认和 Ticket 交付仍待集成。
+后续隔离模型将实际 PAKE 控制通道与共享生命周期、双方签名批准及一次性交付许可结合，
+见 [09-invitation-pake-authorization-prototype.md](09-invitation-pake-authorization-prototype.md)。
+受控本地策略、预知摘要和合成载荷不等同于真实用户确认、真实邀请发现、跨连接资源治理或
+实际 Ticket 接收；这些生产验证仍待完成。
 
 ### 用户确认质量
 

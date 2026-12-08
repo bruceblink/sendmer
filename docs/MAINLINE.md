@@ -468,9 +468,27 @@ TCP 回环故障注入代理、预固定临时 Ed25519 公钥的持有证明和�
 14 场景真实进程矩阵重复 3/3 通过，共 42 场景；完整专项测试 13 项通过、1 项子进程专用
 入口按设计 ignored。错误口令、上下文及身份签名修改、旧 MAC、确认修改与密文篡改均拒绝。
 生产依赖、传输 API 和 Core 行为不变。真实公钥持有证明只针对测试框架预固定的公钥，
-不代表发现结果可信；Ready 不是用户同意。当前候选仍须普通代码审查和全部适用 CI。
-后续将控制通道同生命周期、可信邀请身份绑定、准入及双用户确认结合，再验证一次性交付
-真实 Ticket 并调用现有 receive。直接 Ticket 二维码保留为独立开发，不修改客户端仓库。
+不代表发现结果可信；Ready 不是用户同意。
+[PR #23](https://github.com/bruceblink/sendmer/pull/23) 已通过普通代码审查、普通
+[CI 47983411069](https://github.com/bruceblink/sendmer/actions/runs/47983411069) 20/20
+与 [PAKE 专项 CI 47983411039](https://github.com/bruceblink/sendmer/actions/runs/47983411039)
+4/4，通过 Rebase 合并。主线提交 29b6ce3ad506699c05590fe50a2dec1b8fdb5f2f，
+代码树 b6631cbe146f24f8bc0e5d0ee6f4999c42e539fc。
+
+**E13.1 邀请授权整合切片（2026-12-08）**：将原生命周期实现提取为
+`tests/support/invitation_lifecycle/mod.rs`，由根回归及隔离 PAKE 测试共用。
+在真实跨进程控制通道接入完整 invitation_id、接收方公钥与 attempt_id 的准入和状态转换，
+双密钥确认及 Ready 后增加双方角色签名的独立批准帧，绑定同一 transcript、预知合成摘要
+和实际发送方批准；双方决定来自可信本地测试输入。发送方在一次性 accept 中核对授权和
+单调截止时间后交付合成载荷，授权后交付失败进入不可重试终态。
+隔离候选帧魔数升级为 SMI2，拒绝原不含批准的 SMI1；固定边界与 Core 不变。
+契约见 [09-invitation-pake-authorization-prototype.md](09-invitation-pake-authorization-prototype.md)。
+Linux x86_64、Rust 1.99.1 专项 28 项通过、1 项子进程入口按设计 ignored，
+24 场景矩阵连续 3/3 通过，共 72 场景；共用生命周期模型 13 项通过。
+过期和失败交付为确定性本地注入，尚未验证真实用户确认、加密摘要传输、跨连接持久邀请
+或全局 KSF 准入。根和隔离包依赖锁定不变，不宣称生产邀请已完成。
+当前候选待普通代码审查和适用 CI。下一切片验证真实 Ticket 的受保护交付与现有 receive
+文件传输闭环，再推进生产适配器和 CLI。直接 Ticket 二维码保持独立，不修改客户端仓库。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

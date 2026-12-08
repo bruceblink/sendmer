@@ -47,6 +47,7 @@ def main() -> None:
     qr = read_fixture("invitation_qr_v1.json")
     ticket_payload = read_fixture("invitation_ticket_payload_v1.json")
     fingerprint_vector = read_fixture("invitation_fingerprint_vector_v1.json")
+    summary = read_fixture("invitation_summary_v1.json")
 
     check_common(discovery)
     check_common(qr)
@@ -68,6 +69,12 @@ def main() -> None:
     assert HEX_64.fullmatch(str(ticket_payload["content_hash"]))
     assert isinstance(ticket_payload["ticket"], str) and ticket_payload["ticket"]
 
+    # The pre-known synthetic consent summary must bind precisely the
+    # displayed content fields, never the bearer Ticket or sample invitation ID.
+    fields = {"schema_version", "root_kind", "file_count", "total_size_bytes", "content_hash"}
+    assert set(summary) == fields
+    assert summary == {field: ticket_payload[field] for field in fields}
+
     assert fingerprint_vector["schema_version"] == 1
     assert fingerprint_vector["domain"] == "sendmer/invitation-fingerprint/v1"
     invitation_id = uuid.UUID(str(fingerprint_vector["invitation_id"]))
@@ -83,7 +90,7 @@ def main() -> None:
     assert expected == fingerprint_vector["fingerprint"]
     assert len(expected) == 64
 
-    print("invitation design fixtures: 3 samples and 1 fingerprint vector passed")
+    print("invitation design fixtures: 4 samples and 1 fingerprint vector passed")
 
 
 if __name__ == "__main__":

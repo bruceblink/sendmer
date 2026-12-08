@@ -8,18 +8,24 @@ on:
     paths:
       - '.github/workflows/pake-prototype.yml'
       - 'tests/pake-prototype/**'
+      - 'tests/support/invitation_lifecycle/**'
+      - 'tests/fixtures/invitation_summary_v1.json'
       - 'tests/fixtures/invitation_ticket_payload_v1.json'
       - 'docs/07-invitation-pake-prototype.md'
       - 'docs/08-invitation-pake-control-prototype.md'
+      - 'docs/09-invitation-pake-authorization-prototype.md'
   push:
     branches:
       - main
     paths:
       - '.github/workflows/pake-prototype.yml'
       - 'tests/pake-prototype/**'
+      - 'tests/support/invitation_lifecycle/**'
+      - 'tests/fixtures/invitation_summary_v1.json'
       - 'tests/fixtures/invitation_ticket_payload_v1.json'
       - 'docs/07-invitation-pake-prototype.md'
       - 'docs/08-invitation-pake-control-prototype.md'
+      - 'docs/09-invitation-pake-authorization-prototype.md'
 
 permissions:
   contents: read

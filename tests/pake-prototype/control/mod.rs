@@ -1,9 +1,11 @@
 //! Real loopback and independent peer-process verification, with a fixture relay
 //! that can alter public control frames. Never run with actual user secrets.
+mod approval;
 mod peer;
 mod wire;
 
 use super::{Context, sample_context};
+use approval::Policy;
 use ed25519_dalek::SigningKey;
 use peer::{DEADLINE, Role};
 use std::io::Write;
@@ -40,6 +42,7 @@ impl Process {
         context: &Context,
         seed: &[u8; 32],
         wrong_password: bool,
+        policy: Policy,
     ) -> Self {
         let child = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -58,6 +61,7 @@ impl Process {
                 "SENDMER_PAKE_TEST_WRONG_PASSWORD",
                 if wrong_password { "1" } else { "0" },
             )
+            .env("SENDMER_PAKE_TEST_LOCAL_POLICY", policy.name())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -136,6 +140,16 @@ enum Case {
     Ready,
     Ciphertext,
     ReplayMac,
+    SenderRejected,
+    ReceiverRejected,
+    SenderApproval,
+    ReceiverApproval,
+    ReplayApproval,
+    MissingApproval,
+    WrongApprovalOrder,
+    Expired,
+    Revoked,
+    FailedDelivery,
 }
 
 impl Case {
@@ -155,6 +169,15 @@ impl Case {
             Self::Truncated => Some((Role::Sender, Fault::Closed)),
             Self::SenderMac => Some((Role::Receiver, Fault::Authentication)),
             Self::Ciphertext => Some((Role::Receiver, Fault::Payload)),
+            Self::SenderRejected => Some((Role::Sender, Fault::Rejected)),
+            Self::ReceiverRejected => Some((Role::Receiver, Fault::Rejected)),
+            Self::SenderApproval => Some((Role::Receiver, Fault::Identity)),
+            Self::ReceiverApproval | Self::ReplayApproval => Some((Role::Sender, Fault::Identity)),
+            Self::MissingApproval => Some((Role::Sender, Fault::Closed)),
+            Self::WrongApprovalOrder => Some((Role::Sender, Fault::Frame)),
+            Self::Expired => Some((Role::Sender, Fault::Expired)),
+            Self::Revoked => Some((Role::Sender, Fault::Revoked)),
+            Self::FailedDelivery => Some((Role::Sender, Fault::Delivery)),
         }
     }
 }
@@ -168,7 +191,7 @@ fn relay_initial(a: &mut Wire, b: &mut Wire, case: Case) -> bool {
         Case::WrongOrder => b.write(Kind::ReceiverMac, &[0; 32]).unwrap(),
         Case::WrongVersion => {
             let mut wire_bytes = header(Kind::ReceiverShare, 129);
-            wire_bytes[3] = b'0';
+            wire_bytes[3] = b'1';
             b.wire_bytes(&wire_bytes).unwrap();
         }
         Case::Oversized => b
@@ -251,7 +274,67 @@ fn relay_confirmations(
     Some(captured)
 }
 
-fn run_case(case: Case, old_mac: Option<&[u8]>) -> Option<Vec<u8>> {
+struct Evidence {
+    mac: Vec<u8>,
+    approval: Vec<u8>,
+}
+
+fn relay_approvals(
+    a: &mut Wire,
+    b: &mut Wire,
+    case: Case,
+    previous: Option<&Evidence>,
+) -> Option<Vec<u8>> {
+    let mut sender = b.read(Kind::SenderApproval).unwrap();
+    if case == Case::SenderApproval {
+        // Change the decision while retaining its original signature.
+        sender[0] ^= 1;
+    }
+    a.write(Kind::SenderApproval, &sender).unwrap();
+    if matches!(case, Case::SenderRejected | Case::SenderApproval) {
+        a.expect_closed().unwrap();
+        if case == Case::SenderRejected {
+            b.expect_closed().unwrap();
+        }
+        return None;
+    }
+    let mut receiver = a.read(Kind::ReceiverApproval).unwrap();
+    let captured = receiver.clone();
+    match case {
+        Case::ReceiverApproval => receiver[0] ^= 1,
+        Case::ReplayApproval => receiver.clone_from(&previous.expect("old approval").approval),
+        Case::MissingApproval => {
+            b.finish_write().unwrap();
+            b.expect_closed().unwrap();
+            return None;
+        }
+        Case::WrongApprovalOrder => {
+            b.write(Kind::Ready, &[0; 64]).unwrap();
+            b.expect_closed().unwrap();
+            return None;
+        }
+        _ => {}
+    }
+    b.write(Kind::ReceiverApproval, &receiver).unwrap();
+    if matches!(
+        case,
+        Case::ReceiverRejected
+            | Case::ReceiverApproval
+            | Case::ReplayApproval
+            | Case::Expired
+            | Case::Revoked
+            | Case::FailedDelivery
+    ) {
+        b.expect_closed().unwrap();
+        if case == Case::ReceiverRejected {
+            a.expect_closed().unwrap();
+        }
+        return None;
+    }
+    Some(captured)
+}
+
+fn run_case(case: Case, previous: Option<&Evidence>) -> Option<Evidence> {
     let deadline = Instant::now() + DEADLINE;
     let sender_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let receiver_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -269,13 +352,33 @@ fn run_case(case: Case, old_mac: Option<&[u8]>) -> Option<Vec<u8>> {
     if case == Case::WrongContext {
         receiver_context.envelope_digest[0] ^= 1;
     }
-    let mut sender = Process::spawn(&sender_listener, Role::Sender, &context, &b_seed, false);
+    let sender_policy = match case {
+        Case::SenderRejected => Policy::Reject,
+        Case::Expired => Policy::Expire,
+        Case::Revoked => Policy::Revoke,
+        Case::FailedDelivery => Policy::FailDelivery,
+        _ => Policy::Allow,
+    };
+    let receiver_policy = if case == Case::ReceiverRejected {
+        Policy::Reject
+    } else {
+        Policy::Allow
+    };
+    let mut sender = Process::spawn(
+        &sender_listener,
+        Role::Sender,
+        &context,
+        &b_seed,
+        false,
+        sender_policy,
+    );
     let mut receiver = Process::spawn(
         &receiver_listener,
         Role::Receiver,
         &receiver_context,
         &a_seed,
         case == Case::WrongPassword,
+        receiver_policy,
     );
     drop(a_seed);
     drop(b_seed);
@@ -285,7 +388,12 @@ fn run_case(case: Case, old_mac: Option<&[u8]>) -> Option<Vec<u8>> {
     let captured = if relay_initial(&mut a, &mut b, case) {
         None
     } else {
-        relay_confirmations(&mut a, &mut b, case, old_mac)
+        relay_confirmations(&mut a, &mut b, case, previous.map(|old| old.mac.as_slice())).and_then(
+            |mac| {
+                relay_approvals(&mut a, &mut b, case, previous)
+                    .map(|approval| Evidence { mac, approval })
+            },
+        )
     };
     if captured.is_some() {
         let mut envelope = b.read(Kind::Envelope).unwrap();
@@ -318,6 +426,9 @@ fn run_case(case: Case, old_mac: Option<&[u8]>) -> Option<Vec<u8>> {
             assert_eq!(rejected, &expected, "unexpected rejection: {case:?}");
             if case == Case::Ciphertext {
                 assert_eq!(other, "Ok(())");
+            } else if matches!(case, Case::SenderRejected | Case::ReceiverRejected) {
+                assert_eq!(other, "Err(Rejected)");
+                assert!(captured.is_none());
             } else {
                 assert!(
                     matches!(other.as_str(), "Err(Closed)"),
@@ -351,6 +462,16 @@ fn loopback_control_exchange_matrix() {
         Case::Ready,
         Case::Ciphertext,
         Case::ReplayMac,
+        Case::SenderRejected,
+        Case::ReceiverRejected,
+        Case::SenderApproval,
+        Case::ReceiverApproval,
+        Case::ReplayApproval,
+        Case::MissingApproval,
+        Case::WrongApprovalOrder,
+        Case::Expired,
+        Case::Revoked,
+        Case::FailedDelivery,
     ] {
         run_case(case, Some(&previous));
     }

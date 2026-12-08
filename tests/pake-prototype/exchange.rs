@@ -6,6 +6,8 @@
 
 #[path = "control/mod.rs"]
 mod control;
+#[path = "../support/invitation_lifecycle/mod.rs"]
+mod lifecycle;
 
 use aes_gcm::{
     Aes128Gcm, KeyInit, Nonce,
