@@ -505,15 +505,39 @@ legacy Collection 131,085 字节单文件按精确配额（1 文件、131,085 �
 错误口令、拒绝、密文篡改和 Ticket/hash 不符不启动 Core；回执篡改拒绝发送方成功。
 本机专项 31 项通过、2 ignored（子进程入口、明确记录的 TM1 新复现）。
 见 [10-invitation-pake-live-ticket-validation.md](10-invitation-pake-live-ticket-validation.md)。
-根生产代码、依赖和 API 不变。当前候选待原生 CI 和普通代码审查。
+根生产代码、依赖和 API 不变。[PR #25](https://github.com/bruceblink/sendmer/pull/25) 已合并，
+主线提交 `ea89abeac214e7e7c6480e0c84c0fa0aef412acc`。
+[普通 CI](https://github.com/bruceblink/sendmer/actions/runs/48059868267) 与
+[PAKE 专项 CI](https://github.com/bruceblink/sendmer/actions/runs/48059868084) 合并后均通过。
 
-**当前新增阻塞**：TM1 同样精确配额的真实传输返回 RemoteRejected / Metadata。
+**历史阻塞（PR #25）**：TM1 同样精确配额的真实传输返回 RemoteRejected / Metadata。
 初步定位为 DownloadPlan 提前将 TM1 保留 manifest child 计入普通文件与 payload。
 新增正向复现 control::live_tm1_exact_payload_quota 当前确实失败，不扩大配额、不认定通过。
 下一优先独立 Core 修复验证元数据身份及有界开销，再准确核对 payload 配额；修复后将
 TM1 复现恢复为正常测试。Windows 请求观测问题独立核查。仓库 Issues 禁用（创建工单返回
 HTTP 410），暂以本计划及上述可核验日志跟踪，不更改仓库配置。
 完成真实 TM1 验收后再推进生产适配器和 CLI；直接 Ticket 二维码保持独立，不修改客户端仓库。
+
+**E13.1 TM1 精确配额修复切片（2026-12-08）**：基于上述合并提交，仅在原始 Collection
+总量超限且至多一个有界 manifest 的扣除可能满足配额时，使用已验证 hash sequence 获取并
+校验 Collection metadata 和唯一保留 manifest 的完整内容、大小、哈希及文件载荷映射。
+Collection metadata 预检上限为既有 hash sequence 元数据字节上限，manifest 为既有 8 MiB 上限；
+独立临时内存 Store 只用于解析，不写入持久缓存，不修改恢复布局、总传输字节或最终导出验证。
+重复名称、重复保留项、非 TM1、畸形或超大 manifest、未声明载荷、实际大小不符均不得取得配额扣除。
+首次下载与恢复使用相同的扣除结果；仍以实际普通文件数及字节限制判断准入，保留有界元数据重试、
+连接与元数据超时分类。无 manifest feature 和未超限的原有路径不执行新预检。不扩大公开 API、
+依赖或版本，不变更协议和客户端仓库。
+Linux x86_64 / Rust 1.99.1：根全功能 300 项通过（含 3 文档测试），3 项既有 opt-in ignored；
+专项 32 项通过，仅子进程入口 ignored，真实 TM1 精确配额复现已恢复为正常测试。
+新增 3 项恶意映射单元测试与 2 项 CLI 集成测试，覆盖目录、空文件、超限拒绝与真实接收进程强杀重启、
+重开 Store 的缺失范围、逐字节内容及缓存清理。普通及专项严格 Clippy、格式、无默认 feature 检查、
+代码大小（123 文件）及自测、邀请样例、版本契约通过。Clippy 首轮发现两个单元素迭代器 lint，
+仅修正该测试写法，随后 3 项相关单元测试复验通过；全量与专项日志来自该 lint-only 修正前的同一生产代码。
+根全量日志 SHA-256 `17f1b848a54f2bd7b63488c414a14ce5423ed6ee1064941e3af99c3cb9c2151d`；
+专项日志 SHA-256 `7e3009be4bd8f3246a418e538b396ef31ee9ec21771fea3a7a84a38804478a8c`；
+修正后单元复验日志 SHA-256 `9d2d45bdfd4a446c9b9e32d1ecf076855a36a691a1e18eb3d6bda40f871ef14c`。
+跨平台 CI、真实 relay/弱网及此前 Windows 偶发额外请求的独立修复不计入本地验收。
+当前修复候选尚待远端适用 CI；后续生产邀请适配器与 CLI 仍须独立开发及验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

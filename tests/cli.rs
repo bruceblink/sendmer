@@ -244,7 +244,13 @@ impl RunningSend {
     /// Launch a sender in explicit TM1 manifest mode for v0.10 directory fixtures.
     #[cfg(feature = "manifest")]
     fn spawn_with_manifest(path: &Path, cwd: &Path) -> io::Result<Self> {
-        let child = Command::new(sendmer_bin())
+        Self::spawn_with_manifest_rate(path, cwd, None)
+    }
+
+    #[cfg(feature = "manifest")]
+    fn spawn_with_manifest_rate(path: &Path, cwd: &Path, rate: Option<u64>) -> io::Result<Self> {
+        let mut command = Command::new(sendmer_bin());
+        command
             .args([
                 "send",
                 "--no-progress",
@@ -255,7 +261,11 @@ impl RunningSend {
                 "--magic-ipv4-addr",
                 "127.0.0.1:0",
             ])
-            .arg("--manifest")
+            .arg("--manifest");
+        if let Some(rate) = rate {
+            command.arg("--max-upload-rate").arg(rate.to_string());
+        }
+        let child = command
             .arg(path)
             .current_dir(cwd)
             .env_remove("RUST_LOG")

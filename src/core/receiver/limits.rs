@@ -34,7 +34,7 @@ pub(super) fn validate_partial_receive_limits(
     if let Some(max_files) = limits.max_files
         && let Some(children) = local_children
     {
-        let files = completed_local_total_files(children);
+        let files = completed_local_total_files(children).saturating_sub(plan.manifest_children);
         anyhow::ensure!(
             files <= max_files.get(),
             "received transfer already contains {files} files, exceeding the local limit of {}",

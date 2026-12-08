@@ -1,0 +1,285 @@
+//! Bounded, authenticated metadata classification for exact TM1 quotas.
+use super::context::{DownloadPlan, ReceiveContext};
+use super::errors::{receive_failure, receive_protocol_failure};
+use crate::core::events::{TransferErrorCode, TransferPhase, classified_transfer_error};
+use crate::core::manifest::{MANIFEST_COLLECTION_NAME, MAX_MANIFEST_BYTES, TransferManifest};
+use crate::core::options::{MAX_LEGACY_COLLECTION_METADATA_BYTES, ReceiveLimits};
+use iroh_blobs::{
+    Hash,
+    format::collection::Collection,
+    get::{GetError, fsm},
+    hashseq::HashSeq,
+    protocol::GetRequest,
+};
+use std::collections::BTreeMap;
+
+// At most one reserved manifest can be discounted, with its own hard byte cap.
+pub(super) fn possibly_fits(plan: &DownloadPlan, limits: ReceiveLimits) -> bool {
+    super::limits::validate_receive_limits(
+        plan.total_files.saturating_sub(1),
+        plan.payload_size.saturating_sub(MAX_MANIFEST_BYTES as u64),
+        limits,
+    )
+    .is_ok()
+}
+
+fn protocol_error(error: GetError) -> anyhow::Error {
+    receive_protocol_failure(
+        error.into(),
+        TransferPhase::Metadata,
+        "TM1 metadata transfer was interrupted",
+    )
+}
+
+async fn bounded_blob(
+    context: &ReceiveContext,
+    hash: Hash,
+    size: u64,
+    cap: u64,
+) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(size <= cap, "metadata exceeds size limit");
+    let conn = super::policy::await_receive_phase(
+        context.retry_policy.connect_timeout(),
+        TransferPhase::Connecting,
+        "connect for TM1 quota metadata",
+        async {
+            context
+                .endpoint
+                .connect(context.addr.clone(), iroh_blobs::protocol::ALPN)
+                .await
+                .map_err(|error| {
+                    receive_failure(
+                        error.into(),
+                        TransferErrorCode::ConnectionFailed,
+                        TransferPhase::Connecting,
+                        true,
+                        "unable to connect to the sender",
+                    )
+                })
+        },
+    )
+    .await?;
+    let connected = fsm::start(conn, GetRequest::blob(hash), Default::default())
+        .next()
+        .await
+        .map_err(|error| protocol_error(error.into()))?;
+    let fsm::ConnectedNext::StartRoot(root) = connected
+        .next()
+        .await
+        .map_err(|error| protocol_error(error.into()))?
+    else {
+        anyhow::bail!("missing metadata root");
+    };
+    let (content, actual) = root
+        .next()
+        .next()
+        .await
+        .map_err(|error| protocol_error(error.into()))?;
+    anyhow::ensure!(actual == size, "metadata size changed");
+    let (end, bytes) = content
+        .concatenate_into_vec()
+        .await
+        .map_err(|error| protocol_error(error.into()))?;
+    let fsm::EndBlobNext::Closing(closing) = end.next() else {
+        anyhow::bail!("unexpected metadata children");
+    };
+    closing
+        .next()
+        .await
+        .map_err(|error| protocol_error(error.into()))?;
+    anyhow::ensure!(
+        bytes.len() as u64 == size && Hash::new(&bytes) == hash,
+        "metadata integrity mismatch"
+    );
+    Ok(bytes)
+}
+
+pub(super) async fn classify(
+    context: &ReceiveContext,
+    hashes: &HashSeq,
+    sizes: &[u64],
+    plan: DownloadPlan,
+) -> anyhow::Result<DownloadPlan> {
+    let policy = context.retry_policy;
+    let mut attempt = 1;
+    loop {
+        let result = super::policy::await_receive_phase(
+            policy.metadata_timeout(),
+            TransferPhase::Metadata,
+            "validate TM1 quota metadata",
+            async {
+                classify_inner(context, hashes, sizes, plan).await.map_err(|error| {
+                    receive_failure(error, TransferErrorCode::RemoteRejected, TransferPhase::Metadata, false, "received transfer exceeds local resource limits or has invalid metadata")
+                })
+            },
+        ).await;
+        match result {
+            Err(ref error)
+                if attempt < policy.size_fetch_retry_limit
+                    && classified_transfer_error(error)
+                        .is_some_and(|details| details.retryable) =>
+            {
+                tokio::time::sleep(super::policy::size_fetch_backoff(attempt, policy)).await;
+                attempt += 1;
+            }
+            _ => return result,
+        }
+    }
+}
+
+async fn classify_inner(
+    context: &ReceiveContext,
+    hashes: &HashSeq,
+    sizes: &[u64],
+    mut plan: DownloadPlan,
+) -> anyhow::Result<DownloadPlan> {
+    let meta_hash = hashes
+        .get(0)
+        .ok_or_else(|| anyhow::anyhow!("missing metadata"))?;
+    let bytes = bounded_blob(
+        context,
+        meta_hash,
+        sizes[0],
+        MAX_LEGACY_COLLECTION_METADATA_BYTES,
+    )
+    .await?;
+    anyhow::ensure!(
+        bytes.starts_with(Collection::HEADER),
+        "invalid collection metadata header"
+    );
+    // Decode in a separate ephemeral store: never alter recovery ranges or tags.
+    let store = iroh_blobs::store::mem::MemStore::new();
+    let _meta = store.add_bytes(bytes).temp_tag().await?;
+    let _root = store
+        .add_bytes(hashes.clone().into_inner())
+        .temp_tag()
+        .await?;
+    let collection = Collection::load(context.ticket.hash(), &*store).await?;
+    let ((hash, size), entries) = manifest_mapping(&collection, sizes)?;
+    let bytes = bounded_blob(context, hash, size, MAX_MANIFEST_BYTES as u64).await?;
+    validate_mapping(entries, &bytes)?;
+    plan.total_files -= 1;
+    plan.payload_size -= size;
+    plan.manifest_children = 1;
+    Ok(plan)
+}
+
+type PayloadSizes<'a> = BTreeMap<&'a str, u64>;
+
+fn manifest_mapping<'a>(
+    collection: &'a Collection,
+    sizes: &[u64],
+) -> anyhow::Result<((Hash, u64), PayloadSizes<'a>)> {
+    anyhow::ensure!(
+        collection.len().checked_add(1) == Some(sizes.len()),
+        "metadata count mismatch"
+    );
+    let mut entries = BTreeMap::new();
+    let mut reserved = None;
+    for (index, (name, hash)) in collection.iter().enumerate() {
+        let size = sizes[index + 1];
+        if name == MANIFEST_COLLECTION_NAME {
+            anyhow::ensure!(
+                reserved.replace((*hash, size)).is_none(),
+                "duplicate manifest"
+            );
+        } else {
+            anyhow::ensure!(
+                entries.insert(name.as_str(), size).is_none(),
+                "duplicate payload name"
+            );
+        }
+    }
+    let reserved = reserved.ok_or_else(|| anyhow::anyhow!("no TM1 manifest"))?;
+    anyhow::ensure!(
+        reserved.1 <= MAX_MANIFEST_BYTES as u64,
+        "manifest exceeds size limit"
+    );
+    Ok((reserved, entries))
+}
+
+fn validate_mapping(mut entries: PayloadSizes<'_>, bytes: &[u8]) -> anyhow::Result<()> {
+    let manifest = TransferManifest::from_json_bytes(bytes)?;
+    for payload in manifest
+        .entries
+        .iter()
+        .filter_map(|entry| entry.payload.as_ref())
+    {
+        anyhow::ensure!(
+            entries.remove(payload.collection_name.as_str()) == Some(payload.size),
+            "manifest payload mapping mismatch"
+        );
+    }
+    anyhow::ensure!(entries.is_empty(), "unexpected collection payload");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::manifest::{
+        ManifestEntry, ManifestEntryKind, ManifestPath, ManifestPayload, ManifestRoot, PathEncoding,
+    };
+
+    fn manifest_bytes() -> Vec<u8> {
+        let path = ManifestPath {
+            encoding: PathEncoding::Utf8,
+            components: vec!["file".into()],
+        };
+        TransferManifest {
+            schema_version: 1,
+            root: ManifestRoot {
+                kind: ManifestEntryKind::File,
+                path: path.clone(),
+            },
+            entries: vec![ManifestEntry {
+                id: "00000000".into(),
+                kind: ManifestEntryKind::File,
+                path,
+                payload: Some(ManifestPayload {
+                    collection_name: ".sendmer/entry/00000000".into(),
+                    size: 3,
+                }),
+                metadata: Default::default(),
+            }],
+        }
+        .to_json_bytes()
+        .unwrap()
+    }
+
+    #[test]
+    fn tm1_mapping_rejects_duplicate_reserved_and_payload_entries() {
+        let hash = Hash::new(b"test");
+        for name in [MANIFEST_COLLECTION_NAME, ".sendmer/entry/00000000"] {
+            let collection: Collection = [
+                (MANIFEST_COLLECTION_NAME, hash),
+                (".sendmer/entry/00000000", hash),
+                (name, hash),
+            ]
+            .into_iter()
+            .collect();
+            assert!(manifest_mapping(&collection, &[10, 20, 3, 3]).is_err());
+        }
+    }
+
+    #[test]
+    fn tm1_mapping_rejects_missing_oversized_and_misaligned_metadata() {
+        let hash = Hash::new(b"test");
+        let collection: Collection = std::iter::once((MANIFEST_COLLECTION_NAME, hash)).collect();
+        assert!(manifest_mapping(&collection, &[10]).is_err());
+        assert!(manifest_mapping(&collection, &[10, MAX_MANIFEST_BYTES as u64 + 1]).is_err());
+        let legacy: Collection = std::iter::once(("file", hash)).collect();
+        assert!(manifest_mapping(&legacy, &[10, 3]).is_err());
+    }
+
+    #[test]
+    fn tm1_mapping_rejects_forged_manifest_and_unlisted_payloads() {
+        let name = ".sendmer/entry/00000000";
+        let bytes = manifest_bytes();
+        assert!(validate_mapping(BTreeMap::from([(name, 3)]), &bytes).is_ok());
+        assert!(validate_mapping(BTreeMap::from([(name, 4)]), &bytes).is_err());
+        assert!(validate_mapping(BTreeMap::new(), &bytes).is_err());
+        assert!(validate_mapping(BTreeMap::from([(name, 3), ("extra", 1)]), &bytes).is_err());
+        assert!(validate_mapping(BTreeMap::from([(name, 3)]), b"not JSON").is_err());
+    }
+}
