@@ -16,6 +16,7 @@ pub(super) enum Policy {
     Expire,
     Revoke,
     FailDelivery,
+    MismatchSummary,
 }
 
 impl Policy {
@@ -26,6 +27,7 @@ impl Policy {
             Self::Expire => "expire",
             Self::Revoke => "revoke",
             Self::FailDelivery => "fail-delivery",
+            Self::MismatchSummary => "mismatch-summary",
         }
     }
 
@@ -36,6 +38,7 @@ impl Policy {
             "expire" => Ok(Self::Expire),
             "revoke" => Ok(Self::Revoke),
             "fail-delivery" => Ok(Self::FailDelivery),
+            "mismatch-summary" => Ok(Self::MismatchSummary),
             _ => Err(Fault::Setup),
         }
     }

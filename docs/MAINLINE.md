@@ -487,8 +487,33 @@ Linux x86_64、Rust 1.99.1 专项 28 项通过、1 项子进程入口按设计 i
 24 场景矩阵连续 3/3 通过，共 72 场景；共用生命周期模型 13 项通过。
 过期和失败交付为确定性本地注入，尚未验证真实用户确认、加密摘要传输、跨连接持久邀请
 或全局 KSF 准入。根和隔离包依赖锁定不变，不宣称生产邀请已完成。
-当前候选待普通代码审查和适用 CI。下一切片验证真实 Ticket 的受保护交付与现有 receive
-文件传输闭环，再推进生产适配器和 CLI。直接 Ticket 二维码保持独立，不修改客户端仓库。
+[PR #24](https://github.com/bruceblink/sendmer/pull/24) 已合并，主线提交
+fb68a93e15b67b03a4cbbc0ca1cfb420de6f1407。普通 CI 47996608144 首轮 Rust 1.91
+工具链安装因 static.rust-lang.org TCP 连接超时失败，未修改代码或门禁，仅重跑失败任务，
+第 2 次运行 20/20 通过；PAKE 专项 CI 47996608202 4/4 通过。完成当前提交直接代码复核，
+额外自动代码审查当时尚未结束。合并后专项 CI 47999090632 4/4 通过。
+合并后普通 CI 47999090630 首轮 Windows MSVC stable 失败（job 147249538408）：
+恢复范围测试初始 GetRequest 数实际 3、预期 2，后续 PoisonError 是断言失败的次生结果。
+仅重跑失败 job，第 2 次运行 20/20 通过；额外请求的真实类型和原因尚未查明，不记为代码修复。
+后续需保留各阶段请求、完成/中止统计，区分元数据重试与重复数据请求，不放宽范围断言。
+
+**E13.1 真实 Ticket 交付切片（2026-12-08）**：隔离测试包使用现有 send_handle 及
+receive_with_limits_and_cancellation，发送进程持有真实 Ticket，父进程不取得票据。
+新增独立摘要加密密钥、SMI3 有界摘要及签名完成回执；双方批准绑定实际解密摘要。
+legacy Collection 131,085 字节单文件按精确配额（1 文件、131,085 字节）传输成功，
+逐字节内容验证、原子导出结果及完成后接收缓存清理通过；实际 8 场景矩阵连续三轮 24/24。
+错误口令、拒绝、密文篡改和 Ticket/hash 不符不启动 Core；回执篡改拒绝发送方成功。
+本机专项 31 项通过、2 ignored（子进程入口、明确记录的 TM1 新复现）。
+见 [10-invitation-pake-live-ticket-validation.md](10-invitation-pake-live-ticket-validation.md)。
+根生产代码、依赖和 API 不变。当前候选待原生 CI 和普通代码审查。
+
+**当前新增阻塞**：TM1 同样精确配额的真实传输返回 RemoteRejected / Metadata。
+初步定位为 DownloadPlan 提前将 TM1 保留 manifest child 计入普通文件与 payload。
+新增正向复现 control::live_tm1_exact_payload_quota 当前确实失败，不扩大配额、不认定通过。
+下一优先独立 Core 修复验证元数据身份及有界开销，再准确核对 payload 配额；修复后将
+TM1 复现恢复为正常测试。Windows 请求观测问题独立核查。仓库 Issues 禁用（创建工单返回
+HTTP 410），暂以本计划及上述可核验日志跟踪，不更改仓库配置。
+完成真实 TM1 验收后再推进生产适配器和 CLI；直接 Ticket 二维码保持独立，不修改客户端仓库。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
