@@ -575,7 +575,29 @@ Gate 不得自行创建注册表或登记邀请。并行真实 KSF 测试使用�
 2026-12-09 在 Sprite Linux x86_64 / Rust 1.99.1 修复原候选 Rustfmt 门禁，
 新增真实 TCP 回环 3/3 及完整 PAKE 专项 50 项通过、0 失败、1 项原有子进程入口 ignored；
 专项严格 Clippy、两套工具链专项格式检查及主项目格式检查通过，日志见候选契约。
-本候选尚待修正后提交的完整 CI 与普通代码审查；不宣称生产监听器、真实 RSS 上限或生产取消期限已经验证。
+随后 Sprite 完整工作区全特性 313 项通过、0 失败、3 项原有 opt-in ignored，
+主项目严格 Clippy 及无默认特性检查通过；日志见候选契约。
+[PR #28](https://github.com/bruceblink/sendmer/pull/28) 修正后常规 CI 48202373274 20/20、
+PAKE CI 48202373272 4/4 通过，普通代码审查完成，已 Rebase 合并至
+f9d580ced3ff7888e86b1276de9b65352bd65389，实测树与主线树一致。
+合并后 CI 48203375984、48203375990 独立核验。
+仍不宣称生产监听器、真实 RSS 上限或生产取消期限已经验证。
+
+**E13.1-A 有界本地监听与可信路由切片（候选，2026-12-09）**：
+复用 SenderOwner、Registry、Gate 与既有 SMI3，新增仅供隔离测试的 ListenerOwner。
+可信本地入口预配固定 Context 和密钥，每个候选路由绑定独立 IPv4 回环端口；
+所有端点共用一个 SenderOwner，不从网络数据选择或创建邀请。
+候选端点上限 4；每次非阻塞轮询每端点最多 accept 一次，不建立待准入连接队列。
+连接上限和 KSF 预算保持独立；已完成工作仅在 join 后回收槽位。
+关闭顺序为停止所有监听端点、关闭 Registry、shutdown 受管连接并 join。
+新增真实回环容量、突发连接、跨端点上下文绑定、并发 PAKE 与关闭回收回归。
+契约见 [13-invitation-listener-routing.md](13-invitation-listener-routing.md)。
+Sprite Linux x86_64 / Rust 1.99.1 实测新增监听器 4/4、完整 PAKE 54 项通过，
+0 失败、1 项原有子进程入口 ignored；专项严格 Clippy、两套工具链专项格式检查、
+代码规模门禁 129 文件与 5 项自测、邀请样本和指纹向量通过，日志 SHA-256 见契约。
+本候选不重复计算基线根工作区实测；当前准确提交的完整 CI 与普通审查尚待验收。
+本切片不引入新线协议，不是生产发现或多路复用路由，不宣称内核 backlog、RSS、
+网络洪泛、生产 Core 取消或真实用户确认已验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

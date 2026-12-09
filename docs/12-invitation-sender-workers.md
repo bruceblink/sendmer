@@ -1,6 +1,6 @@
 # E13.1-A 有界发送工作所有者候选契约
 
-状态：隔离原型候选，尚待当前提交完整 CI。基线为 PR #27 合并后的主线
+状态：PR #28 隔离原型已完成验收并 Rebase 合并，生产监听器仍未完成。原基线为 PR #27 合并后的主线
 cdb27a8428ceb501efb403d99749b53000630415；常规 CI 20/20、PAKE CI 4/4 通过。
 
 ## 1. 实现范围
@@ -50,8 +50,16 @@ Rust 1.99.1 完成三个文件的纯格式修正，三个新增真实 TCP 回环
 PAKE 严格 Clippy、主项目与 PAKE 格式检查、Rust 1.91.0 专项格式检查及 Git diff --check 通过。
 PAKE 测试日志 SHA-256：`0e8a8623965ccadc897acbece4568580d35badb490a3baf8a7dc3f7321701462`；
 专项 Clippy 日志 SHA-256：`6b429f45a71001557901fab1da8025a3022464b8657adaebaeadb9d4c5c932ac`。
-本地完整工作区验收、Rust 1.91 原生编译、其他平台和资源测量不计入上述通过记录。
-必须以准确修正后 head 的普通 CI、PAKE CI 和代码审查完成合并验收。
+随后本地完整工作区全特性测试 313 项通过、0 失败、3 项原有 opt-in ignored；
+主项目严格 Clippy 和无默认特性检查通过。根测试日志 SHA-256：
+b0b9a493b7a059047afb06561c51389ccb62341e09ee5efb9ae95dafb85cdad3。
+修正后 head d6f2335876a8f1bd108436c09fcef19276b09a84 的
+[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48202373274) 20/20、
+[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/48202373272) 4/4 通过，普通代码审查完成。
+[PR #28](https://github.com/bruceblink/sendmer/pull/28) 已 Rebase 合并至
+f9d580ced3ff7888e86b1276de9b65352bd65389；
+主线代码树 38d278643eb5b314819757f42379b445b80c758b 与实测树相同。
+合并后工作流 48203375984、48203375990 另行核验；不将未执行的资源测量标记为通过。
 
 ## 4. 边界与下一步
 

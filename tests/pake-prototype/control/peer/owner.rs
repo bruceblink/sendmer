@@ -26,6 +26,15 @@ struct Worker {
     handle: JoinHandle<Result<(), Fault>>,
 }
 
+impl Worker {
+    fn join(self) -> Result<(), Fault> {
+        let Self { cancel, handle } = self;
+        let result = handle.join().unwrap_or(Err(Fault::Core));
+        drop(cancel);
+        result
+    }
+}
+
 pub(super) struct SenderOwner {
     registry: Registry,
     workers: Vec<Worker>,
@@ -104,10 +113,22 @@ impl SenderOwner {
     // Blocking join is intentional. The exclusive owner cannot admit another
     // connection during join, and retains the cancellation handle until then.
     pub(super) fn join_next(&mut self) -> Option<Result<(), Fault>> {
-        let Worker { cancel, handle } = self.workers.pop()?;
-        let result = handle.join().unwrap_or(Err(Fault::Core));
-        drop(cancel);
-        Some(result)
+        self.workers.pop().map(Worker::join)
+    }
+
+    // Return only joined outcomes. A running worker is never joined by a poll
+    // of the listener, and a finished worker's slot is reused only after join.
+    fn reap_finished(&mut self) -> Vec<Result<(), Fault>> {
+        let mut outcomes = Vec::with_capacity(self.workers.len());
+        let mut index = 0;
+        while index < self.workers.len() {
+            if self.workers[index].handle.is_finished() {
+                outcomes.push(self.workers.swap_remove(index).join());
+            } else {
+                index += 1;
+            }
+        }
+        outcomes
     }
 
     // Close the registry first, interrupt control I/O, then drain every join,
@@ -134,6 +155,9 @@ impl Drop for SenderOwner {
         let _ = self.close();
     }
 }
+
+#[cfg(test)]
+mod listener;
 
 #[cfg(test)]
 mod tests;
