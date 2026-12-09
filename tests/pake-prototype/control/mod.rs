@@ -100,7 +100,9 @@ impl Process {
                     .wait_with_output()
                     .expect("collect worker");
                 for line in String::from_utf8_lossy(&output.stderr).lines() {
-                    if line.starts_with("pake_live_core_error code=") {
+                    if line.starts_with("pake_live_core_error code=")
+                        || line.starts_with("pake_live_core_evidence ")
+                    {
                         eprintln!("{line}");
                     }
                 }

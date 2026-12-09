@@ -1,6 +1,6 @@
 //! Trusted local fixture evidence for two separate Core endpoint identities.
 //! The progress marker and terminal record are not network messages or Tickets.
-use super::{Fault, PARTIAL_PROGRESS, io_error};
+use super::{Fault, PARTIAL_PROGRESS};
 use iroh_blobs::{HashAndFormat, ticket::BlobTicket};
 use sendmer::{Role, TransferErrorCode, TransferEventData, TransferEventEnvelope};
 use std::path::PathBuf;
@@ -101,28 +101,47 @@ impl CoreProbe {
         }
     }
 
-    // Called only after the receive future returns. Do not infer terminal
-    // state from a closed socket or from the requested cancellation.
-    pub(super) fn write_receiver_evidence(&self) -> Result<(), Fault> {
+    // Keep evidence errors separate from actual Core results. A missing,
+    // unexpected or duplicated terminal must fail the test with diagnostics.
+    pub(super) fn write_receiver_evidence(&self, result: Result<(), Fault>) -> Result<(), Fault> {
         let state = self.state.lock().unwrap();
-        if !state.partial || state.transfer.is_none() || state.receiver.count != 1 {
-            return Err(Fault::Core);
-        }
-        let record = match &state.receiver.last {
-            Some(TransferEventData::Cancelled) if self.cancel_on_progress => "cancelled\n",
-            Some(TransferEventData::Failed { error })
-                if !self.cancel_on_progress && error.retryable =>
-            {
-                match error.code {
-                    TransferErrorCode::ConnectionFailed => "connection_failed\n",
-                    TransferErrorCode::TransferInterrupted => "transfer_interrupted\n",
-                    TransferErrorCode::Timeout => "timeout\n",
-                    _ => return Err(Fault::Core),
-                }
+        let terminal = &state.receiver;
+        let observed = match &terminal.last {
+            Some(TransferEventData::Completed) => "completed",
+            Some(TransferEventData::Cancelled) => "cancelled",
+            Some(TransferEventData::Failed { error }) => {
+                eprintln!(
+                    "pake_live_core_evidence failure code={:?} phase={:?} retryable={}",
+                    error.code, error.phase, error.retryable
+                );
+                "failed"
             }
-            _ => return Err(Fault::Core),
+            _ => "missing",
         };
-        std::fs::write(self.root.join("receiver-terminal"), record).map_err(io_error)
+        eprintln!(
+            "pake_live_core_evidence mode={} result={result:?} terminal={observed} count={} partial={} bound={}",
+            if self.cancel_on_progress {
+                "receiver_cancel"
+            } else {
+                "owner_close"
+            },
+            terminal.count,
+            state.partial,
+            state.transfer.is_some()
+        );
+        if !state.partial || state.transfer.is_none() || terminal.count != 1 {
+            return Err(Fault::Evidence);
+        }
+        let record = receiver_record(self.cancel_on_progress, result, terminal.last.as_ref())
+            .ok_or(Fault::Evidence)?;
+        drop(state);
+        std::fs::write(self.root.join("receiver-terminal"), record).map_err(|error| {
+            eprintln!(
+                "pake_live_core_evidence write_failed kind={:?}",
+                error.kind()
+            );
+            Fault::Evidence
+        })
     }
 
     pub(super) fn verify_interrupted(&self, local_cancel: bool) -> HashAndFormat {
@@ -151,5 +170,68 @@ impl CoreProbe {
             );
         }
         transfer
+    }
+}
+
+// Require the actual Core return and terminal event to agree. In particular,
+// a watchdog-induced Cancelled cannot satisfy the sender-close test.
+fn receiver_record(
+    local_cancel: bool,
+    result: Result<(), Fault>,
+    terminal: Option<&TransferEventData>,
+) -> Option<&'static str> {
+    match (local_cancel, result, terminal) {
+        (true, Err(Fault::Cancelled), Some(TransferEventData::Cancelled)) => Some("cancelled\n"),
+        (false, Err(Fault::Core), Some(TransferEventData::Failed { error })) if error.retryable => {
+            match error.code {
+                TransferErrorCode::ConnectionFailed => Some("connection_failed\n"),
+                TransferErrorCode::TransferInterrupted => Some("transfer_interrupted\n"),
+                TransferErrorCode::Timeout => Some("timeout\n"),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn receiver_evidence_rejects_completion_watchdog_and_mismatched_terminal() {
+    use sendmer::{TransferError, TransferPhase};
+    let interrupted = TransferEventData::Failed {
+        error: TransferError::new(
+            TransferErrorCode::TransferInterrupted,
+            TransferPhase::Transferring,
+            true,
+            "fixture transport interrupted",
+        ),
+    };
+    assert_eq!(
+        receiver_record(false, Err(Fault::Core), Some(&interrupted)),
+        Some("transfer_interrupted\n")
+    );
+    assert_eq!(
+        receiver_record(
+            true,
+            Err(Fault::Cancelled),
+            Some(&TransferEventData::Cancelled)
+        ),
+        Some("cancelled\n")
+    );
+    for (local, result, terminal) in [
+        (false, Ok(()), Some(&TransferEventData::Completed)),
+        (
+            false,
+            Err(Fault::Timeout),
+            Some(&TransferEventData::Cancelled),
+        ),
+        (
+            false,
+            Err(Fault::Cancelled),
+            Some(&TransferEventData::Cancelled),
+        ),
+        (true, Err(Fault::Core), Some(&interrupted)),
+        (false, Err(Fault::Core), None),
+    ] {
+        assert_eq!(receiver_record(local, result, terminal), None);
     }
 }

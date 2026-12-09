@@ -23,6 +23,7 @@ pub(super) enum Fault {
     Authorization,
     Delivery,
     Cancelled,
+    Evidence,
     Core,
 }
 
