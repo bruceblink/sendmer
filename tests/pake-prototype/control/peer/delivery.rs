@@ -355,16 +355,18 @@ fn resume_request_does_not_write_after_observed_peer_eof() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (mut server, _) = listener.accept().unwrap();
+    // Configure timeouts while both sockets are connected. Darwin may reject
+    // SO_RCVTIMEO once the peer has closed and TCP is no longer connected.
+    server.set_read_timeout(Some(DEADLINE)).unwrap();
+    client.set_read_timeout(Some(DEADLINE)).unwrap();
     server.shutdown(Shutdown::Write).unwrap();
     // Synchronize on a real observed EOF; do not depend on FIN arrival timing.
-    client.set_read_timeout(Some(DEADLINE)).unwrap();
     assert_eq!(client.peek(&mut [0u8; 1]).unwrap(), 0);
     let mut wire = Wire::new(client, Instant::now() + DEADLINE).unwrap();
     assert_eq!(binding.request(&mut wire, &receiver), Err(Fault::Closed));
     // Close the client write side, then drain the peer read side to EOF.
     // Any request transmitted before observing closure would be visible here.
     drop(wire);
-    server.set_read_timeout(Some(DEADLINE)).unwrap();
     let mut unexpected = [0u8; 1];
     assert_eq!(server.read(&mut unexpected).unwrap(), 0);
 }
