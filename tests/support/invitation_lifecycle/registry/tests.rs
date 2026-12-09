@@ -279,9 +279,11 @@ fn registry_accept_is_atomic_and_retry_never_reopens_handoff() {
         registry.accept(&session, now),
         Err(Error::Lifecycle(LifecycleError::Used))
     );
-    registry
-        .finish_core(&session, now, CoreOutcome::Completed)
-        .unwrap();
+    registry.complete_delivery(&session, now).unwrap();
+    assert_eq!(
+        registry.complete_delivery(&session, now),
+        Err(Error::Lifecycle(LifecycleError::Used))
+    );
     assert_eq!(
         registry.retry(&session, now),
         Err(Error::Lifecycle(LifecycleError::Used))

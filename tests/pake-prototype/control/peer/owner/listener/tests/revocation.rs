@@ -73,9 +73,26 @@ fn targeted_revocation_of_consumed_invitation_keeps_route_closed() {
     assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
     assert_eq!(receive_fixture(peer, &context, &key), Ok(()));
     assert_eq!(wait_completed(&mut owner, 1), vec![Ok(())]);
-    // The accepted record is still consumed; revocation can close it.
-    assert_eq!(owner.revoke(context.invitation_id), Ok(()));
-    assert_eq!(owner.revoke(context.invitation_id), Ok(()));
+    // Verified completion is now an authoritative Used terminal, not
+    // a lingering active Accepted record. The local route still fails
+    // closed when the Registry refuses a terminal transition.
+    assert_eq!(
+        owner
+            .sender
+            .registry
+            .revoke(context.invitation_id, Instant::now()),
+        Err(crate::lifecycle::registry::Error::Lifecycle(
+            crate::lifecycle::Error::Used
+        ))
+    );
+    assert_eq!(
+        owner.revoke(context.invitation_id),
+        Err(Fault::Authorization)
+    );
+    assert_eq!(
+        owner.revoke(context.invitation_id),
+        Err(Fault::Authorization)
+    );
     let replay = connect(a);
     assert_eq!(
         owner.poll().unwrap().admissions,
@@ -197,6 +214,25 @@ fn concurrent_core_revocation(manifest: bool) {
     assert!(outcomes.contains(&Ok(())));
     revoked.verify_interrupted(false);
     survivor.verify_completed();
+    // Inspect actual Registry terminals after both real Core operations.
+    assert_eq!(
+        owner
+            .sender
+            .registry
+            .revoke(a_context.invitation_id, Instant::now()),
+        Err(crate::lifecycle::registry::Error::Lifecycle(
+            crate::lifecycle::Error::Revoked
+        ))
+    );
+    assert_eq!(
+        owner
+            .sender
+            .registry
+            .revoke(b_context.invitation_id, Instant::now()),
+        Err(crate::lifecycle::registry::Error::Lifecycle(
+            crate::lifecycle::Error::Used
+        ))
+    );
 
     let replay = connect(a);
     assert_eq!(

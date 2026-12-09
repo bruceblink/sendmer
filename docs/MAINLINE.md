@@ -650,8 +650,32 @@ Sprite Linux x86_64 / Rust 1.99.1 新增 4/4 测试、重复 4/4 通过，
 完整 PAKE 63 项通过、0 失败、1 项原有忽略；严格 Clippy、
 两套工具链专项 Rustfmt、主项目 Rustfmt、132 文件规模门禁及设计向量通过。
 [15-invitation-targeted-revocation.md](15-invitation-targeted-revocation.md)
-记录实际证据与边界。仍须核验基线复跑、当前候选完整 CI 与普通审查。
+记录实际证据与边界。PR #30 合并后常规 CI 48217597683 复跑恢复 20/20。
+[PR #31](https://github.com/bruceblink/sendmer/pull/31) 常规 CI 48219109542 20/20、
+PAKE CI 48219109588 4/4 通过；四个原生专项 Job 均为 63 项通过；
+Sprite 精确候选树完整根工作区 313 项通过，根 Clippy、无默认特性检查通过。
+已审查并 Rebase 合并至 6d019536fc5f9a474f090c937a08db432c76ede2。
+合并后 PAKE CI 48220295868 4/4，常规 CI 48220297399 的 Windows MSVC Nightly
+过期测试首次超时，job 148022887641 复跑通过，工作流最终 20/20。
+未确认底层过期超时及此前缺失范围异常根因，不放宽原断言。
 不引入生产撤销通道、密钥分发或多路复用，不宣称撤回已经交付的 bearer Ticket。
+
+**E13.1-A 已授权邀请终态结算切片（候选，2026-12-09）**：
+在 PR #31 已验收并合并的主线继续开发。
+Gate 持有已接受交付的结算义务；仅现有签名回执验证成功后，
+通过 Registry.complete_delivery 复用 CoreOutcome::Completed 将原会话置为 Used。
+后续本地 provider 清理失败不重新打开授权；失败或缺失回执保守消费交付，
+不根据 EOF/控制异常推断远端可重试结果。未结算 Gate 释放时尝试失败结算，
+Registry 原有所有者、generation、会话、过期与撤销检查保持权威。
+重复/迟到回执不得重新授权；成功并发 Core 与撤销并发 Core 的 Registry 终态分别为 Used/Revoked。
+Sprite 完整 PAKE 67 项通过、0 失败、1 项既有忽略；共享生命周期 26 项通过，
+Rust 1.91.0 和 1.99.1 各自独立 -D warnings 生命周期测试 26/26；
+根和 PAKE 严格 Clippy、两套工具链专项 Rustfmt、132 文件规模及设计门禁通过。
+见 [16-invitation-terminal-settlement.md](16-invitation-terminal-settlement.md)。
+保留既有同一会话 retry 状态模型；真实授权会话恢复仍未接入，
+必须独立设计可信失败证据、剩余 Ticket 生命周期和会话所有权，不能再次交付或推断成功。
+本切片不改变生产协议、公开 API、依赖、资源限制或原有取消断言；
+候选当前完整跨平台 CI 和普通代码审查待验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

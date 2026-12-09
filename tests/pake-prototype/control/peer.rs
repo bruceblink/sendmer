@@ -368,7 +368,13 @@ fn approve_and_deliver(
     gate.authorize(policy)?;
 
     let result = deliver(wire, sender, &consent, &approval, &remote, share, policy);
-    if result.is_err() {
+    if result.is_ok() {
+        // A verified receipt consumes the invitation even if later local
+        // provider cleanup fails.
+        gate.completed_delivery()?;
+    } else {
+        // Missing/invalid receipts are ambiguous. Conservatively consume
+        // the handoff, never infer a retryable remote result from EOF.
         gate.failed_delivery()?;
     }
     result
