@@ -7,10 +7,8 @@ use super::super::{
 use super::approval::{Gate, Policy};
 use super::live;
 use super::wire::{Fault, Kind, Wire};
-use crate::lifecycle::{
-    DEFAULT_TTL, Party,
-    registry::{Limits, Registry},
-};
+use crate::lifecycle::Party;
+use owner::{MAX_CONNECTIONS, SenderJob, SenderOwner};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
@@ -18,6 +16,8 @@ use std::io::{self, Read};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+
+mod owner;
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(30);
 pub(super) const CONTEXT_BYTES: usize = 171;
@@ -283,9 +283,8 @@ fn sender_protocol(
     password: &[u8],
     policy: Policy,
     config: Option<&live::Config>,
-    registry: &Registry,
+    mut gate: Gate,
 ) -> Result<(), Fault> {
-    let mut gate = Gate::admit(registry, context, Instant::now())?;
     let (sender, transcript) = match authenticate_sender(wire, context, key, password) {
         Ok(value) => value,
         Err(error) => {
@@ -501,28 +500,26 @@ pub(super) fn worker() -> Result<(), Fault> {
     let config = live::Config::from_local_input()?;
     let deadline = Instant::now() + DEADLINE;
     let socket = TcpStream::connect_timeout(&addr, DEADLINE).map_err(|_| Fault::Setup)?;
-    let mut wire = Wire::new(socket, deadline)?;
     match role {
         Role::Receiver => {
+            let mut wire = Wire::new(socket, deadline)?;
             receiver_protocol(&mut wire, &context, &key, password, policy, config.as_ref())
         }
         Role::Sender => {
-            // Trusted process bootstrap, not a per-connection protocol operation.
-            // The current harness serves one connection per sender process.
-            let now = Instant::now();
-            let registry = Registry::new(now, Limits::default()).map_err(|_| Fault::Setup)?;
-            registry
-                .register(context.invitation_id, now, DEFAULT_TTL)
-                .map_err(|_| Fault::Setup)?;
-            sender_protocol(
-                &mut wire,
-                &context,
-                &key,
-                password,
-                policy,
-                config.as_ref(),
-                &registry,
-            )
+            let mut owner = SenderOwner::new(MAX_CONNECTIONS)?;
+            owner.register(&context)?;
+            owner.start(
+                socket,
+                SenderJob {
+                    context,
+                    key,
+                    password,
+                    policy,
+                    config,
+                },
+                deadline,
+            )?;
+            owner.join_next().ok_or(Fault::Setup)?
         }
     }
 }
