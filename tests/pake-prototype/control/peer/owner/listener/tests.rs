@@ -32,6 +32,27 @@ fn assert_closed(socket: TcpStream) {
     assert_eq!(wire.expect_closed(), Ok(()));
 }
 
+// Connect once, then wait for the bounded nonblocking listener to observe
+// that same socket. Client connect completion does not guarantee that the
+// very next accept tick is ready on every OS.
+fn assert_replay_denied(owner: &mut ListenerOwner, addr: SocketAddr, deadline: Instant) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    assert!(!remaining.is_zero(), "replay deadline before connect");
+    let replay = TcpStream::connect_timeout(&addr, remaining).unwrap();
+    loop {
+        assert!(Instant::now() < deadline, "replay admission deadline");
+        let report = owner.poll().unwrap();
+        assert!(report.completed.is_empty());
+        if !report.admissions.is_empty() {
+            assert_eq!(report.admissions, vec![Err(Fault::Authorization)]);
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let mut wire = Wire::new(replay, deadline).unwrap();
+    assert_eq!(wire.expect_closed(), Ok(()));
+}
+
 fn receive_fixture(socket: TcpStream, context: &Context, key: &SigningKey) -> Result<(), Fault> {
     let mut wire = Wire::new(socket, Instant::now() + DEADLINE)?;
     receiver_protocol(&mut wire, context, key, PASSWORD, Policy::Allow, None)
@@ -178,12 +199,7 @@ fn listener_preserves_pinned_context_and_one_shot_across_ports() {
     });
     assert_eq!(wait_completed(&mut owner, 2), vec![Ok(()), Ok(())]);
 
-    let replay = connect(b);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
-    );
-    assert_closed(replay);
+    assert_replay_denied(&mut owner, b, Instant::now() + DEADLINE);
     assert!(owner.sender.workers.is_empty());
 }
 
@@ -234,12 +250,7 @@ fn live_core_cancellation(manifest: bool, local_cancel: bool) {
     share.verify_interrupted(local_cancel);
     assert!(owner.sender.workers.is_empty());
     if local_cancel {
-        let replay = connect(addr);
-        assert_eq!(
-            owner.poll().unwrap().admissions,
-            vec![Err(Fault::Authorization)]
-        );
-        assert_closed(replay);
+        assert_replay_denied(&mut owner, addr, deadline);
     }
     assert!(owner.close().unwrap().is_empty());
 }

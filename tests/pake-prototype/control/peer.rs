@@ -1,14 +1,14 @@
 //! Each worker owns its own ephemeral key and PAKE state. The harness pins
 //! the two public keys out of band; no discovery or trust bootstrap is claimed.
 use super::super::{
-    CONTEXT_DOMAIN, Context, PartyA, PartyB, Pending, Receiver, Sealed, Sender, Spake2P256,
-    password_scalar, validate_share,
+    CONTEXT_DOMAIN, Context, Receiver, Sealed, Sender, password_scalar, start_receiver,
+    start_sender, validate_share,
 };
 use super::approval::{Gate, Policy};
 use super::live;
 use super::wire::{Fault, Kind, Wire};
 use crate::lifecycle::Party;
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::SigningKey;
 use owner::{MAX_CONNECTIONS, SenderJob, SenderOwner};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
@@ -23,7 +23,6 @@ use delivery::{ConsentInput, approve_and_deliver, receiver_protocol};
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(30);
 pub(super) const CONTEXT_BYTES: usize = 171;
-const PROOF_DOMAIN: &[u8] = b"sendmer/invitation-identity-proof/v1\0";
 const FIXTURE: &[u8] = include_bytes!("../../fixtures/invitation_ticket_payload_v1.json");
 const SUMMARY: &[u8] = include_bytes!("../../fixtures/invitation_summary_v1.json");
 const PASSWORD: &[u8] = b"alpha bravo charlie delta echo foxtrot";
@@ -59,20 +58,8 @@ fn parse_context(bytes: &[u8; CONTEXT_BYTES]) -> Result<Context, Fault> {
     })
 }
 
-// The fixed lengths of each signed field are determined by its purpose.
-// Distinct role/purpose labels prevent using a share signature as a ready proof.
-fn proof_bytes(context: &Context, purpose: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let mut message = PROOF_DOMAIN.to_vec();
-    message.push(purpose);
-    message.extend_from_slice(&context.bytes());
-    for part in parts {
-        message.extend_from_slice(part);
-    }
-    message
-}
-
 fn sign(key: &SigningKey, context: &Context, purpose: u8, parts: &[&[u8]]) -> [u8; 64] {
-    key.sign(&proof_bytes(context, purpose, parts)).to_bytes()
+    sendmer_invitation::sign_proof(key, context, purpose, parts)
 }
 
 fn verify(
@@ -82,9 +69,7 @@ fn verify(
     parts: &[&[u8]],
     signature: &[u8],
 ) -> Result<(), Fault> {
-    let key = VerifyingKey::from_bytes(public).map_err(|_| Fault::Identity)?;
-    let signature = Signature::from_slice(signature).map_err(|_| Fault::Identity)?;
-    key.verify_strict(&proof_bytes(context, purpose, parts), &signature)
+    sendmer_invitation::verify_proof(public, context, purpose, parts, signature)
         .map_err(|_| Fault::Identity)
 }
 
@@ -100,22 +85,15 @@ fn authenticate_sender(
     verify(&context.receiver_id, context, 1, &[pa], signature)?;
     // Reject unpinned identities before doing the candidate KSF work.
     let w = password_scalar(password, context).map_err(|_| Fault::Authentication)?;
-    let (a, b) = context.identities();
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-    let (pb, state) = PartyB::<Spake2P256>::start(&w, &a, &b, &context.bytes(), &mut rng)
-        .map_err(|_| Fault::Authentication)?;
+    let (pb, state) = start_sender(context, &w).map_err(|_| Fault::Authentication)?;
     validate_share(&pb).map_err(|_| Fault::Authentication)?;
-    let output = state.finish(pa).map_err(|_| Fault::Authentication)?;
+    let pending = state.finish(pa).map_err(|_| Fault::Authentication)?;
     let signature = sign(key, context, 2, &[pa, &pb]);
     wire.write(Kind::SenderShare, &[pb.as_slice(), &signature].concat())?;
 
-    let pending = Pending {
-        output,
-        context: context.clone(),
-    };
     let ca = wire.read(Kind::ReceiverMac)?;
     let cb = pending.confirmation().to_vec();
-    let sender = Sender(pending.confirm(&ca).map_err(|_| Fault::Authentication)?);
+    let sender = pending.confirm(&ca).map_err(|_| Fault::Authentication)?;
     // Never emit cB or an envelope on an unverified cA.
     wire.write(Kind::SenderMac, &cb)?;
     let ready = wire.read(Kind::Ready)?;
@@ -146,10 +124,7 @@ fn authenticate_receiver(
     password: &[u8],
 ) -> Result<(Receiver, Transcript), Fault> {
     let w = password_scalar(password, context).map_err(|_| Fault::Authentication)?;
-    let (a, b) = context.identities();
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-    let (pa, state) = PartyA::<Spake2P256>::start(&w, &a, &b, &context.bytes(), &mut rng)
-        .map_err(|_| Fault::Authentication)?;
+    let (pa, state) = start_receiver(context, &w).map_err(|_| Fault::Authentication)?;
     validate_share(&pa).map_err(|_| Fault::Authentication)?;
     let signature = sign(key, context, 1, &[&pa]);
     wire.write(Kind::ReceiverShare, &[pa.as_slice(), &signature].concat())?;
@@ -158,15 +133,11 @@ fn authenticate_receiver(
     validate_share(pb).map_err(|_| Fault::Frame)?;
     verify(&context.sender_id, context, 2, &[&pa, pb], signature)?;
 
-    let output = state.finish(pb).map_err(|_| Fault::Authentication)?;
-    let pending = Pending {
-        output,
-        context: context.clone(),
-    };
+    let pending = state.finish(pb).map_err(|_| Fault::Authentication)?;
     let ca = pending.confirmation().to_vec();
     wire.write(Kind::ReceiverMac, &ca)?;
     let cb = wire.read(Kind::SenderMac)?;
-    let receiver = Receiver(pending.confirm(&cb).map_err(|_| Fault::Authentication)?);
+    let receiver = pending.confirm(&cb).map_err(|_| Fault::Authentication)?;
     let ready = sign(key, context, 3, &[&pa, pb, &ca, &cb]);
     wire.write(Kind::Ready, &ready)?;
     Ok((

@@ -775,8 +775,37 @@ KSF 批次耗时中位数分别 0.003/169.831/191.847 ms，
 严格专项 Clippy、格式、137 文件规模及设计门禁通过。
 详见 [20-invitation-adapter-transition.md](20-invitation-adapter-transition.md) 和
 [原始资源采样](evidence/2026-12-09-invitation-ksf-linux-x86_64.json)。
-尚待当前候选 CI 及普通审查。生产迁移前需确认密码参数、真实 offer/身份绑定、
-随机源失败、独立资源预算、绝对期限与清理；不新增生产依赖、公开 API 或默认功能。
+[PR #36](https://github.com/bruceblink/sendmer/pull/36) 常规 CI 48241124771 20/20、
+PAKE CI 48241125022 4/4 通过；普通审查完成，Rebase 合并至
+24e34a0bf32ce1abfa056cbbd2e8f1f4c717606e。合并后常规 CI 48244021459 20/20，
+PAKE CI 48244021525 首轮和复跑均为 3/4：macOS 两处重放检查单次 poll 返回空结果。
+主线该门禁仍为红色；不能将单次非阻塞 accept 未就绪冒称实际接受或拒绝。
+生产迁移前需确认密码参数、真实 offer/身份绑定、随机源失败、独立资源预算、绝对期限与清理；
+不新增根生产依赖、公开 API 或默认功能。
+
+**E13.1-A1 独立密码协商与邀请 bootstrap 候选（候选，2026-12-09）**：
+新增独立 publish=false 包 adapters/invitation（sendmer-invitation），
+不作为根 crate 默认或可选依赖；从原隔离测试提取现有 Context、KSF、角色化 SPAKE2、
+密钥确认、AEAD、签名证明，旧原型直接调用同一实现，固定 RFC 向量仍留在测试包。
+复用依赖库 ChaCha20 CSPRNG，以可失败 OS entropy 生成种子；取消真实协商的 UnwrapErr，
+通过私有失败注入测试发布、接收尝试、PAKE share 生成和 AEAD nonce 路径。
+新增未冻结 91 字节公开 offer 和 80 字节 attempt hello，UUIDv4、完整指纹外部 pin、
+原发布记录摘要绑定及双方公钥持有证明；实际生成身份并完成真实 PAKE。
+固定原 171 字节 Context、v1 指纹向量、原 proof purpose、密钥派生和一次性载荷语义。
+共享单一 KSF 预留常量，根默认及最小依赖图无候选密码依赖，独立正常图无 test-utils；
+根打包清单仍包含共享常量且不包含独立适配器包。原有四 Job 专项 CI 增加独立库
+正常构建、feature graph、测试及 Clippy 门禁。
+并修复 PR #36 合并后两处 macOS 重放观察竞态：复用统一有界同连接轮询，
+拒绝断言及原期限不变。旧主线 PAKE CI 仍红，须以本修订的准确 head 完整 CI、
+特别是 macOS 原生成功修复证据，以及普通审查作为合并门禁，不反复复跑旧代码。
+Sprite 独立库 Rust 1.91.0/1.99.1 各 8/8 与严格 Clippy 通过，
+完整 PAKE 80 项通过、0 失败、2 项既有忽略，根生命周期 29/29，
+Rust 1.91 独立生命周期 29/29，根/专项严格 Clippy、格式、144 文件规模、
+设计门禁和 KSF 手工采样烟测 3/3 通过。
+详见 [21-invitation-bootstrap-candidate.md](21-invitation-bootstrap-candidate.md)。
+本候选不是生产协议冻结或完整 A1 结束；尚需真实词表/规范化、单调有效期与准入、
+真实用户确认、网络传输和 Core 接入，密码参数仍待普通审查。
+根生产源码、Cargo.toml/Cargo.lock、现有直接 Ticket 路径及配额不变。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

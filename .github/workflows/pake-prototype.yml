@@ -8,6 +8,8 @@ on:
     paths:
       - '.github/workflows/pake-prototype.yml'
       - 'tests/pake-prototype/**'
+      - 'adapters/invitation/**'
+      - 'shared/invitation/**'
       - 'tests/support/invitation_lifecycle/**'
       - 'tests/fixtures/invitation_summary_v1.json'
       - 'tests/fixtures/invitation_ticket_payload_v1.json'
@@ -25,6 +27,8 @@ on:
     paths:
       - '.github/workflows/pake-prototype.yml'
       - 'tests/pake-prototype/**'
+      - 'adapters/invitation/**'
+      - 'shared/invitation/**'
       - 'tests/support/invitation_lifecycle/**'
       - 'tests/fixtures/invitation_summary_v1.json'
       - 'tests/fixtures/invitation_ticket_payload_v1.json'
@@ -75,7 +79,30 @@ jobs:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: tests/pake-prototype -> target
+          workspaces: |
+            tests/pake-prototype -> target
+            adapters/invitation -> target
+      - name: Verify candidate library formatting
+        working-directory: adapters/invitation
+        run: cargo fmt --all -- --check
+      - name: Verify candidate normal dependency features
+        working-directory: adapters/invitation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tree --locked -e features -i pakery-spake2 > "$RUNNER_TEMP/invitation-features.txt"
+          cat "$RUNNER_TEMP/invitation-features.txt"
+          if grep -F 'feature "test-utils"' "$RUNNER_TEMP/invitation-features.txt"; then
+            echo "test-utils must not enter the independent candidate graph"
+            exit 1
+          fi
+          cargo build --locked --lib
+      - name: Verify candidate bootstrap and crypto
+        working-directory: adapters/invitation
+        run: cargo test --locked --all-targets
+      - name: Check candidate library
+        working-directory: adapters/invitation
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Verify isolated formatting
         run: cargo fmt --all -- --check
       - name: Verify RFC vector and real exchange

@@ -15,21 +15,19 @@ name = "exchange"
 path = "exchange.rs"
 
 [dev-dependencies]
+sendmer-invitation = { path = "../../adapters/invitation" }
 # The prototype consumes the actual local public Core API; this does not
 # introduce PAKE or deterministic constructors into the root dependency graph.
 sendmer = { path = "../..", default-features = false, features = ["manifest", "persistent-recovery"] }
 iroh-blobs = "=0.103.1"
 tokio = { version = "=1.53.2", features = ["rt-multi-thread", "time"] }
 tempfile = "=3.27.0"
-aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc", "zeroize"] }
-argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 getrandom = { version = "=0.4.3", features = ["sys_rng"] }
 ed25519-dalek = "=2.2.0"
 hex = "=0.4.3"
 pakery-core = "=0.6.2"
 pakery-crypto = { version = "=0.6.2", default-features = false, features = ["std", "p256", "spake2"] }
 pakery-spake2 = { version = "=0.6.2", features = ["test-utils"] }
-rand_core = "=0.10.1"
 zeroize = "=1.9.1"
 
 # Reuse the standard root debug dependency build. Optimize the KSF itself

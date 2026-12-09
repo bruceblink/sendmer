@@ -1,0 +1,295 @@
+//! Candidate fixed binary offer and attempt binding for manually located
+//! short-code invitations.
+//!
+//! No discovery, user-consent or admission policy.
+//! The explicit pin must come from a trusted local source; the network's
+//! self-reported fingerprint alone is never a trusted pin.
+use crate::{Context, Error, entropy, sign_proof, validate_share, verify_proof};
+use ed25519_dalek::{SigningKey, VerifyingKey};
+use pakery_core::crypto::Hash;
+use pakery_crypto::Sha256Hash;
+
+const OFFER_DOMAIN: &[u8] = b"sendmer/invitation-offer/v1\0";
+const FINGERPRINT_DOMAIN: &[u8] = b"sendmer/invitation-fingerprint/v1";
+const PROFILE: [u8; 5] = [0, 1, 0, 1, 1]; // schema, P256 suite, short-code mode
+const MAX_TTL_MS: u64 = 1_800_000;
+pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2;
+pub const HELLO_BYTES: usize = 16 + 32 + 32;
+
+const fn uuid_v4(mut id: [u8; 16]) -> [u8; 16] {
+    id[6] = (id[6] & 0x0f) | 0x40;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    id
+}
+
+const fn is_uuid_v4(id: &[u8; 16]) -> bool {
+    id[6] >> 4 == 4 && id[8] >> 6 == 2
+}
+
+fn public_key(bytes: &[u8; 32]) -> Result<VerifyingKey, Error> {
+    let key = VerifyingKey::from_bytes(bytes).map_err(|_| Error::Identity)?;
+    if key.is_weak() {
+        return Err(Error::Identity);
+    }
+    Ok(key)
+}
+
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    Sha256Hash::digest(bytes)
+        .try_into()
+        .expect("SHA-256 digest size")
+}
+
+/// Original v1 fingerprint encoding. This computes a label, not a trust
+/// decision. Full fingerprint comparison is done by PinnedOffer.
+pub fn fingerprint(invitation_id: &[u8; 16], public: &[u8; 32]) -> [u8; 32] {
+    sha256(&[FINGERPRINT_DOMAIN, invitation_id, public].concat())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    invitation_id: [u8; 16],
+    expires_at_ms: u64,
+    sender_id: [u8; 32],
+    control_port: u16,
+}
+
+impl Offer {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() != OFFER_BYTES {
+            return Err(Error::Offer);
+        }
+        let fields = bytes.strip_prefix(OFFER_DOMAIN).ok_or(Error::Offer)?;
+        if fields[..5] != PROFILE {
+            return Err(Error::Offer);
+        }
+        let offer = Self {
+            invitation_id: fields[5..21].try_into().expect("fixed field"),
+            expires_at_ms: u64::from_be_bytes(fields[21..29].try_into().expect("fixed field")),
+            sender_id: fields[29..61].try_into().expect("fixed field"),
+            control_port: u16::from_be_bytes(fields[61..63].try_into().expect("fixed field")),
+        };
+        if !is_uuid_v4(&offer.invitation_id) || offer.expires_at_ms == 0 || offer.control_port == 0
+        {
+            return Err(Error::Offer);
+        }
+        public_key(&offer.sender_id)?;
+        Ok(offer)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(OFFER_BYTES);
+        out.extend_from_slice(OFFER_DOMAIN);
+        out.extend_from_slice(&PROFILE);
+        out.extend_from_slice(&self.invitation_id);
+        out.extend_from_slice(&self.expires_at_ms.to_be_bytes());
+        out.extend_from_slice(&self.sender_id);
+        out.extend_from_slice(&self.control_port.to_be_bytes());
+        out
+    }
+
+    pub fn fingerprint(&self) -> [u8; 32] {
+        fingerprint(&self.invitation_id, &self.sender_id)
+    }
+
+    pub fn digest(&self) -> [u8; 32] {
+        sha256(&self.encode())
+    }
+
+    pub const fn invitation_id(&self) -> &[u8; 16] {
+        &self.invitation_id
+    }
+    pub const fn expires_at_ms(&self) -> u64 {
+        self.expires_at_ms
+    }
+    pub const fn control_port(&self) -> u16 {
+        self.control_port
+    }
+
+    // Wall-clock preflight only. The authoritative sender monotonic deadline
+    // must be enforced by the future Registry owner before every transition.
+    const fn check_time(&self, now_ms: u64) -> Result<(), Error> {
+        if now_ms >= self.expires_at_ms {
+            return Err(Error::Expired);
+        }
+        Ok(())
+    }
+
+    fn context(&self, attempt_id: [u8; 16], receiver_id: [u8; 32]) -> Context {
+        Context {
+            invitation_id: self.invitation_id,
+            attempt_id,
+            expires_at_ms: self.expires_at_ms,
+            receiver_id,
+            sender_id: self.sender_id,
+            envelope_digest: self.digest(),
+        }
+    }
+}
+
+/// The trusted local publisher owns the ephemeral signing key. No Clone,
+/// Debug, private-key serialization or remote creation path is provided.
+pub struct PublishedOffer {
+    offer: Offer,
+    key: SigningKey,
+}
+
+impl PublishedOffer {
+    pub fn new(now_ms: u64, ttl_ms: u64, port: u16) -> Result<Self, Error> {
+        Self::new_with(now_ms, ttl_ms, port, entropy::os_fill)
+    }
+
+    fn new_with(
+        now_ms: u64,
+        ttl_ms: u64,
+        port: u16,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        if ttl_ms == 0 || ttl_ms > MAX_TTL_MS || port == 0 {
+            return Err(Error::Offer);
+        }
+        let expires_at_ms = now_ms.checked_add(ttl_ms).ok_or(Error::Offer)?;
+        let bytes = entropy::random::<48>(fill)?;
+        let id = uuid_v4(bytes[..16].try_into().expect("fixed field"));
+        let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
+        Ok(Self {
+            offer: Offer {
+                invitation_id: id,
+                expires_at_ms,
+                sender_id: key.verifying_key().to_bytes(),
+                control_port: port,
+            },
+            key,
+        })
+    }
+
+    pub const fn offer(&self) -> &Offer {
+        &self.offer
+    }
+
+    /// Reconstruct only from the locally published offer. A hello is
+    /// untrusted; matching its digest is not proof of key possession,
+    /// admission, freshness of a replayed attempt, or user authorization.
+    pub fn bind_attempt(&self, hello: &[u8], now_ms: u64) -> Result<SenderAttempt<'_>, Error> {
+        self.offer.check_time(now_ms)?;
+        if hello.len() != HELLO_BYTES {
+            return Err(Error::Offer);
+        }
+        let id = hello[..16].try_into().expect("fixed field");
+        let receiver = hello[16..48].try_into().expect("fixed field");
+        if !is_uuid_v4(&id)
+            || hello[48..] != self.offer.digest()
+            || receiver == self.offer.sender_id
+        {
+            return Err(Error::Offer);
+        }
+        public_key(&receiver)?;
+        Ok(SenderAttempt {
+            context: self.offer.context(id, receiver),
+            key: &self.key,
+        })
+    }
+}
+
+pub struct PinnedOffer(Offer);
+
+impl PinnedOffer {
+    /// Require a caller-supplied full pin from outside this untrusted offer.
+    /// Wall-clock preflight is deliberately not the authoritative TTL check.
+    pub fn parse(bytes: &[u8], trusted_pin: &[u8; 32], now_ms: u64) -> Result<Self, Error> {
+        let offer = Offer::parse(bytes)?;
+        if &offer.fingerprint() != trusted_pin {
+            return Err(Error::Identity);
+        }
+        offer.check_time(now_ms)?;
+        Ok(Self(offer))
+    }
+
+    pub fn begin(self, now_ms: u64) -> Result<ReceiverAttempt, Error> {
+        self.begin_with(now_ms, entropy::os_fill)
+    }
+
+    fn begin_with(
+        self,
+        now_ms: u64,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<ReceiverAttempt, Error> {
+        self.0.check_time(now_ms)?;
+        let bytes = entropy::random::<48>(fill)?;
+        let id = uuid_v4(bytes[..16].try_into().expect("fixed field"));
+        let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
+        let receiver_id = key.verifying_key().to_bytes();
+        if receiver_id == self.0.sender_id {
+            return Err(Error::Identity);
+        }
+        let context = self.0.context(id, receiver_id);
+        Ok(ReceiverAttempt { context, key })
+    }
+}
+
+pub struct ReceiverAttempt {
+    context: Context,
+    key: SigningKey,
+}
+
+impl ReceiverAttempt {
+    pub const fn context(&self) -> &Context {
+        &self.context
+    }
+
+    pub fn hello(&self) -> [u8; HELLO_BYTES] {
+        let mut bytes = [0; HELLO_BYTES];
+        bytes[..16].copy_from_slice(&self.context.attempt_id);
+        bytes[16..48].copy_from_slice(&self.context.receiver_id);
+        bytes[48..].copy_from_slice(&self.context.envelope_digest);
+        bytes
+    }
+
+    pub fn sign_share(&self, pa: &[u8]) -> Result<[u8; 64], Error> {
+        validate_share(pa)?;
+        Ok(sign_proof(&self.key, &self.context, 1, &[pa]))
+    }
+
+    pub fn verify_sender_share(&self, pa: &[u8], pb: &[u8], signature: &[u8]) -> Result<(), Error> {
+        validate_share(pa)?;
+        validate_share(pb)?;
+        verify_proof(
+            &self.context.sender_id,
+            &self.context,
+            2,
+            &[pa, pb],
+            signature,
+        )
+    }
+}
+
+pub struct SenderAttempt<'a> {
+    context: Context,
+    key: &'a SigningKey,
+}
+
+impl SenderAttempt<'_> {
+    pub const fn context(&self) -> &Context {
+        &self.context
+    }
+
+    pub fn verify_receiver_share(&self, pa: &[u8], signature: &[u8]) -> Result<(), Error> {
+        validate_share(pa)?;
+        verify_proof(
+            &self.context.receiver_id,
+            &self.context,
+            1,
+            &[pa],
+            signature,
+        )
+    }
+
+    pub fn sign_share(&self, pa: &[u8], pb: &[u8]) -> Result<[u8; 64], Error> {
+        validate_share(pa)?;
+        validate_share(pb)?;
+        Ok(sign_proof(self.key, &self.context, 2, &[pa, pb]))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -9,59 +9,14 @@ mod control;
 #[path = "../support/invitation_lifecycle/mod.rs"]
 mod lifecycle;
 
-use aes_gcm::{
-    Aes128Gcm, KeyInit, Nonce,
-    aead::{Aead, Payload},
+use pakery_core::crypto::{CpaceGroup, Hash};
+use pakery_crypto::{P256Group, Sha256Hash, Spake2P256};
+use pakery_spake2::{PartyA, PartyB};
+use sendmer_invitation::{
+    CONTEXT_DOMAIN, Context, Error, MAX_SUMMARY_PAYLOAD, MAX_TICKET_PAYLOAD, Receiver,
+    ReceiverPending, Scalar, Sealed, Sender, SenderPending, TAG_BYTES, password_scalar,
+    start_receiver, start_sender, validate_share,
 };
-use argon2::{Algorithm, Argon2, Params, Version};
-use pakery_core::crypto::{CpaceGroup, Hash, Kdf};
-use pakery_crypto::{HkdfSha256, P256Group, Sha256Hash, Spake2P256};
-use pakery_spake2::{PartyA, PartyB, Spake2Output};
-use zeroize::Zeroizing;
-
-const CONTEXT_DOMAIN: &[u8] = b"sendmer/invitation-context/v1\0";
-const KEY_DOMAIN: &[u8] = b"sendmer/invitation-ticket-key/v1\0";
-const SUMMARY_KEY_DOMAIN: &[u8] = b"sendmer/invitation-summary-key/v1\0";
-const MAX_SUMMARY_PAYLOAD: usize = 512;
-const SALT_DOMAIN: &[u8] = b"sendmer/invitation-password/v1\0";
-const MAX_TICKET_PAYLOAD: usize = 4096;
-const TAG_BYTES: usize = 16;
-type Scalar = <P256Group as CpaceGroup>::Scalar;
-
-// Public, fixed-size application binding. Fingerprint/identity ownership,
-// envelope parsing and actual expiry validation are outside this proof.
-#[derive(Clone)]
-struct Context {
-    invitation_id: [u8; 16],
-    attempt_id: [u8; 16],
-    expires_at_ms: u64,
-    receiver_id: [u8; 32],
-    sender_id: [u8; 32],
-    envelope_digest: [u8; 32],
-}
-
-impl Context {
-    fn bytes(&self) -> Vec<u8> {
-        let mut bytes = CONTEXT_DOMAIN.to_vec();
-        bytes.extend_from_slice(&1_u16.to_be_bytes()); // schema
-        bytes.extend_from_slice(&1_u16.to_be_bytes()); // candidate P-256 suite
-        bytes.push(1); // short-code mode only
-        bytes.extend_from_slice(&self.invitation_id);
-        bytes.extend_from_slice(&self.attempt_id);
-        bytes.extend_from_slice(&self.expires_at_ms.to_be_bytes());
-        bytes.extend_from_slice(&self.receiver_id);
-        bytes.extend_from_slice(&self.sender_id);
-        bytes.extend_from_slice(&self.envelope_digest);
-        bytes
-    }
-
-    fn identities(&self) -> (Vec<u8>, Vec<u8>) {
-        (
-            [b"receiver\0".as_slice(), &self.receiver_id].concat(),
-            [b"sender\0".as_slice(), &self.sender_id].concat(),
-        )
-    }
-}
 
 fn sample_context() -> Context {
     Context {
@@ -74,199 +29,24 @@ fn sample_context() -> Context {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Error {
-    Password,
-    InvalidShare,
-    Exchange,
-    Confirmation,
-    Key,
-    PayloadSize,
-    Random,
-    Ciphertext,
-}
-
-// Candidate KSF parameters, not a finalized production profile. The input
-// represents already-normalized synthetic test words; wordlist and normalization
-// are not implemented. Use the library's reduction, not custom curve math.
-fn password_scalar(password: &[u8], context: &Context) -> Result<Zeroizing<Scalar>, Error> {
-    if password.is_empty() || password.len() > 256 {
-        return Err(Error::Password);
-    }
-    let salt = [SALT_DOMAIN, &context.invitation_id].concat();
-    let params = Params::new(lifecycle::registry::KSF_MEMORY_KIB, 3, 1, Some(64))
-        .map_err(|_| Error::Password)?;
-    let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut wide = Zeroizing::new([0_u8; 64]);
-    argon
-        .hash_password_into(password, &salt, &mut *wide)
-        .map_err(|_| Error::Password)?;
-    let scalar =
-        Zeroizing::new(P256Group::scalar_from_wide_bytes(&*wide).map_err(|_| Error::Password)?);
-    let encoded = Zeroizing::new(P256Group::scalar_to_bytes(&scalar));
-    if encoded.iter().all(|&byte| byte == 0) {
-        return Err(Error::Password);
-    }
-    Ok(scalar)
-}
-
-fn validate_share(share: &[u8]) -> Result<(), Error> {
-    // Exactly one wire encoding. Point validity and identity checks remain
-    // inside the SPAKE2 library.
-    if share.len() == 65 && share[0] == 0x04 {
-        Ok(())
-    } else {
-        Err(Error::InvalidShare)
-    }
-}
-
-struct Pending {
-    output: Spake2Output,
-    context: Context,
-}
-
-impl Pending {
-    fn confirmation(&self) -> &[u8] {
-        &self.output.confirmation_mac
-    }
-
-    // No application key is exposed before verifying the peer's MAC.
-    fn confirm(self, peer_mac: &[u8]) -> Result<Confirmed, Error> {
-        self.output
-            .verify_peer_confirmation(peer_mac)
-            .map_err(|_| Error::Confirmation)?;
-        let binding = self.context.bytes();
-        let prk = HkdfSha256::extract(&binding, self.output.session_key.as_bytes());
-        let key = HkdfSha256::expand(&prk, KEY_DOMAIN, 16).map_err(|_| Error::Key)?;
-        let summary_key =
-            HkdfSha256::expand(&prk, SUMMARY_KEY_DOMAIN, 16).map_err(|_| Error::Key)?;
-        Ok(Confirmed {
-            key,
-            summary_key: Some(summary_key),
-            binding,
-        })
-    }
-}
-
-// Two independently initialized peers exchange actual public SPAKE2 messages.
-// Test-only orchestration; the eventual adapter must transport bounded frames.
+// The orchestration and deterministic RFC vector stay test-only.
 fn exchange(
     receiver: &Context,
     sender: &Context,
     receiver_w: &Scalar,
     sender_w: &Scalar,
-) -> Result<(Pending, Pending), Error> {
-    let (a1, b1) = receiver.identities();
-    let (a2, b2) = sender.identities();
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-    let (pa, state_a) =
-        PartyA::<Spake2P256>::start(receiver_w, &a1, &b1, &receiver.bytes(), &mut rng)
-            .map_err(|_| Error::Exchange)?;
-    validate_share(&pa)?;
-    let (pb, state_b) = PartyB::<Spake2P256>::start(sender_w, &a2, &b2, &sender.bytes(), &mut rng)
-        .map_err(|_| Error::Exchange)?;
-    validate_share(&pb)?;
-    let output_b = state_b.finish(&pa).map_err(|_| Error::Exchange)?;
-    let output_a = state_a.finish(&pb).map_err(|_| Error::Exchange)?;
-    Ok((
-        Pending {
-            output: output_a,
-            context: receiver.clone(),
-        },
-        Pending {
-            output: output_b,
-            context: sender.clone(),
-        },
-    ))
+) -> Result<(ReceiverPending, SenderPending), Error> {
+    let (pa, a) = start_receiver(receiver, receiver_w)?;
+    let (pb, b) = start_sender(sender, sender_w)?;
+    Ok((a.finish(&pb)?, b.finish(&pa)?))
 }
 
-struct Confirmed {
-    key: Zeroizing<Vec<u8>>,
-    summary_key: Option<Zeroizing<Vec<u8>>>,
-    binding: Vec<u8>,
-}
-
-struct Sender(Confirmed);
-struct Receiver(Confirmed);
-
-struct Sealed {
-    nonce: [u8; 12],
-    ciphertext: Vec<u8>,
-}
-
-// Establish both confirmations before the test can enter the delivery step.
-// This is NOT a replacement for user confirmation in the lifecycle contract.
-fn confirm_pair(a: Pending, b: Pending) -> Result<(Receiver, Sender), Error> {
+fn confirm_pair(a: ReceiverPending, b: SenderPending) -> Result<(Receiver, Sender), Error> {
     let ca = a.confirmation().to_vec();
     let cb = b.confirmation().to_vec();
-    let sender = Sender(b.confirm(&ca)?);
-    let receiver = Receiver(a.confirm(&cb)?);
+    let sender = b.confirm(&ca)?;
+    let receiver = a.confirm(&cb)?;
     Ok((receiver, sender))
-}
-
-fn seal_payload(key: &[u8], binding: &[u8], plaintext: &[u8], max: usize) -> Result<Sealed, Error> {
-    if plaintext.is_empty() || plaintext.len() > max {
-        return Err(Error::PayloadSize);
-    }
-    let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| Error::Key)?;
-    let mut nonce = [0_u8; 12];
-    getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
-    let ciphertext = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: plaintext,
-                aad: binding,
-            },
-        )
-        .map_err(|_| Error::Ciphertext)?;
-    Ok(Sealed { nonce, ciphertext })
-}
-
-fn open_payload(
-    key: &[u8],
-    binding: &[u8],
-    sealed: Sealed,
-    max: usize,
-) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if sealed.ciphertext.len() <= TAG_BYTES || sealed.ciphertext.len() > max + TAG_BYTES {
-        return Err(Error::PayloadSize);
-    }
-    let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| Error::Key)?;
-    cipher
-        .decrypt(
-            Nonce::from_slice(&sealed.nonce),
-            Payload {
-                msg: &sealed.ciphertext,
-                aad: binding,
-            },
-        )
-        .map(Zeroizing::new)
-        .map_err(|_| Error::Ciphertext)
-}
-
-impl Sender {
-    // Separate purpose-derived keys, each consumed even on failure.
-    fn seal_summary(&mut self, plaintext: &[u8]) -> Result<Sealed, Error> {
-        let key = self.0.summary_key.take().ok_or(Error::Key)?;
-        seal_payload(&key, &self.0.binding, plaintext, MAX_SUMMARY_PAYLOAD)
-    }
-
-    fn seal(self, plaintext: &[u8]) -> Result<Sealed, Error> {
-        seal_payload(&self.0.key, &self.0.binding, plaintext, MAX_TICKET_PAYLOAD)
-    }
-}
-
-impl Receiver {
-    fn open_summary(&mut self, sealed: Sealed) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let key = self.0.summary_key.take().ok_or(Error::Key)?;
-        open_payload(&key, &self.0.binding, sealed, MAX_SUMMARY_PAYLOAD)
-    }
-
-    // Consume the authenticated delivery capability, including on failure.
-    fn open(self, sealed: Sealed) -> Result<Zeroizing<Vec<u8>>, Error> {
-        open_payload(&self.0.key, &self.0.binding, sealed, MAX_TICKET_PAYLOAD)
-    }
 }
 
 // Public RFC 9382 Appendix B, first vector. The deterministic constructors
@@ -402,10 +182,8 @@ fn malformed_share_is_rejected() {
     assert_eq!(validate_share(&[0x02; 33]), Err(Error::InvalidShare));
     assert_eq!(validate_share(&[0x04; 64]), Err(Error::InvalidShare));
     let context = sample_context();
-    let (a, b) = context.identities();
     let w = vector_w();
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-    let (_, state) = PartyA::<Spake2P256>::start(&w, &a, &b, &context.bytes(), &mut rng).unwrap();
+    let (_, state) = start_receiver(&context, &w).unwrap();
     let mut invalid = [0xff; 65];
     invalid[0] = 4;
     assert!(validate_share(&invalid).is_ok());
@@ -419,15 +197,27 @@ fn test_pair() -> (Receiver, Sender) {
     confirm_pair(a, b).unwrap()
 }
 
+// The exact same-key modified-AAD assertion now lives in the normal
+// candidate library's private tests; do not expose mutable session keys.
 #[test]
 fn modified_ciphertext_nonce_or_binding_is_rejected() {
     for change in 0..3 {
-        let (mut receiver, sender) = test_pair();
+        let (receiver, sender) = test_pair();
         let mut sealed = sender.seal(b"synthetic-ticket").unwrap();
         match change {
             0 => sealed.ciphertext[0] ^= 1,
             1 => sealed.nonce[0] ^= 1,
-            _ => receiver.0.binding[0] ^= 1,
+            _ => {
+                // Wrong authenticated context/key is also rejected through
+                // the public role-specific API.
+                let mut changed = sample_context();
+                changed.attempt_id[0] ^= 1;
+                let w = vector_w();
+                let (a, b) = exchange(&changed, &changed, &w, &w).unwrap();
+                let (receiver, _) = confirm_pair(a, b).unwrap();
+                assert!(matches!(receiver.open(sealed), Err(Error::Ciphertext)));
+                continue;
+            }
         }
         assert!(matches!(receiver.open(sealed), Err(Error::Ciphertext)));
     }

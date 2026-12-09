@@ -1,0 +1,20 @@
+//! Unfrozen invitation candidate. Cryptographic primitives and local
+//! bootstrap only; no network authorization, user consent, or Core access.
+//! Not part of the default sendmer build and not a stable public API.
+#![forbid(unsafe_code)]
+#![warn(clippy::all, clippy::nursery)]
+
+pub mod bootstrap;
+mod crypto;
+mod entropy;
+#[path = "../../../shared/invitation/parameters.rs"]
+mod parameters;
+mod proof;
+
+pub use crypto::{
+    CONTEXT_DOMAIN, Context, Error, MAX_SUMMARY_PAYLOAD, MAX_TICKET_PAYLOAD, Receiver,
+    ReceiverPending, ReceiverStart, Scalar, Sealed, Sender, SenderPending, SenderStart, TAG_BYTES,
+    password_scalar, start_receiver, start_sender, validate_share,
+};
+pub use parameters::KSF_MEMORY_KIB;
+pub use proof::{sign_proof, verify_proof};

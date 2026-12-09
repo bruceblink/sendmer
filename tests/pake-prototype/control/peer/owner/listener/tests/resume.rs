@@ -35,14 +35,6 @@ fn admit_resume(
     (addr, context, child, deadline)
 }
 
-fn assert_replay_denied(owner: &mut ListenerOwner, addr: SocketAddr) {
-    let replay = connect(addr);
-    let report = owner.poll().unwrap();
-    assert_eq!(report.admissions, vec![Err(Fault::Authorization)]);
-    assert!(report.completed.is_empty());
-    assert_closed(replay);
-}
-
 #[test]
 fn same_session_resume_reuses_original_ticket_and_persisted_cache() {
     for manifest in [false, true] {
@@ -51,7 +43,7 @@ fn same_session_resume_reuses_original_ticket_and_persisted_cache() {
         let (addr, context, mut child, deadline) = admit_resume(&mut owner, &fixture);
         // Original accepted session remains active while the receiver's
         // first Core operation is settled. Reject a new PAKE admission.
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert_eq!(owner.sender.workers.len(), 1);
         fixture.release_resume();
         assert_eq!(child.finish(deadline), "Ok(())");
@@ -66,7 +58,7 @@ fn same_session_resume_reuses_original_ticket_and_persisted_cache() {
                 crate::lifecycle::Error::Used
             ))
         );
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert!(owner.close().unwrap().is_empty());
     }
 }
@@ -85,7 +77,7 @@ fn same_session_resume_rejects_closed_original_control_after_revocation() {
         assert_eq!(child.finish(deadline), "Err(Closed)");
         fixture.verify_resume_stopped();
         assert!(!fixture.root().join("resume-granted").exists());
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert!(owner.close().unwrap().is_empty());
     }
 }
@@ -114,7 +106,7 @@ fn same_session_resume_revocation_after_verified_grant_stops_second_core_call() 
             std::fs::read(fixture.root().join("resume-granted")).unwrap(),
             b"verified\n"
         );
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert!(owner.close().unwrap().is_empty());
     }
 }
@@ -148,7 +140,7 @@ fn same_session_resume_revocation_during_second_receive_preserves_partial_cache(
         let outcome = child.finish(deadline);
         fixture.verify_resumed_interrupted(&outcome);
         assert_registry_revoked(&owner, &context);
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert!(owner.close().unwrap().is_empty());
     }
 }
@@ -173,7 +165,7 @@ fn same_session_resume_revocation_after_core_commit_preserves_output_and_revoked
         assert_eq!(child.finish(deadline), "Err(Closed)");
         fixture.verify_completed_but_revoked();
         assert_registry_revoked(&owner, &context);
-        assert_replay_denied(&mut owner, addr);
+        assert_replay_denied(&mut owner, addr, deadline);
         assert!(owner.close().unwrap().is_empty());
     }
 }

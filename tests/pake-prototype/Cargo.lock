@@ -356,6 +356,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3464,11 +3465,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "sendmer-pake-prototype"
+name = "sendmer-invitation"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "chacha20",
+ "ed25519-dalek 2.2.0",
+ "getrandom 0.4.3",
+ "pakery-core",
+ "pakery-crypto",
+ "pakery-spake2",
+ "rand_core 0.10.1",
+ "zeroize",
+]
+
+[[package]]
+name = "sendmer-pake-prototype"
+version = "0.1.0"
+dependencies = [
  "ed25519-dalek 2.2.0",
  "getrandom 0.4.3",
  "hex",
@@ -3476,8 +3491,8 @@ dependencies = [
  "pakery-core",
  "pakery-crypto",
  "pakery-spake2",
- "rand_core 0.10.1",
  "sendmer",
+ "sendmer-invitation",
  "tempfile",
  "tokio",
  "zeroize",
