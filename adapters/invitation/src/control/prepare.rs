@@ -17,10 +17,17 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 const POLL: Duration = Duration::from_millis(10);
 type Outcome = Result<(), ControlError>;
 type Ready = Result<FileSummary, ControlError>;
+type Ticket = Result<Zeroizing<Vec<u8>>, ControlError>;
+type Settled = Result<bool, ControlError>; // true only for verified-receipt close
+enum Command {
+    Issue(SyncSender<Ticket>),
+    Complete,
+}
 
 #[derive(Clone)]
 pub(super) struct Stop {
@@ -101,27 +108,57 @@ fn actual_summary(handle: &SendHandle, limit: NonZeroU64) -> Ready {
     })
 }
 
-async fn cancel_handle(handle: SendHandle) -> Outcome {
-    handle.cancel().await.map_err(|_| ControlError::Cleanup)
-}
-
 fn report_failure(ready: &SyncSender<Ready>, error: ControlError) {
     let _ = ready.send(Err(error));
 }
 
-// Do not select away from send_handle_with_events. On stop during
-// preparation, the actual future settles and any late handle is cancelled.
-// Only this worker can obtain or consume the real SendHandle.
+async fn settle_handle(handle: SendHandle, complete: bool) -> Settled {
+    if complete {
+        handle.close().await
+    } else {
+        handle.cancel().await
+    }
+    .map_err(|_| ControlError::Cleanup)?;
+    Ok(complete)
+}
+
+async fn serve_handle(handle: &SendHandle, stop: &Stop, commands: Receiver<Command>) -> bool {
+    let mut issued = false;
+    while stop.check().is_ok() {
+        match commands.try_recv() {
+            Ok(Command::Issue(response)) => {
+                let ticket = if issued || handle.hash() != handle.ticket().hash() {
+                    Err(ControlError::State)
+                } else {
+                    issued = true;
+                    stop.check()
+                        .map(|()| Zeroizing::new(handle.ticket().to_string().into_bytes()))
+                };
+                if response.send(ticket).is_err() {
+                    return false;
+                }
+            }
+            Ok(Command::Complete) => return issued && stop.check().is_ok(),
+            Err(mpsc::TryRecvError::Empty) => tokio::time::sleep(POLL).await,
+            Err(mpsc::TryRecvError::Disconnected) => return false,
+        }
+    }
+    false
+}
+
+// Do not select away from actual preparation. The original worker owns
+// any late handle and closes or cancels it before releasing the lease.
 async fn run_share(
     path: PathBuf,
     options: SendOptions,
     events: AppHandle,
     stop: Stop,
     ready: SyncSender<Ready>,
-) -> Outcome {
+    commands: Receiver<Command>,
+) -> Settled {
     if let Err(error) = stop.check() {
         report_failure(&ready, error);
-        return Ok(());
+        return Ok(false);
     }
     let limit = options
         .max_total_size_bytes
@@ -130,23 +167,20 @@ async fn run_share(
         Ok(handle) => handle,
         Err(_) => {
             report_failure(&ready, stop.check().err().unwrap_or(ControlError::Core));
-            return Ok(());
+            return Ok(false);
         }
     };
     let summary = stop.check().and_then(|()| actual_summary(&handle, limit));
-    match summary {
+    let complete = match summary {
         Ok(summary) => {
-            if ready.send(Ok(summary)).is_ok() {
-                // Owner stop/deadline remains active even while the caller
-                // is waiting for a trusted local confirmation callback.
-                while stop.check().is_ok() {
-                    tokio::time::sleep(POLL).await;
-                }
-            }
+            ready.send(Ok(summary)).is_ok() && serve_handle(&handle, &stop, commands).await
         }
-        Err(error) => report_failure(&ready, error),
-    }
-    cancel_handle(handle).await
+        Err(error) => {
+            report_failure(&ready, error);
+            false
+        }
+    };
+    settle_handle(handle, complete).await
 }
 
 fn run_worker(
@@ -155,7 +189,8 @@ fn run_worker(
     events: AppHandle,
     stop: Stop,
     ready: SyncSender<Ready>,
-) -> Outcome {
+    commands: Receiver<Command>,
+) -> Settled {
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -164,17 +199,18 @@ fn run_worker(
         Ok(rt) => rt,
         Err(_) => {
             report_failure(&ready, ControlError::Core);
-            return Ok(());
+            return Ok(false);
         }
     };
-    rt.block_on(run_share(path, options, events, stop, ready))
+    rt.block_on(run_share(path, options, events, stop, ready, commands))
 }
 
 struct Worker<'a> {
     budget: &'a Budget,
     stop: Stop,
     ready: Receiver<Ready>,
-    task: Option<JoinHandle<Outcome>>,
+    task: Option<JoinHandle<Settled>>,
+    commands: SyncSender<Command>,
     // Retained until the actual worker, runtime and cleanup have settled.
     _lease: Lease<'a>,
 }
@@ -189,16 +225,18 @@ impl<'a> Worker<'a> {
     ) -> Result<Self, ControlError> {
         let lease = budget.acquire(Resource::Share)?;
         let (tx, ready) = mpsc::sync_channel(1);
+        let (commands, rx) = mpsc::sync_channel(1);
         let worker_stop = stop.clone();
         let task = thread::Builder::new()
             .name("sendmer-invitation-share".into())
-            .spawn(move || run_worker(path, options, events, worker_stop, tx))
+            .spawn(move || run_worker(path, options, events, worker_stop, tx, rx))
             .map_err(|_| ControlError::Core)?;
         Ok(Self {
             budget,
             stop,
             ready,
             task: Some(task),
+            commands,
             _lease: lease,
         })
     }
@@ -228,19 +266,52 @@ impl<'a> Worker<'a> {
         Ok(())
     }
 
+    fn issue_ticket(&self, reservation: &SenderReservation<'_>) -> Ticket {
+        reservation.check_live()?;
+        self.check_live()?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.commands
+            .try_send(Command::Issue(tx))
+            .map_err(|_| ControlError::Core)?;
+        loop {
+            reservation.check_live()?;
+            self.check_live()?;
+            match rx.recv_timeout(POLL) {
+                Ok(ticket) => return ticket,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(ControlError::Core),
+            }
+        }
+    }
+
+    fn join(&mut self) -> Settled {
+        let Some(task) = self.task.take() else {
+            return Ok(false);
+        };
+        match task.join() {
+            Ok(Ok(complete)) => Ok(complete),
+            _ => {
+                self.budget.close();
+                Err(ControlError::Cleanup)
+            }
+        }
+    }
+
     fn finish(&mut self) -> Outcome {
         self.stop.request();
-        let Some(task) = self.task.take() else {
-            return Ok(());
-        };
-        if !matches!(task.join(), Ok(Ok(()))) {
-            // A failed cleanup/join must not enable another provider under
-            // this owner. Keep the original Registry isolated and stop all
-            // control admissions via the shared owner flag.
-            self.budget.close();
-            return Err(ControlError::Cleanup);
+        self.join().map(|_| ())
+    }
+
+    fn finish_success(&mut self) -> Outcome {
+        if self.commands.try_send(Command::Complete).is_err() {
+            self.finish()?;
+            return Err(ControlError::Core);
         }
-        Ok(())
+        if self.join()? {
+            Ok(())
+        } else {
+            self.stop.check().and(Err(ControlError::Core))
+        }
     }
 }
 
@@ -335,7 +406,7 @@ impl<'a> PreparedSender<'a> {
 }
 
 /// The live imported share and one-shot authorization remain coupled.
-/// Actual encrypted Ticket handoff is deliberately a later slice.
+/// Only the consuming delivery operation can request the original Ticket.
 pub struct PreparedReservation<'a> {
     worker: Worker<'a>,
     reservation: SenderReservation<'a>,
@@ -355,6 +426,9 @@ impl PreparedReservation<'_> {
         self.worker.finish()
     }
 }
+
+mod delivery;
+pub use delivery::ReceivedFile;
 
 #[cfg(test)]
 mod tests;

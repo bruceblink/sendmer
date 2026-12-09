@@ -54,9 +54,9 @@ pub(super) async fn download_missing_data(
     let plan = DownloadPlan::from_hash_seq_and_sizes(&hash_seq, &sizes)
         .context("validate collection metadata totals")?;
     #[cfg(feature = "manifest")]
-    let plan = if validate_receive_limits(plan.total_files, plan.payload_size, context.limits)
-        .is_err()
-        && super::tm1_quota::possibly_fits(&plan, context.limits)
+    let plan = if context.expected.is_some()
+        || (validate_receive_limits(plan.total_files, plan.payload_size, context.limits).is_err()
+            && super::tm1_quota::possibly_fits(&plan, context.limits))
     {
         super::tm1_quota::classify(context, &hash_seq, &sizes, plan).await?
     } else {

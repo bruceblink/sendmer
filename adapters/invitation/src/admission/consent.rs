@@ -91,7 +91,11 @@ impl<'a> Authenticated<'a> {
         summary: FileSummary,
     ) -> Result<(Sealed, SenderConfirmation<'a>), AdmissionError> {
         self.context()?;
-        let encrypted = self.sender.seal_summary(&summary.encode())?;
+        let encrypted = self
+            .sender
+            .as_mut()
+            .ok_or(Error::Key)?
+            .seal_summary(&summary.encode())?;
         self.context()?;
         Ok((
             encrypted,
@@ -172,6 +176,13 @@ impl<'a> AwaitingReceiverDecision<'a> {
         registry.accept(&auth.session, Instant::now())?;
         Ok(Authorized {
             confirmation: self.confirmation,
+            #[cfg(feature = "core-transfer")]
+            approvals: [
+                self.approval,
+                receiver_approval
+                    .try_into()
+                    .map_err(|_| Error::ApprovalFrame)?,
+            ],
         })
     }
 }
@@ -180,6 +191,8 @@ impl<'a> AwaitingReceiverDecision<'a> {
 /// until a future Core owner can bind the actual Ticket to the approved file.
 pub struct Authorized<'a> {
     confirmation: SenderConfirmation<'a>,
+    #[cfg(feature = "core-transfer")]
+    approvals: [[u8; 65]; 2],
 }
 
 impl Authorized<'_> {
@@ -420,7 +433,11 @@ impl ReceiverConfirmation {
         check_deadline(self.auth.deadline)?;
         Ok((
             frame,
-            allow.then_some(ReceiverAuthorized { confirmation: self }),
+            allow.then_some(ReceiverAuthorized {
+                confirmation: self,
+                #[cfg(feature = "core-transfer")]
+                approvals: [previous, frame],
+            }),
         ))
     }
 }
@@ -429,6 +446,8 @@ impl ReceiverConfirmation {
 /// the response. No decryption or Core access is exposed.
 pub struct ReceiverAuthorized {
     confirmation: ReceiverConfirmation,
+    #[cfg(feature = "core-transfer")]
+    approvals: [[u8; 65]; 2],
 }
 
 impl ReceiverAuthorized {
@@ -436,6 +455,9 @@ impl ReceiverAuthorized {
         self.confirmation.view()
     }
 }
+
+#[cfg(feature = "core-transfer")]
+pub(crate) mod delivery;
 
 #[cfg(test)]
 mod tests;

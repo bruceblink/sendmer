@@ -69,8 +69,8 @@ pub use core::{
     },
     receive_cache::{ReceiveCachePruneReport, prune_receive_cache},
     receiver::{
-        receive, receive_with_events, receive_with_events_and_cancellation,
-        receive_with_limits_and_cancellation,
+        ReceiveFileExpectation, receive, receive_expected_file, receive_with_events,
+        receive_with_events_and_cancellation, receive_with_limits_and_cancellation,
     },
     recovery::{RECOVERY_SNAPSHOT_SCHEMA_VERSION, RecoverySnapshot, RecoveryTerminalState},
     results::{ReceiveResult, SendHandle, SenderTransferStatus},
