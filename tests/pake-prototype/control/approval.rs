@@ -62,6 +62,9 @@ pub(super) struct Gate {
     registry: Registry,
     permit: Option<Permit>,
     session: Option<Session>,
+    // Ownership of an accepted handoff obligation, not a second authority
+    // for invitation state. The Registry still decides every transition.
+    pending_settlement: bool,
     id: [u8; 16],
     created: Instant,
 }
@@ -85,6 +88,7 @@ impl Gate {
             registry: registry.clone(),
             permit: Some(permit),
             session: None,
+            pending_settlement: false,
             id: context.invitation_id,
             created: now,
         })
@@ -126,19 +130,48 @@ impl Gate {
         if policy == Policy::Revoke {
             self.registry.revoke(self.id, now).map_err(fault)?;
         }
-        self.registry.accept(session, now).map_err(fault)
+        self.registry.accept(session, now).map_err(fault)?;
+        self.pending_settlement = true;
+        Ok(())
+    }
+
+    // Called only after the existing receipt signature has verified. Receipt
+    // verification is not evidence of a retryable remote Core error.
+    pub(super) fn completed_delivery(&mut self) -> Result<(), Fault> {
+        self.settle(true)
     }
 
     pub(super) fn failed_delivery(&mut self) -> Result<(), Fault> {
+        self.settle(false)
+    }
+
+    fn settle(&mut self, completed: bool) -> Result<(), Fault> {
+        if !self.pending_settlement {
+            return Err(Fault::Authorization);
+        }
         let session = self.session.as_ref().ok_or(Fault::Authorization)?;
-        self.registry
-            .fail_handoff(session, Instant::now())
-            .map_err(fault)?;
-        assert_eq!(
-            self.registry.accept(session, Instant::now()),
-            Err(RegistryError::Lifecycle(Error::Used))
-        );
-        Ok(())
+        let result = if completed {
+            self.registry.complete_delivery(session, Instant::now())
+        } else {
+            self.registry.fail_handoff(session, Instant::now())
+        };
+        if result.is_ok() {
+            self.pending_settlement = false;
+        }
+        // A revoked, expired, removed or replacement generation stays
+        // fail-closed. Never convert a failed transition into success.
+        result.map_err(fault)
+    }
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        if self.pending_settlement {
+            // If a worker unwinds or exits before settlement, never leave
+            // an accepted active record without its original owner.
+            // Generation and terminal checks remain in the Registry.
+            let _ = self.failed_delivery();
+        }
     }
 }
 
@@ -244,4 +277,84 @@ fn shared_registry_bounds_real_ksf_workers_before_execution() {
     let scalar = super::super::password_scalar(b"synthetic test words", &contexts[2]).unwrap();
     drop(scalar);
     gate.failed_authentication().unwrap();
+}
+
+// All test inputs are local; the actual SMI3 adapter calls completion only
+// after a signed receipt. Check the authoritative Registry state directly.
+fn accepted_gate(registry: &Registry, context: &Context, now: Instant) -> Gate {
+    registry
+        .register(context.invitation_id, now, DEFAULT_TTL)
+        .unwrap();
+    let mut gate = Gate::admit(registry, context, now).unwrap();
+    assert_eq!(gate.completed_delivery(), Err(Fault::Authorization));
+    gate.authenticated().unwrap();
+    gate.decision(Party::Sender, true).unwrap();
+    gate.decision(Party::Receiver, true).unwrap();
+    gate.authorize(Policy::Allow).unwrap();
+    gate
+}
+
+#[test]
+fn completed_receipt_settles_used_once() {
+    use crate::lifecycle::registry::Limits;
+    let now = Instant::now();
+    let context = super::super::sample_context();
+    let registry = Registry::new(now, Limits::default()).unwrap();
+    let mut gate = accepted_gate(&registry, &context, now);
+    assert_eq!(gate.completed_delivery(), Ok(()));
+    assert_eq!(gate.completed_delivery(), Err(Fault::Authorization));
+    assert_eq!(gate.failed_delivery(), Err(Fault::Authorization));
+    assert_eq!(
+        registry.revoke(context.invitation_id, Instant::now()),
+        Err(RegistryError::Lifecycle(Error::Used))
+    );
+    assert!(matches!(
+        Gate::admit(&registry, &context, Instant::now()),
+        Err(Fault::Authorization)
+    ));
+}
+
+#[test]
+fn abandoned_accepted_gate_consumes_handoff() {
+    use crate::lifecycle::registry::Limits;
+    let now = Instant::now();
+    let context = super::super::sample_context();
+    let registry = Registry::new(now, Limits::default()).unwrap();
+    drop(accepted_gate(&registry, &context, now));
+    assert_eq!(
+        registry.revoke(context.invitation_id, Instant::now()),
+        Err(RegistryError::Lifecycle(Error::Used))
+    );
+    assert!(matches!(
+        Gate::admit(&registry, &context, Instant::now()),
+        Err(Fault::Authorization)
+    ));
+}
+
+#[test]
+fn late_receipt_cannot_resurrect_revoked_or_expired_invitation() {
+    use crate::lifecycle::registry::Limits;
+    for expires in [false, true] {
+        let now = Instant::now();
+        let context = super::super::sample_context();
+        let registry = Registry::new(now, Limits::default()).unwrap();
+        let mut gate = accepted_gate(&registry, &context, now);
+        let expected = if expires {
+            // Advance only this isolated Registry's trusted clock.
+            assert_eq!(
+                registry.revoke(context.invitation_id, now + DEFAULT_TTL),
+                Err(RegistryError::Lifecycle(Error::Expired))
+            );
+            Fault::Expired
+        } else {
+            registry
+                .revoke(context.invitation_id, Instant::now())
+                .unwrap();
+            Fault::Revoked
+        };
+        assert_eq!(gate.completed_delivery(), Err(expected));
+        drop(gate);
+        assert!(matches!(Gate::admit(&registry, &context, Instant::now()),
+            Err(error) if error == expected));
+    }
 }

@@ -256,6 +256,12 @@ impl Registry {
         self.with_session(session, now, Lifecycle::fail_handoff)
     }
 
+    // Only the verified receipt path uses this bridge. Do not expose the
+    // retry transition to the control adapter without trusted outcome evidence.
+    pub(crate) fn complete_delivery(&self, session: &Session, now: Instant) -> Result<(), Error> {
+        self.finish_core(session, now, CoreOutcome::Completed)
+    }
+
     fn finish_core(
         &self,
         session: &Session,

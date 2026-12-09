@@ -160,3 +160,43 @@ fn sender_owner_delivers_two_concurrent_approved_fixtures() {
     );
     assert_closed(denied);
 }
+
+// Actual PAKE and bilateral approval followed by a trusted failure before
+// envelope delivery. It must settle the original invitation as Used.
+#[test]
+fn failed_handoff_settles_registry_without_reopening_admission() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut owner = SenderOwner::new(1).unwrap();
+    let (mut job, receiver) = fixture(1);
+    let context = job.context.clone();
+    job.policy = Policy::FailDelivery;
+    owner.register(&context).unwrap();
+    let (server, client) = pair(&listener);
+    owner.start(server, job, Instant::now() + DEADLINE).unwrap();
+    let mut wire = Wire::new(client, Instant::now() + DEADLINE).unwrap();
+    assert_eq!(
+        receiver_protocol(
+            &mut wire,
+            &context,
+            &receiver,
+            PASSWORD,
+            Policy::Allow,
+            None
+        ),
+        Err(Fault::Closed)
+    );
+    assert_eq!(owner.join_next(), Some(Err(Fault::Delivery)));
+    assert_eq!(
+        owner.registry.revoke(context.invitation_id, Instant::now()),
+        Err(crate::lifecycle::registry::Error::Lifecycle(
+            crate::lifecycle::Error::Used
+        ))
+    );
+    let (job, _) = fixture(1);
+    let (server, client) = pair(&listener);
+    assert_eq!(
+        owner.start(server, job, Instant::now() + DEADLINE),
+        Err(Fault::Authorization)
+    );
+    assert_closed(client);
+}

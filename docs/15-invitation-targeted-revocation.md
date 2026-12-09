@@ -1,6 +1,6 @@
 # E13.1-A 单邀请定向撤销与并发会话隔离候选契约
 
-状态：隔离候选，尚待基线复验、当前提交跨平台 CI 及普通审查。
+状态：PR #31 隔离切片已完成验收并 Rebase 合并；生产撤销适配器尚未验收。
 基线为 PR #30 Rebase 合并后的 main
 86bb5d729b16435fb24132b3e14d0221206a8854；合并前普通 CI 48216263964 20/20、
 PAKE CI 48216263882 4/4 通过。合并后 PAKE CI 48217597714 4/4 通过。
@@ -78,3 +78,29 @@ SenderOwner 禁止登记同一 ID 的替换记录；固定路由整个所有者�
 根工作区 313 项实测属于 PR #30 基线，不能冒称本候选重跑。
 当前提交的完整普通 CI、PAKE CI（含 Rust 1.91 与原生 Windows/macOS）、
 基线复验和普通代码审查均为合并条件，不放宽原门禁，不发布版本。
+
+
+## 4. 合并及基线复验（2026-12-09）
+
+PR #30 的主线常规 CI 48217597683 复跑成功 20/20，PAKE CI 48217597714 4/4；
+原缺失范围测试多一次请求的根因尚未确定，原测试断言保持不变。
+PR #31 head 77547ef2e4351bfc9479bcb1623e51cefe2d9dd6：
+常规 CI 48219109542 20/20、PAKE CI 48219109588 4/4 全部通过。
+四个原生 PAKE Job 均为 63 项通过、0 失败、1 项既有子进程入口 ignored；
+Windows job 148014426981 实际验证两个交叉定向撤销组合成功。
+Sprite 在同一候选代码树 8d55b9f0cc227059c436cf9826dde1da2e1f9408
+重新执行完整根工作区 313 项通过、0 失败、3 项既有忽略；
+根严格 Clippy 和无默认特性检查通过。日志 SHA-256：
+
+- 根测试：64742de45ccb22c7b3e193265e2565e281dab0e83bd4b16d2885ab8abc477782
+- 根 Clippy：e37320e5fb0a322c60a6b26e35184cc48e7445d0619a433f6870482e04a968f8
+- 无默认特性：a178c7902ac24dda0e2c0cd4cf0e47a2a6976ef30481cb4015f2f71620380d8b
+
+普通代码审查完成，[PR #31](https://github.com/bruceblink/sendmer/pull/31)
+已 Rebase 合并至 6d019536fc5f9a474f090c937a08db432c76ede2；
+主线树与 Sprite 实测树一致。
+合并后 PAKE CI 48220295868 4/4；常规 CI 48220297399 首次为 19/20，
+Windows MSVC Nightly job 148018459530 的 sender_session_expires_after_ready_and_emits_timeout
+超时。原 Job 复跑 148022887641 通过，常规工作流恢复为 20/20。
+未确认底层超时原因，未修改发送过期实现、原超时或恢复断言。
+后续邀请终态结算见 [16-invitation-terminal-settlement.md](16-invitation-terminal-settlement.md)。
