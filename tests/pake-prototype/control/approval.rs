@@ -370,3 +370,6 @@ fn late_receipt_cannot_resurrect_revoked_or_expired_invitation() {
             Err(error) if error == expected));
     }
 }
+
+// Opt-in resource characterization; never part of normal PAKE CI timing.
+mod resource_probe;

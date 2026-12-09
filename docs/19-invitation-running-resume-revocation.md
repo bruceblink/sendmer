@@ -1,6 +1,6 @@
 # E13.1-A 恢复运行期间撤销及导出后结算竞争候选契约
 
-状态：隔离候选，尚待当前准确提交的完整跨平台 CI 与普通代码审查。
+状态：PR #35 隔离切片已完成验收并 Rebase 合并；生产适配器与内部原子提交竞争未验收。
 基线为 PR #34 已验收并 Rebase 合并的 main
 9bf7bcb689580ee94bed0440eb4eb55201daae90；合并前常规 CI 48231578601 20/20、
 PAKE CI 48231578521 4/4，合并后常规 CI 48232655639 20/20、PAKE CI 48232655768 4/4。
@@ -90,3 +90,19 @@ Rust 1.91.0 及 1.99.1 独立 -D warnings 编译与实际测试各 29/29。
 当前候选只重新执行相关根生命周期及根 Clippy，不冒称完整根测试重跑。
 当前候选准确提交的完整常规 CI、原生 PAKE CI（含 Rust 1.91、macOS、Windows）、
 普通代码审查及无未解决实质性问题为合并门禁。不放宽门禁，不发布版本。
+
+
+## 4. 合并验收（2026-12-09）
+
+最终候选 head 9ef182c9a02f8d3cde407ed42d34bc9ccbc59324 的常规 CI
+48235952037 20/20、PAKE CI 48235952128 4/4 通过。
+四个原生 PAKE Job 均为 80 项通过、0 失败、1 项原有子进程入口 ignored；
+实际第二次接收运行中撤销、完整导出后回执前撤销以及 Registry 完成/撤销竞争均通过。
+Sprite 精确代码树 ba82faac085db1249c0fb9ebb4531a098b580c36 与远端候选一致；
+普通代码审查完成，[PR #35](https://github.com/bruceblink/sendmer/pull/35)
+已 Rebase 合并至 40f4021d95d3ae569979bd98a6aca1428cd8a057。
+合并后主线树与 Sprite 实测树一致，常规 CI 48239284332 20/20、
+PAKE CI 48239284279 4/4 均通过。
+
+完整根工作区验收依据当前候选 CI，而非新 Sprite 完整根测试。
+下一切片见 [20-invitation-adapter-transition.md](20-invitation-adapter-transition.md)。

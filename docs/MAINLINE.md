@@ -753,7 +753,30 @@ Sprite 最终完整 PAKE 80 项通过、0 失败、1 项原有忽略，五项真
 根及专项严格 Clippy、两套工具链专项 Rustfmt、135 文件规模及设计门禁通过。
 见 [19-invitation-running-resume-revocation.md](19-invitation-running-resume-revocation.md)。
 仅隔离原型及共享测试；不改变生产 Core 或原子导出，不承诺文件系统提交内部竞争已穷尽，
-不冻结生产协议或声明远端 Ticket 可撤回。新 head 完整跨平台 CI 和普通审查待验收。
+不冻结生产协议或声明远端 Ticket 可撤回。
+[PR #35](https://github.com/bruceblink/sendmer/pull/35) 常规 CI 48235952037 20/20、
+PAKE CI 48235952128 4/4 通过；四个原生 PAKE Job 均通过 80 项。
+普通审查完成，Rebase 合并至 40f4021d95d3ae569979bd98a6aca1428cd8a057，
+合并后常规 CI 48239284332 20/20、PAKE CI 48239284279 4/4 均通过。
+完整根工作区由当前候选 CI 验收，未重新执行 Sprite 完整根工作区。
+
+**E13.1-A 生产适配器迁移评估与 KSF 实测切片（候选，2026-12-09）**：
+基于 PR #35 通过的隔离原型，对照生产 Core 公开 API、准入、密码依赖及可信用户确认边界。
+候选生产适配器采用独立、非默认包，继续消费 crate-root Core API；先做手工定位和单普通文件，
+暂不把预固定双方公钥、固定口令、测试 bootstrap、Policy 自动 Allow 或观察文件移入生产。
+确认实际 SendHandle 已提供 hash、size、entry_type、close/cancel、状态订阅；
+一般目录精确文件数、准备阶段有序取消、单调有效期及双端真实身份建立仍须独立验收。
+新增隔离手工资源探针及 Linux wait4 逐子进程采样工具；0/1/2 个认证工作各 5 次，
+KSF 批次耗时中位数分别 0.003/169.831/191.847 ms，
+峰值 RSS 中位数分别 16,632/77,628/143,304 KiB。
+双工作预留 128 MiB 不等于进程 RSS 上限；不得据此冻结生产参数或忽略 Core、连接及清理预算。
+根正常依赖图仍无 Argon2/pakery，测试专用确定性构造仅保留在独立测试包。
+完整 PAKE 80 项通过、0 失败、2 项忽略（新增手工资源采样入口，原有子进程入口）；
+严格专项 Clippy、格式、137 文件规模及设计门禁通过。
+详见 [20-invitation-adapter-transition.md](20-invitation-adapter-transition.md) 和
+[原始资源采样](evidence/2026-12-09-invitation-ksf-linux-x86_64.json)。
+尚待当前候选 CI 及普通审查。生产迁移前需确认密码参数、真实 offer/身份绑定、
+随机源失败、独立资源预算、绝对期限与清理；不新增生产依赖、公开 API 或默认功能。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
