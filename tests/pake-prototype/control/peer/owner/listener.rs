@@ -17,6 +17,9 @@ struct Route {
     context: Context,
     key: SigningKey,
     config: Option<live::Config>,
+    // Retain the trusted route as a bounded tombstone until owner close.
+    // Repeated local revocation returns its original Registry outcome.
+    revocation: Option<Result<(), Fault>>,
 }
 
 impl Route {
@@ -78,8 +81,28 @@ impl ListenerOwner {
             context,
             key,
             config,
+            revocation: None,
         });
         Ok(addr)
+    }
+
+    // Trusted local action, never selected by a network message. Keep the
+    // port bound so an old endpoint cannot be remapped to another invitation.
+    fn revoke(&mut self, invitation_id: [u8; 16]) -> Result<(), Fault> {
+        if self.sender.closed {
+            return Err(Fault::Authorization);
+        }
+        let route = self
+            .routes
+            .iter_mut()
+            .find(|route| route.context.invitation_id == invitation_id)
+            .ok_or(Fault::Authorization)?;
+        if let Some(previous) = route.revocation {
+            return previous;
+        }
+        let result = self.sender.revoke(invitation_id);
+        route.revocation = Some(result);
+        result
     }
 
     // A tick is bounded: one accept per registered port and at most the
@@ -95,7 +118,9 @@ impl ListenerOwner {
             match route.listener.accept() {
                 Ok((socket, _)) => {
                     let deadline = Instant::now() + DEADLINE;
-                    let result = if self.sender.workers.len() >= self.sender.limit {
+                    let result = if route.revocation.is_some()
+                        || self.sender.workers.len() >= self.sender.limit
+                    {
                         Err(Fault::Authorization)
                     } else {
                         socket

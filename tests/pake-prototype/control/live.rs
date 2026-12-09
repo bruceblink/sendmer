@@ -16,6 +16,7 @@ use tokio::{runtime::Runtime, sync::watch};
 const FILE_NAME: &str = "pake-fixture.bin";
 const BYTES: usize = 128 * 1024 + 13;
 const CANCEL_BYTES: usize = 2 * 1024 * 1024 + 13;
+const SURVIVOR_BYTES: usize = 1024 * 1024 + 13;
 const CANCEL_RATE: u64 = 128 * 1024;
 const PARTIAL_PROGRESS: u64 = 256 * 1024;
 const CORE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -30,7 +31,7 @@ fn io_error(_: std::io::Error) -> Fault {
 }
 
 mod probe;
-use probe::CoreProbe;
+use probe::{CoreProbe, ProbeMode};
 
 // Preserve only stable error categories, never the Ticket, paths or error chain.
 struct CoreDiagnostics {
@@ -122,21 +123,23 @@ pub(super) struct Config {
 impl Config {
     pub(super) fn from_local_input() -> Result<Option<Self>, Fault> {
         let mode = std::env::var("SENDMER_PAKE_TEST_TRANSFER").map_err(|_| Fault::Setup)?;
-        let (manifest, cancel_on_progress) = match mode.as_str() {
+        let (manifest, probe_mode) = match mode.as_str() {
             "fixture" => return Ok(None),
             "legacy" => (false, None),
             "tm1" => (true, None),
-            "legacy-cancel-receiver" => (false, Some(true)),
-            "tm1-cancel-receiver" => (true, Some(true)),
-            "legacy-cancel-sender" => (false, Some(false)),
-            "tm1-cancel-sender" => (true, Some(false)),
+            "legacy-cancel-receiver" => (false, Some(ProbeMode::ReceiverCancel)),
+            "tm1-cancel-receiver" => (true, Some(ProbeMode::ReceiverCancel)),
+            "legacy-cancel-sender" => (false, Some(ProbeMode::SenderCancel)),
+            "tm1-cancel-sender" => (true, Some(ProbeMode::SenderCancel)),
+            "legacy-survivor" => (false, Some(ProbeMode::Complete)),
+            "tm1-survivor" => (true, Some(ProbeMode::Complete)),
             _ => return Err(Fault::Setup),
         };
         let root = PathBuf::from(std::env::var_os("SENDMER_PAKE_TEST_ROOT").ok_or(Fault::Setup)?);
         if !root.is_dir() {
             return Err(Fault::Setup);
         }
-        let probe = cancel_on_progress.map(|local| Arc::new(CoreProbe::new(root.clone(), local)));
+        let probe = probe_mode.map(|mode| Arc::new(CoreProbe::new(root.clone(), mode)));
         Ok(Some(Self {
             root,
             manifest,
@@ -145,10 +148,10 @@ impl Config {
     }
 
     fn bytes(&self) -> usize {
-        if self.probe.is_some() {
-            CANCEL_BYTES
-        } else {
-            BYTES
+        match self.probe.as_ref().map(|probe| probe.mode()) {
+            Some(ProbeMode::Complete) => SURVIVOR_BYTES,
+            Some(_) => CANCEL_BYTES,
+            None => BYTES,
         }
     }
 
@@ -283,13 +286,16 @@ impl Fixture {
     }
 
     pub(super) fn new_cancellation(manifest: bool, local_cancel: bool) -> Self {
-        Self::create(manifest, Some(local_cancel))
+        Self::create(manifest, Some(ProbeMode::cancellation(local_cancel)))
     }
 
-    fn create(manifest: bool, local_cancel: Option<bool>) -> Self {
+    pub(super) fn new_survivor(manifest: bool) -> Self {
+        Self::create(manifest, Some(ProbeMode::Complete))
+    }
+
+    fn create(manifest: bool, mode: Option<ProbeMode>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let probe =
-            local_cancel.map(|local| Arc::new(CoreProbe::new(dir.path().to_path_buf(), local)));
+        let probe = mode.map(|mode| Arc::new(CoreProbe::new(dir.path().to_path_buf(), mode)));
         let fixture = Self {
             dir,
             manifest,
@@ -315,16 +321,15 @@ impl Fixture {
     }
 
     pub(super) fn transfer_mode(&self) -> &'static str {
-        match (
-            self.manifest,
-            self.probe.as_ref().map(|probe| probe.cancel_on_progress()),
-        ) {
+        match (self.manifest, self.probe.as_ref().map(|probe| probe.mode())) {
             (false, None) => "legacy",
             (true, None) => "tm1",
-            (false, Some(true)) => "legacy-cancel-receiver",
-            (true, Some(true)) => "tm1-cancel-receiver",
-            (false, Some(false)) => "legacy-cancel-sender",
-            (true, Some(false)) => "tm1-cancel-sender",
+            (false, Some(ProbeMode::ReceiverCancel)) => "legacy-cancel-receiver",
+            (true, Some(ProbeMode::ReceiverCancel)) => "tm1-cancel-receiver",
+            (false, Some(ProbeMode::SenderCancel)) => "legacy-cancel-sender",
+            (true, Some(ProbeMode::SenderCancel)) => "tm1-cancel-sender",
+            (false, Some(ProbeMode::Complete)) => "legacy-survivor",
+            (true, Some(ProbeMode::Complete)) => "tm1-survivor",
         }
     }
 
@@ -333,6 +338,21 @@ impl Fixture {
             .as_ref()
             .expect("cancellation fixture")
             .wait_partial(deadline);
+    }
+
+    pub(super) fn release_survivor(&self) {
+        self.probe
+            .as_ref()
+            .expect("survivor fixture")
+            .release_survivor();
+    }
+
+    pub(super) fn verify_completed(&self) {
+        self.probe
+            .as_ref()
+            .expect("survivor fixture")
+            .verify_completed();
+        self.verify(true);
     }
 
     pub(super) fn verify(&self, delivered: bool) {

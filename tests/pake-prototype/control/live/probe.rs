@@ -22,26 +22,59 @@ struct ProbeState {
     receiver: Terminal,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ProbeMode {
+    ReceiverCancel,
+    SenderCancel,
+    Complete,
+}
+
+impl ProbeMode {
+    pub(super) fn cancellation(local: bool) -> Self {
+        if local {
+            Self::ReceiverCancel
+        } else {
+            Self::SenderCancel
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::ReceiverCancel => "receiver_cancel",
+            Self::SenderCancel => "owner_close",
+            Self::Complete => "survivor_complete",
+        }
+    }
+}
+
 pub(super) struct CoreProbe {
     root: PathBuf,
-    cancel_on_progress: bool,
+    mode: ProbeMode,
     cancel: watch::Sender<bool>,
     state: Mutex<ProbeState>,
 }
 
 impl CoreProbe {
-    pub(super) fn new(root: PathBuf, cancel_on_progress: bool) -> Self {
+    pub(super) fn new(root: PathBuf, mode: ProbeMode) -> Self {
         let (cancel, _) = watch::channel(false);
         Self {
             root,
-            cancel_on_progress,
+            mode,
             cancel,
             state: Mutex::new(ProbeState::default()),
         }
     }
 
-    pub(super) fn cancel_on_progress(&self) -> bool {
-        self.cancel_on_progress
+    pub(super) fn mode(&self) -> ProbeMode {
+        self.mode
+    }
+
+    pub(super) fn release_survivor(&self) {
+        assert_eq!(self.mode, ProbeMode::Complete);
+        assert!(self.root.join("receiver-progress").is_file());
+        assert!(!self.root.join("receiver-terminal").exists());
+        std::fs::write(self.root.join("survivor-release"), b"continue\n")
+            .expect("release trusted survivor fixture");
     }
 
     pub(super) fn cancel_sender(&self) -> watch::Sender<bool> {
@@ -99,11 +132,21 @@ impl CoreProbe {
             {
                 eprintln!("pake_live_core_evidence partial processed={processed} total={total}");
             }
-            if self.cancel_on_progress {
+            if self.mode == ProbeMode::ReceiverCancel {
                 self.cancel.send_replace(true);
             }
             std::fs::write(self.root.join("receiver-progress"), b"partial\n")
                 .expect("write trusted progress marker");
+            if self.mode == ProbeMode::Complete {
+                // Test-only, local barrier: keep the real receive operation
+                // at a partial progress callback until the parent revokes
+                // the other route. Do not inject a cancel into this peer.
+                let deadline = Instant::now() + super::CORE_TIMEOUT;
+                while !self.root.join("survivor-release").is_file() {
+                    assert!(Instant::now() < deadline, "survivor release deadline");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
         }
     }
 
@@ -126,11 +169,7 @@ impl CoreProbe {
         };
         eprintln!(
             "pake_live_core_evidence mode={} result={result:?} terminal={observed} count={} partial={} bound={}",
-            if self.cancel_on_progress {
-                "receiver_cancel"
-            } else {
-                "owner_close"
-            },
+            self.mode.label(),
             terminal.count,
             state.partial,
             state.transfer.is_some()
@@ -138,8 +177,8 @@ impl CoreProbe {
         if !state.partial || state.transfer.is_none() || terminal.count != 1 {
             return Err(Fault::Evidence);
         }
-        let record = receiver_record(self.cancel_on_progress, result, terminal.last.as_ref())
-            .ok_or(Fault::Evidence)?;
+        let record =
+            receiver_record(self.mode, result, terminal.last.as_ref()).ok_or(Fault::Evidence)?;
         drop(state);
         std::fs::write(self.root.join("receiver-terminal"), record).map_err(|error| {
             eprintln!(
@@ -160,7 +199,7 @@ impl CoreProbe {
     }
 
     pub(super) fn verify_interrupted(&self, local_cancel: bool) -> HashAndFormat {
-        assert_eq!(self.cancel_on_progress, local_cancel);
+        assert_eq!(self.mode, ProbeMode::cancellation(local_cancel));
         let transfer = self.verify_sender_cancelled();
         assert_eq!(
             std::fs::read(self.root.join("receiver-progress")).unwrap(),
@@ -180,18 +219,40 @@ impl CoreProbe {
         }
         transfer
     }
+
+    pub(super) fn verify_completed(&self) {
+        assert_eq!(self.mode, ProbeMode::Complete);
+        let state = self.state.lock().unwrap();
+        assert_eq!(state.sender.count, 1);
+        assert_eq!(state.sender.last, Some(TransferEventData::Completed));
+        assert!(state.transfer.is_some());
+        drop(state);
+        assert_eq!(
+            std::fs::read(self.root.join("receiver-progress")).unwrap(),
+            b"partial\n"
+        );
+        assert_eq!(
+            std::fs::read(self.root.join("receiver-terminal")).unwrap(),
+            b"completed\n"
+        );
+    }
 }
 
 // Require the actual Core return and terminal event to agree. In particular,
 // a watchdog-induced Cancelled cannot satisfy the sender-close test.
 fn receiver_record(
-    local_cancel: bool,
+    mode: ProbeMode,
     result: Result<(), Fault>,
     terminal: Option<&TransferEventData>,
 ) -> Option<&'static str> {
-    match (local_cancel, result, terminal) {
-        (true, Err(Fault::Cancelled), Some(TransferEventData::Cancelled)) => Some("cancelled\n"),
-        (false, Err(Fault::Core), Some(TransferEventData::Failed { error })) if error.retryable => {
+    match (mode, result, terminal) {
+        (ProbeMode::Complete, Ok(()), Some(TransferEventData::Completed)) => Some("completed\n"),
+        (ProbeMode::ReceiverCancel, Err(Fault::Cancelled), Some(TransferEventData::Cancelled)) => {
+            Some("cancelled\n")
+        }
+        (ProbeMode::SenderCancel, Err(Fault::Core), Some(TransferEventData::Failed { error }))
+            if error.retryable =>
+        {
             match error.code {
                 TransferErrorCode::ConnectionFailed => Some("connection_failed\n"),
                 TransferErrorCode::TransferInterrupted => Some("transfer_interrupted\n"),
@@ -215,31 +276,57 @@ fn receiver_evidence_rejects_completion_watchdog_and_mismatched_terminal() {
         ),
     };
     assert_eq!(
-        receiver_record(false, Err(Fault::Core), Some(&interrupted)),
+        receiver_record(
+            ProbeMode::SenderCancel,
+            Err(Fault::Core),
+            Some(&interrupted)
+        ),
         Some("transfer_interrupted\n")
     );
     assert_eq!(
         receiver_record(
-            true,
+            ProbeMode::ReceiverCancel,
             Err(Fault::Cancelled),
             Some(&TransferEventData::Cancelled)
         ),
         Some("cancelled\n")
     );
+    assert_eq!(
+        receiver_record(
+            ProbeMode::Complete,
+            Ok(()),
+            Some(&TransferEventData::Completed)
+        ),
+        Some("completed\n")
+    );
     for (local, result, terminal) in [
-        (false, Ok(()), Some(&TransferEventData::Completed)),
         (
-            false,
+            ProbeMode::Complete,
+            Err(Fault::Cancelled),
+            Some(&TransferEventData::Cancelled),
+        ),
+        (ProbeMode::Complete, Err(Fault::Core), Some(&interrupted)),
+        (
+            ProbeMode::SenderCancel,
+            Ok(()),
+            Some(&TransferEventData::Completed),
+        ),
+        (
+            ProbeMode::SenderCancel,
             Err(Fault::Timeout),
             Some(&TransferEventData::Cancelled),
         ),
         (
-            false,
+            ProbeMode::SenderCancel,
             Err(Fault::Cancelled),
             Some(&TransferEventData::Cancelled),
         ),
-        (true, Err(Fault::Core), Some(&interrupted)),
-        (false, Err(Fault::Core), None),
+        (
+            ProbeMode::ReceiverCancel,
+            Err(Fault::Core),
+            Some(&interrupted),
+        ),
+        (ProbeMode::SenderCancel, Err(Fault::Core), None),
     ] {
         assert_eq!(receiver_record(local, result, terminal), None);
     }
