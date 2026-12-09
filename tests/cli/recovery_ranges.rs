@@ -14,6 +14,7 @@ use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::ticket::BlobTicket;
 use iroh_blobs::{BlobFormat, BlobsProtocol};
 use sendmer::RecoverySnapshot;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::Stdio;
@@ -193,11 +194,66 @@ async fn inspect_reopened_cache(entry: &Path, ticket: &BlobTicket) -> (u64, GetR
     (verified, missing)
 }
 
-async fn wait_for_resumed_observations(records: &Observations) -> Vec<Observation> {
+/// Classify unexpected requests without logging raw hashes, addresses or
+/// tickets. Preserve the exact request-count and missing-range assertions.
+fn report_requests(records: &[Observation], root: iroh_blobs::Hash, sizes: &[u64], phase: &str) {
+    let metadata = GetRequest::new(root, ChunkRangesSeq::verified_child_sizes());
+    eprintln!(
+        "recovery_range_diagnostic phase={phase} observed={}",
+        records.len()
+    );
+    for (index, record) in records.iter().take(12).enumerate() {
+        let same_root = record.request.hash == root;
+        let kind = if record.request == metadata {
+            "metadata"
+        } else if same_root {
+            "data_or_other"
+        } else {
+            "different_root"
+        };
+        let bytes: Vec<_> = if same_root {
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(i, size)| requested_bytes(&record.request.ranges[i as u64], *size))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        eprintln!(
+            "recovery_range_diagnostic request={index} kind={kind} requested_by_blob={bytes:?} completed_payload={:?} completed_overhead={:?} aborted={}",
+            record.payload_sent, record.overhead_sent, record.aborted,
+        );
+    }
+}
+
+fn report_receiver_retries(log: &mut std::fs::File) {
+    let mut bytes = Vec::new();
+    if log.seek(SeekFrom::Start(0)).is_ok() && log.take(256 * 1024).read_to_end(&mut bytes).is_ok()
+    {
+        let text = String::from_utf8_lossy(&bytes);
+        eprintln!(
+            "recovery_range_diagnostic metadata_connect_failures={} metadata_failures={} download_attempt_failures={}",
+            text.matches("collection metadata connection attempt failed")
+                .count(),
+            text.matches("collection metadata attempt failed").count(),
+            text.matches("blob download attempt failed").count(),
+        );
+    }
+}
+
+async fn wait_for_resumed_observations(
+    records: &Observations,
+    root: iroh_blobs::Hash,
+    sizes: &[u64],
+) -> Vec<Observation> {
     timeout(Duration::from_secs(5), async {
         loop {
             {
                 let records = records.lock().unwrap();
+                if records.len() > 4 {
+                    report_requests(&records, root, sizes, "resumed");
+                }
                 assert!(records.len() <= 4, "unexpected extra provider requests");
                 if records.len() == 4
                     && [0, 2, 3].iter().all(|&i| records[i].payload_sent.is_some())
@@ -314,14 +370,24 @@ async fn cross_process_range_evidence() {
         .path()
         .join("v1")
         .join(format!("1-{}", ticket.hash().to_hex()));
+    // Retain local synthetic process logs only for safe retry counters when
+    // the strict initial count fails. Never print the raw diagnostic chain.
+    let mut initial_log = tempfile::tempfile().unwrap();
     let mut initial = receiver(&ticket, cache.path(), output.path())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::from(initial_log.try_clone().unwrap()))
         .spawn()
         .unwrap();
     interrupt_after_checkpoint(&mut initial, &entry).await;
     assert!(!output.path().join("range-proof").exists());
-    assert_eq!(records.lock().unwrap().len(), 2, "initial request count");
+    {
+        let records = records.lock().unwrap();
+        if records.len() != 2 {
+            report_requests(&records, ticket.hash(), &sizes, "initial");
+            report_receiver_retries(&mut initial_log);
+        }
+        assert_eq!(records.len(), 2, "initial request count");
+    }
     let (verified, missing) = inspect_reopened_cache(&entry, &ticket).await;
     // Root, Collection metadata, and first file are already fully verified.
     // The second file is genuinely partial; its non-aligned tail is included.
@@ -344,7 +410,7 @@ async fn cross_process_range_evidence() {
     .expect("resumed receiver deadline")
     .expect("run resumed receiver");
     assert!(resumed.status.success(), "resumed receiver failed");
-    let observed = wait_for_resumed_observations(&records).await;
+    let observed = wait_for_resumed_observations(&records, ticket.hash(), &sizes).await;
     verify_observations(&observed, &missing, &sizes, verified);
     assert_eq!(
         std::fs::read(output.path().join("range-proof/first.bin")).unwrap(),
