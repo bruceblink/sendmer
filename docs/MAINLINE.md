@@ -973,6 +973,19 @@ Sprite 最终组合 80 项通过、0 失败、1 项子进程专用忽略入口�
 最新 head 完整常规及扩展原生 CI 仍需验收。本轮推送后不等待远端 CI；
 下一步收敛新路径恢复许可与实际 CLI/发行集成，遵守第 0 节 v0.14.0 发行范围。
 
+**E13.1-A4 v0.14.0 独立交互式 CLI 候选切片（候选，2026-12-09）**：
+新增独立 cli-candidate 特性与 sendmer-invitation-candidate 二进制，
+保留 Core 单向组合；根包、现有 CLI 和发行工作流不变。显式地址、完整可信 pin、
+非零资源限额、绝对有效期、双方本地确认与原实际单文件交付闭环。
+仅接受真实终端；六词隐藏输入、有界输入窗口、拒绝旧预输入、无自动批准、
+不打印裸 Ticket 或底层错误。外部中断请求关闭并等待原工作结算；
+真实输出提交与签名回执状态独立，固定退出码不伪造终态。
+详见 [28-invitation-terminal-candidate.md](28-invitation-terminal-candidate.md)。
+Sprite 严格 Clippy、3 项候选单元及 2 项进程测试、真实 POSIX 双终端烟测全部通过；
+Rust 1.91 锁文件解析通过，完整 MSRV/原生 CI 与真实 Windows 控制台交互仍待验收。
+仍为独立候选，不声称已进入正式 sendmer CLI 或发行资产；
+下一步收敛正式单包集成与新路径签名恢复授权，保持第 0 节发行边界。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
