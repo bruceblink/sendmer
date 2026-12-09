@@ -560,8 +560,19 @@ Gate 不得自行创建注册表或登记邀请。并行真实 KSF 测试使用�
 上述日志属于原候选，不作为 Gate 所有权修正后新提交的验收证据。
 完整工作区、非 Linux 原生平台和 Rust 1.91 以修正后提交的 CI 结果为准。
 当前仍为隔离候选：不宣称生产监听器、多进程限额、真实 RSS 上限或参数已验收。
-后续生产适配器必须唯一持有进程级共享注册表，独立限制连接和控制帧，关联取消与工作 join，
-再完成资源基准与普通设计/代码审查；不改变现有 Core、协议、客户端或生产依赖。
+该切片 [PR #27](https://github.com/bruceblink/sendmer/pull/27) 已 Rebase 合并；
+主线 cdb27a8428ceb501efb403d99749b53000630415 的
+[常规 CI 48191191284](https://github.com/bruceblink/sendmer/actions/runs/48191191284) 20/20 与
+[PAKE CI 48191191281](https://github.com/bruceblink/sendmer/actions/runs/48191191281) 4/4 均通过。
+后续生产适配器仍须独立验证实际监听器、资源基准、可信确认及已授权 Core 的取消联动。
+
+**E13.1-A 有界发送工作所有者切片（候选，2026-12-09）**：复用已合并 Registry 和 SMI3
+控制协议，建立测试专用发送所有者。候选连接槽上限 4，独立于已有认证工作及 KSF 预算；
+已接入 socket 在启动线程前检查连接槽和 Gate，许可由工作持有，连接槽直到 join 才回收。
+所有者关闭先禁止新准入、撤销可撤销记录，再关闭 socket 并 join 全部工作。
+现有独立进程发送方使用同一所有者；新增真实回环并发、超限、超时和关闭回归。
+详细边界与验收见 [12-invitation-sender-workers.md](12-invitation-sender-workers.md)。
+本候选尚待对应提交 CI；不宣称生产监听器、真实 RSS 上限或生产取消期限已经验证。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
