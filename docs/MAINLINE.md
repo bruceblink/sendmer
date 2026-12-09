@@ -620,8 +620,16 @@ Windows sender-owner close 场景缺失终态证据，根因尚未确定。
 已区分实际 Core 与 Evidence 错误，保留截止时间竞争中的真实终态并新增一致性拒绝回归。
 修订后 Sprite 完整 PAKE 57 项通过、0 失败、1 项既有子进程入口 ignored，
 专项严格 Clippy 与格式、代码规模及设计门禁通过，见候选契约第 5 节。
-新 head 完整 CI（特别是 Windows 原生复验）与普通审查待验收；
-不修改生产协议、公开 API、生产依赖、超时、资源上限或现有取消断言。
+诊断修订常规 CI 48211547939 20/20 通过，PAKE CI 48211547897 为 3/4；
+Windows 新证据确认发送方关闭场景的接收端实际 Completed，而非证据写入问题。
+修订 Worker 独立 stop 信号、Core handle 资源任务和受管控制 I/O 有界取消检查，
+取消不依赖阻塞 SMI3 读取返回，实际资源任务由 Share 唯一回收。
+新增无 socket shutdown 的控制取消及无控制连接的真实 Core 取消回归 2/2，
+真实 Legacy/TM1 四场景通过；Sprite 完整 PAKE 59 项通过、0 失败、1 项既有 ignored，
+严格专项 Clippy、两套工具链格式、代码规模 131 文件与设计门禁通过。
+具体证据与未证明边界见候选契约第 6 节。新 head 完整 CI（特别是 Windows 原生复验）
+与普通审查仍待验收；不修改生产协议、公开 API、生产依赖、原绝对截止时间、
+资源上限或现有取消断言。
 未宣称生产取消硬时限、跨进程撤销 bearer Ticket、独立邀请撤销路由或生产监听器验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
