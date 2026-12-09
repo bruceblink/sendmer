@@ -218,26 +218,32 @@ impl Config {
                 Some(cancel.subscribe()),
             );
             tokio::pin!(transfer);
-            let result = tokio::select! {
+            let (result, deadline_requested) = tokio::select! {
                 biased;
-                result = &mut transfer => result,
+                result = &mut transfer => (result, false),
                 _ = tokio::time::sleep(CORE_TIMEOUT) => {
                     // Request cooperative cancellation, then await Core cleanup.
-                    // Do not drop the in-flight future on a local deadline.
+                    // A transport failure may already be finalizing; do not
+                    // overwrite it with a timeout just because cleanup is slow.
+                    eprintln!("pake_live_core_evidence receive_deadline_requested");
                     cancel.send_replace(true);
-                    return transfer.await.map_err(|_| Fault::Timeout);
+                    (transfer.await, true)
                 }
             };
             result.map_err(|_| {
                 if diagnostics.cancelled.load(Ordering::Acquire) {
-                    Fault::Cancelled
+                    if deadline_requested {
+                        Fault::Timeout
+                    } else {
+                        Fault::Cancelled
+                    }
                 } else {
                     Fault::Core
                 }
             })
         });
         if let Some(probe) = &self.probe {
-            probe.write_receiver_evidence()?;
+            probe.write_receiver_evidence(result.as_ref().map(|_| ()).map_err(|fault| *fault))?;
         }
         let result = result?;
         if result.file_path != self.output().join(FILE_NAME) {

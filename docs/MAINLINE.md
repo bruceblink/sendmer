@@ -615,7 +615,13 @@ Sprite Rust 1.99.1 新增两项测试、四场景通过，连续三轮复验 12/
 完整 PAKE 56 项通过、0 失败、1 项原有子进程入口 ignored；
 严格专项 Clippy、两套工具链专项 Rustfmt、主项目格式、代码规模 130 文件及 5 项自测、
 邀请样本与指纹向量均通过。证据见 [14-invitation-core-cancellation.md](14-invitation-core-cancellation.md)。
-新候选完整 CI 与普通审查待验收；不修改生产协议、公开 API、生产依赖或资源上限。
+原候选常规 CI 48208776841 20/20 通过，PAKE CI 48208776805 为 3/4；
+Windows sender-owner close 场景缺失终态证据，根因尚未确定。
+已区分实际 Core 与 Evidence 错误，保留截止时间竞争中的真实终态并新增一致性拒绝回归。
+修订后 Sprite 完整 PAKE 57 项通过、0 失败、1 项既有子进程入口 ignored，
+专项严格 Clippy 与格式、代码规模及设计门禁通过，见候选契约第 5 节。
+新 head 完整 CI（特别是 Windows 原生复验）与普通审查待验收；
+不修改生产协议、公开 API、生产依赖、超时、资源上限或现有取消断言。
 未宣称生产取消硬时限、跨进程撤销 bearer Ticket、独立邀请撤销路由或生产监听器验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
