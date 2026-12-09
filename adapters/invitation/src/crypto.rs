@@ -316,6 +316,10 @@ impl Sender {
 }
 
 impl Receiver {
+    pub(crate) fn matches_context(&self, context: &Context) -> bool {
+        self.0.binding == context.bytes()
+    }
+
     pub fn open_summary(&mut self, sealed: Sealed) -> Result<Zeroizing<Vec<u8>>, Error> {
         let key = self.0.summary_key.take().ok_or(Error::Key)?;
         open_payload(&key, &self.0.binding, sealed, MAX_SUMMARY_PAYLOAD)

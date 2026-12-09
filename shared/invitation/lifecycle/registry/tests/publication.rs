@@ -1,0 +1,93 @@
+use super::*;
+
+#[test]
+fn publication_generation_cannot_admit_or_revoke_replacement() {
+    let now = Instant::now();
+    let registry = registry(now);
+    let original = registry
+        .register_owned(id(1), now, DEFAULT_TTL, now)
+        .unwrap();
+    let permit = registry.admit_owned(&original, peer(1), now).unwrap();
+    assert_eq!(permit.check_pending(now), Ok(()));
+    let other = Registry::new(now, Limits::default()).unwrap();
+    assert!(matches!(
+        other.admit_owned(&original, peer(1), now),
+        Err(Error::Stale)
+    ));
+    assert_eq!(other.revoke_owned(&original, now), Err(Error::Stale));
+    let later = now + DEFAULT_TTL;
+    assert_eq!(
+        permit.check_pending(later),
+        Err(Error::Lifecycle(LifecycleError::Expired))
+    );
+    assert_eq!(workers(&registry), 1);
+    assert_eq!(registry.reap(later), Ok(1));
+    let replacement = registry
+        .register_owned(id(1), later, DEFAULT_TTL, later)
+        .unwrap();
+    assert!(matches!(
+        registry.admit_owned(&original, peer(1), later),
+        Err(Error::Stale)
+    ));
+    assert_eq!(registry.revoke_owned(&original, later), Err(Error::Stale));
+    assert_eq!(permit.check_pending(later), Err(Error::Stale));
+    drop(permit);
+    let current = registry.admit_owned(&replacement, peer(2), later).unwrap();
+    let session = current.finish(later, Authentication::Verified).unwrap();
+    assert_eq!(registry.check_authenticated(&session, later), Ok(()));
+    assert_eq!(
+        other.check_authenticated(&session, later),
+        Err(Error::Stale)
+    );
+    registry.revoke_owned(&replacement, later).unwrap();
+    assert_eq!(
+        registry.check_authenticated(&session, later),
+        Err(Error::Lifecycle(LifecycleError::Revoked))
+    );
+}
+
+#[test]
+fn registration_never_rebases_original_publication_deadline() {
+    let now = Instant::now();
+    let registry = registry(now);
+    let late = now + DEFAULT_TTL;
+    assert!(matches!(
+        registry.register_owned(id(1), now, DEFAULT_TTL, late),
+        Err(Error::Lifecycle(LifecycleError::Expired))
+    ));
+    assert!(registry.lock().unwrap().entries.is_empty());
+    let published_at = late;
+    let deadline = published_at + DEFAULT_TTL;
+    let token = registry
+        .register_owned(
+            id(1),
+            published_at,
+            DEFAULT_TTL,
+            published_at + Duration::from_secs(1),
+        )
+        .unwrap();
+    let permit = registry
+        .admit_owned(&token, peer(1), deadline - Duration::from_millis(1))
+        .unwrap();
+    assert_eq!(
+        permit.check_pending(deadline),
+        Err(Error::Lifecycle(LifecycleError::Expired))
+    );
+    assert_eq!(workers(&registry), 1);
+    assert!(matches!(
+        permit.finish(deadline, Authentication::Verified),
+        Err(Error::Lifecycle(LifecycleError::Expired))
+    ));
+    assert_eq!(workers(&registry), 0);
+}
+
+#[test]
+fn live_registry_samples_clock_inside_lock() {
+    let before = Instant::now();
+    let registry = Registry::new_live(Limits::default()).unwrap();
+    let mut inner = registry.lock().unwrap();
+    let observed = Instant::now();
+    assert!(inner.time(before) >= observed);
+    assert!(inner.live_clock);
+    drop(inner);
+}

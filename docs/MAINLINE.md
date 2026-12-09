@@ -827,9 +827,34 @@ KSF 参数、原低层测试向量及一次性交付不变，不开放生产端�
 Sprite 独立库 Rust 1.91.0/1.99.1 各 14/14、两套严格 Clippy 通过；
 完整 PAKE 80 项通过、0 失败、2 项既有忽略，专项严格 Clippy、格式、
 146 文件规模及设计门禁通过；独立正常依赖图仍无 test-utils，根发行范围不变。
-当前提交完整跨平台 CI 与普通审查待验收。
 详见 [22-invitation-short-code.md](22-invitation-short-code.md)。
-A1 尚未完成生产参数确认；单调期限/准入、真实确认、网络传输及 Core 接入仍待后续切片。
+[PR #38](https://github.com/bruceblink/sendmer/pull/38) 常规 CI 48254717292 20/20、
+PAKE CI 48254717320 4/4 通过；普通审查完成，Rebase 合并至
+fdffa3884a7af904485ee25150340dd91d114ab4，合并后常规 CI 48258750274 20/20、
+PAKE CI 48258750335 4/4 均通过。A1 尚未完成生产参数确认。
+
+**E13.1-A2 本地发布所有者、单调期限与认证准入切片（候选，2026-12-09）**：
+将原 tests/support/invitation_lifecycle 的唯一状态机与 Registry 迁至
+shared/invitation/lifecycle，由根集成测试、原 PAKE 原型、独立库共享同一源码。
+正常独立库仅开放 typed publication/admission/authentication 所有者；
+旧确认、一次性交付、回执、retry 转换保留在同源码的测试范围，不开放生产调用。
+每个可信 AdmissionOwner 共享原 64 记录、4 worker、128 MiB KSF 预留（实际 2 槽）、
+20 次全局滚动准入和每邀请 5 次/60 秒、20 次认证失败撤销规则；非进程全局硬 RSS 门禁。
+可信本地发布创建随机 offer 和六词；墙钟只用于原 offer 期限展示及接收侧 preflight，
+Registry 以生成开始时的单调绝对期限为权威，在锁内采样实际时钟，
+不因生成、等待锁、迟到登记或时钟回退延长期限。
+Publication 绑定原 Registry/ID/generation；旧 token 不能准入或撤销替换记录。
+发送端验证严格 hello、原 offer digest、接收者 share 签名后申请许可，
+实际 KSF、PAKE MAC 及原 Ready 签名校验持有同一唯一许可；每个边界检查原期限。
+认证成功才释放许可并生成不暴露应用密钥/交付能力的 Authenticated；
+放弃、错误和过期走原失败结算，已认证未授权会话释放时保守撤销。
+撤销/关闭不提前释放活动许可，不是 worker join 或已交付 Ticket recall。
+Sprite 两套 Rust 工具链独立库 51/51（含共享契约 32 项），根生命周期 32/32、
+完整 PAKE 83 项通过、0 失败、2 项原有忽略；根/独立库/专项严格 Clippy、
+根无默认特性检查、格式、149 文件规模及设计门禁通过；跨平台验收仍待当前 CI。
+详见 [23-invitation-monotonic-admission.md](23-invitation-monotonic-admission.md)。
+尚待准确提交完整 CI 与普通审查；真实本地用户确认、网络所有权、准备资源及 Core 接入
+仍待后续切片，不开启生产 CLI 或冻结协议。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

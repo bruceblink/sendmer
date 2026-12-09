@@ -1,24 +1,25 @@
-//! Process-local candidate registry. No production listener or secret storage.
+//! Process-local shared candidate registry. No network or secret storage.
+//!
 //! A permit reserves capacity until its worker finishes or drops it, not
 //! merely until the corresponding invitation expires or is revoked.
-use super::{
-    Attempt, Authentication, CoreOutcome, Error as LifecycleError, Invitation, Party, State, WINDOW,
-};
+use super::{Attempt, Authentication, Error as LifecycleError, Invitation, State, WINDOW};
+#[cfg(test)]
+use super::{CoreOutcome, Party};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 // The dependency-free candidate reservation is shared with the normal
 // invitation library without linking crypto into the root test target.
-#[path = "../../../../shared/invitation/parameters.rs"]
+#[path = "../../parameters.rs"]
 mod parameters;
-pub(crate) use parameters::KSF_MEMORY_KIB;
+pub use parameters::KSF_MEMORY_KIB;
 type Id = [u8; 16];
 type Peer = ([u8; 32], [u8; 16]);
 type Lifecycle = Invitation<Id, Peer>;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Limits {
+pub struct Limits {
     invitations: usize,
     workers: usize,
     memory_kib: usize,
@@ -37,7 +38,7 @@ impl Default for Limits {
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub(crate) enum Error {
+pub enum Error {
     InvalidLimits,
     Duplicate,
     Full,
@@ -60,6 +61,7 @@ impl From<LifecycleError> for Error {
 struct Entry {
     generation: u64,
     invitation: Lifecycle,
+    #[cfg(test)]
     resume_granted: bool,
 }
 
@@ -70,11 +72,19 @@ struct Inner {
     workers: usize,
     starts: VecDeque<Instant>,
     last_now: Instant,
+    live_clock: bool,
     closed: bool,
 }
 
 impl Inner {
     fn time(&mut self, now: Instant) -> Instant {
+        // Live owners sample inside the lock. Caller samples can only
+        // advance this clock; the executable contract uses injected time.
+        let now = if self.live_clock {
+            now.max(Instant::now())
+        } else {
+            now
+        };
         self.last_now = self.last_now.max(now);
         self.last_now
     }
@@ -106,7 +116,7 @@ impl Inner {
         Ok(entry)
     }
 
-    fn release(&mut self) {
+    const fn release(&mut self) {
         self.workers = self
             .workers
             .checked_sub(1)
@@ -115,27 +125,44 @@ impl Inner {
 }
 
 #[derive(Clone)]
-pub(crate) struct Registry {
+pub struct Registry {
     inner: Arc<Mutex<Inner>>,
 }
 
 // Only a completed admitted attempt can produce a session; its private
 // owner and generation prevent cross-registry or replacement-entry reuse.
-pub(crate) struct Session {
+pub struct Session {
     owner: Weak<Mutex<Inner>>,
     id: Id,
     generation: u64,
     attempt: Attempt<Id, Peer>,
 }
 
+// Local publication capability, not a wire credential. Generation prevents
+// an old owner from admitting into or revoking a replacement entry.
+pub struct Publication {
+    owner: Weak<Mutex<Inner>>,
+    id: Id,
+    generation: u64,
+}
+
 // Not Clone: a single owner settles the attempt and releases the reservation.
-pub(crate) struct Permit {
+pub struct Permit {
     inner: Arc<Mutex<Inner>>,
     session: Option<Session>,
 }
 
 impl Registry {
-    pub(crate) fn new(now: Instant, limits: Limits) -> Result<Self, Error> {
+    #[cfg(test)]
+    pub fn new(now: Instant, limits: Limits) -> Result<Self, Error> {
+        Self::create(now, limits, false)
+    }
+
+    pub fn new_live(limits: Limits) -> Result<Self, Error> {
+        Self::create(Instant::now(), limits, true)
+    }
+
+    fn create(now: Instant, limits: Limits, live_clock: bool) -> Result<Self, Error> {
         if limits.invitations == 0
             || limits.workers == 0
             || limits.starts == 0
@@ -151,6 +178,7 @@ impl Registry {
                 workers: 0,
                 starts: VecDeque::new(),
                 last_now: now,
+                live_clock,
                 closed: false,
             })),
         })
@@ -162,12 +190,23 @@ impl Registry {
 
     // Only the trusted publisher calls this; wire IDs must be fresh random
     // values. The internal generation is NOT a substitute for wire freshness.
-    pub(crate) fn register(&self, id: Id, now: Instant, ttl: Duration) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn register(&self, id: Id, now: Instant, ttl: Duration) -> Result<(), Error> {
+        self.register_owned(id, now, ttl, now).map(|_| ())
+    }
+
+    pub fn register_owned(
+        &self,
+        id: Id,
+        published_at: Instant,
+        ttl: Duration,
+        observed_now: Instant,
+    ) -> Result<Publication, Error> {
         let mut inner = self.lock()?;
         if inner.closed {
             return Err(Error::Closed);
         }
-        let now = inner.time(now);
+        let now = inner.time(observed_now.max(published_at));
         inner.reap(now);
         if inner.entries.contains_key(&id) {
             return Err(Error::Duplicate);
@@ -175,7 +214,8 @@ impl Registry {
         if inner.entries.len() >= inner.limits.invitations {
             return Err(Error::Full);
         }
-        let mut invitation = Invitation::new(id, now, ttl)?;
+        // Do not extend the original deadline while waiting for the lock.
+        let mut invitation = Invitation::new(id, published_at, ttl)?;
         invitation.publish(now)?;
         let generation = inner
             .next_generation
@@ -187,20 +227,50 @@ impl Registry {
             Entry {
                 generation,
                 invitation,
+                #[cfg(test)]
                 resume_granted: false,
             },
         );
-        Ok(())
+        drop(inner);
+        Ok(Publication {
+            owner: Arc::downgrade(&self.inner),
+            id,
+            generation,
+        })
     }
 
-    pub(crate) fn admit(&self, id: Id, peer: Peer, now: Instant) -> Result<Permit, Error> {
+    #[cfg(test)]
+    pub fn admit(&self, id: Id, peer: Peer, now: Instant) -> Result<Permit, Error> {
+        self.admit_inner(id, None, peer, now)
+    }
+
+    pub fn admit_owned(
+        &self,
+        publication: &Publication,
+        peer: Peer,
+        now: Instant,
+    ) -> Result<Permit, Error> {
+        if !publication.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
+            return Err(Error::Stale);
+        }
+        self.admit_inner(publication.id, Some(publication.generation), peer, now)
+    }
+
+    fn admit_inner(
+        &self,
+        id: Id,
+        generation: Option<u64>,
+        peer: Peer,
+        now: Instant,
+    ) -> Result<Permit, Error> {
         let mut inner = self.lock()?;
         if inner.closed {
             return Err(Error::Closed);
         }
         let now = inner.time(now);
-        if !inner.entries.contains_key(&id) {
-            return Err(Error::Unknown);
+        let entry = inner.entries.get(&id).ok_or(Error::Unknown)?;
+        if generation.is_some_and(|expected| expected != entry.generation) {
+            return Err(Error::Stale);
         }
         inner.trim_starts(now);
         // Dividing before comparing avoids overflow in reservation accounting.
@@ -221,6 +291,7 @@ impl Registry {
         };
         inner.workers += 1;
         inner.starts.push_back(now);
+        drop(inner);
         Ok(Permit {
             inner: self.inner.clone(),
             session: Some(session),
@@ -239,10 +310,13 @@ impl Registry {
         let mut inner = self.lock()?;
         let now = inner.time(now);
         let entry = inner.entry_for(session)?;
-        Ok(action(&mut entry.invitation, now, session.attempt)?)
+        let result = action(&mut entry.invitation, now, session.attempt);
+        drop(inner);
+        result.map_err(Into::into)
     }
 
-    pub(crate) fn confirm(
+    #[cfg(test)]
+    pub fn confirm(
         &self,
         session: &Session,
         now: Instant,
@@ -254,17 +328,20 @@ impl Registry {
         })
     }
 
-    pub(crate) fn accept(&self, session: &Session, now: Instant) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn accept(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.with_session(session, now, Lifecycle::accept)
     }
 
-    pub(crate) fn fail_handoff(&self, session: &Session, now: Instant) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn fail_handoff(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.with_session(session, now, Lifecycle::fail_handoff)
     }
 
     // Only the verified receipt path uses this bridge. Do not expose the
     // retry transition to the control adapter without trusted outcome evidence.
-    pub(crate) fn complete_delivery(&self, session: &Session, now: Instant) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn complete_delivery(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.finish_core(session, now, CoreOutcome::Completed)
     }
 
@@ -273,7 +350,8 @@ impl Registry {
     // Keep Accepted(active=true); do not create another handoff or infer
     // Cancelled/RetryableFailure. Serialize with revoke/expiry under the
     // same Registry lock, and consume the grant even if its delivery fails.
-    pub(crate) fn grant_resume(&self, session: &Session, now: Instant) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn grant_resume(&self, session: &Session, now: Instant) -> Result<(), Error> {
         if !session.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(Error::Stale);
         }
@@ -297,9 +375,11 @@ impl Registry {
             return Err(LifecycleError::Used.into());
         }
         entry.resume_granted = true;
+        drop(inner);
         Ok(())
     }
 
+    #[cfg(test)]
     fn finish_core(
         &self,
         session: &Session,
@@ -311,18 +391,50 @@ impl Registry {
         })
     }
 
+    #[cfg(test)]
     fn retry(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.with_session(session, now, Lifecycle::retry)
     }
 
-    pub(crate) fn revoke(&self, id: Id, now: Instant) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn revoke(&self, id: Id, now: Instant) -> Result<(), Error> {
         let mut inner = self.lock()?;
         let now = inner.time(now);
         let entry = inner.entries.get_mut(&id).ok_or(Error::Unknown)?;
-        Ok(entry.invitation.revoke(now)?)
+        let result = entry.invitation.revoke(now);
+        drop(inner);
+        result.map_err(Into::into)
     }
 
-    pub(crate) fn reap(&self, now: Instant) -> Result<usize, Error> {
+    pub fn revoke_owned(&self, publication: &Publication, now: Instant) -> Result<(), Error> {
+        if !publication.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
+            return Err(Error::Stale);
+        }
+        let mut inner = self.lock()?;
+        let now = inner.time(now);
+        let entry = inner
+            .entries
+            .get_mut(&publication.id)
+            .ok_or(Error::Unknown)?;
+        if entry.generation != publication.generation {
+            return Err(Error::Stale);
+        }
+        let result = entry.invitation.revoke(now);
+        drop(inner);
+        result.map_err(Into::into)
+    }
+
+    pub fn check_authenticated(&self, session: &Session, now: Instant) -> Result<(), Error> {
+        self.with_session(session, now, |invite, now, attempt| {
+            invite.check(now)?;
+            match invite.state {
+                State::Authenticated { session, .. } if session == attempt => Ok(()),
+                _ => Err(LifecycleError::WrongSession),
+            }
+        })
+    }
+
+    pub fn reap(&self, now: Instant) -> Result<usize, Error> {
         let mut inner = self.lock()?;
         let now = inner.time(now);
         inner.trim_starts(now);
@@ -331,23 +443,33 @@ impl Registry {
 
     // Shutdown stops future admissions immediately. Running workers remain
     // accounted for until they return; shutdown is not a worker join.
-    pub(crate) fn close(&self, now: Instant) -> Result<(), Error> {
+    pub fn close(&self, now: Instant) -> Result<(), Error> {
         let mut inner = self.lock()?;
         let now = inner.time(now);
         inner.closed = true;
         for entry in inner.entries.values_mut() {
             let _ = entry.invitation.revoke(now);
         }
+        drop(inner);
         Ok(())
     }
 }
 
 impl Permit {
-    pub(crate) fn finish(
-        mut self,
-        now: Instant,
-        outcome: Authentication,
-    ) -> Result<Session, Error> {
+    pub fn check_pending(&self, now: Instant) -> Result<(), Error> {
+        let session = self.session.as_ref().ok_or(Error::Stale)?;
+        let mut inner = self.inner.lock().map_err(|_| Error::Poisoned)?;
+        let now = inner.time(now);
+        let entry = inner.entry_for(session)?;
+        entry.invitation.check(now)?;
+        if entry.invitation.pending != Some(session.attempt) {
+            return Err(LifecycleError::WrongSession.into());
+        }
+        drop(inner);
+        Ok(())
+    }
+
+    pub fn finish(mut self, now: Instant, outcome: Authentication) -> Result<Session, Error> {
         let session = self.session.take().expect("unsettled permit");
         let mut inner = self.inner.lock().map_err(|_| Error::Poisoned)?;
         let now = inner.time(now);
@@ -356,6 +478,7 @@ impl Permit {
         entry
             .invitation
             .finish_auth(now, session.attempt, outcome)?;
+        drop(inner);
         Ok(session)
     }
 }

@@ -4,11 +4,12 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
 
+pub mod admission;
 pub mod bootstrap;
 mod crypto;
 mod entropy;
-#[path = "../../../shared/invitation/parameters.rs"]
-mod parameters;
+#[path = "../../../shared/invitation/lifecycle/mod.rs"]
+mod lifecycle;
 mod proof;
 pub mod short_code;
 
@@ -17,5 +18,5 @@ pub use crypto::{
     ReceiverPending, ReceiverStart, Scalar, Sealed, Sender, SenderPending, SenderStart, TAG_BYTES,
     password_scalar, start_receiver, start_sender, validate_share,
 };
-pub use parameters::KSF_MEMORY_KIB;
+pub use lifecycle::registry::KSF_MEMORY_KIB;
 pub use proof::{sign_proof, verify_proof};
