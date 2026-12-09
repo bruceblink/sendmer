@@ -29,6 +29,10 @@ pub(super) enum Kind {
     Summary = 9,
     #[cfg(feature = "invitation")]
     Receipt = 10,
+    #[cfg(feature = "invitation")]
+    ResumeRequest = 11,
+    #[cfg(feature = "invitation")]
+    ResumeGrant = 12,
     Offer = 13,
     Hello = 14,
 }
@@ -40,7 +44,7 @@ impl Kind {
             Self::ReceiverMac | Self::SenderMac => 32,
             Self::Ready => 64,
             #[cfg(feature = "invitation")]
-            Self::Receipt => 64,
+            Self::Receipt | Self::ResumeRequest | Self::ResumeGrant => 64,
             Self::SenderApproval | Self::ReceiverApproval => 65,
             Self::Summary => {
                 12 + crate::invitation::admission::consent::SUMMARY_BYTES
@@ -58,6 +62,12 @@ impl Kind {
         header[5..].copy_from_slice(&(self.len() as u32).to_be_bytes());
         header
     }
+}
+
+#[cfg(feature = "invitation")]
+pub(super) enum DeliveryReply {
+    Receipt([u8; 64]),
+    Resume([u8; 64]),
 }
 
 pub(super) fn io_error(error: &io::Error) -> ControlError {
@@ -199,6 +209,29 @@ impl<'a> Wire<'a> {
         let mut body = [0; N];
         self.read_exact(&mut body)?;
         Ok(body)
+    }
+
+    #[cfg(feature = "invitation")]
+    pub(super) fn read_delivery_reply(
+        &mut self,
+        allow_resume: bool,
+    ) -> Result<DeliveryReply, ControlError> {
+        let mut header = [0; HEADER_BYTES];
+        self.read_exact(&mut header)?;
+        let resume = if header == Kind::Receipt.header() {
+            false
+        } else if allow_resume && header == Kind::ResumeRequest.header() {
+            true
+        } else {
+            return Err(ControlError::Frame);
+        };
+        let mut body = [0; 64];
+        self.read_exact(&mut body)?;
+        Ok(if resume {
+            DeliveryReply::Resume(body)
+        } else {
+            DeliveryReply::Receipt(body)
+        })
     }
 
     #[cfg(feature = "invitation")]

@@ -10,6 +10,11 @@ license = "AGPL-3.0-only"
 # sendmer's production dependency graph.
 [workspace]
 
+# The shared lifecycle enables its live grant path under the root/adapter
+# feature of this name. The isolated fixture exercises it under cfg(test).
+[features]
+invitation = []
+
 [[test]]
 name = "exchange"
 path = "exchange.rs"

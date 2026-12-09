@@ -62,7 +62,7 @@ impl From<LifecycleError> for Error {
 struct Entry {
     generation: u64,
     invitation: Lifecycle,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "invitation"))]
     resume_granted: bool,
 }
 
@@ -228,7 +228,7 @@ impl Registry {
             Entry {
                 generation,
                 invitation,
-                #[cfg(test)]
+                #[cfg(any(test, feature = "invitation"))]
                 resume_granted: false,
             },
         );
@@ -348,7 +348,7 @@ impl Registry {
     // Keep Accepted(active=true); do not create another handoff or infer
     // Cancelled/RetryableFailure. Serialize with revoke/expiry under the
     // same Registry lock, and consume the grant even if its delivery fails.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "invitation"))]
     pub fn grant_resume(&self, session: &Session, now: Instant) -> Result<(), Error> {
         if !session.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(Error::Stale);

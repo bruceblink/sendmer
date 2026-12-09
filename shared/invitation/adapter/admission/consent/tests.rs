@@ -268,3 +268,77 @@ fn revoked_reservation_cannot_be_used_or_reopened() {
     assert_eq!(authorization.abandon(), Err(AdmissionError::Revoked));
     assert_eq!(p.revoke(), Err(AdmissionError::Revoked));
 }
+
+#[cfg(feature = "invitation")]
+fn signed_delivery<'a>(
+    p: &'a PublishedInvitation<'_>,
+) -> (delivery::SenderDelivery<'a>, delivery::OpenedTicket) {
+    let (sender, receiver) = confirmation(p);
+    let (approval, sender) = sender.decide(allow).unwrap();
+    let (remote, receiver) = receiver.decide(&approval, allow).unwrap();
+    let sender = sender.unwrap().authorize(&remote).unwrap();
+    let (envelope, delivery) = sender.seal_ticket(b"synthetic bound ticket").unwrap();
+    let opened = receiver.unwrap().open_ticket(envelope).unwrap();
+    (delivery, opened)
+}
+
+#[cfg(feature = "invitation")]
+#[test]
+fn resume_grant_binds_original_proofs_and_is_consumed_once() {
+    let owner = AdmissionOwner::new().unwrap();
+    let published = owner.publish(53318).unwrap();
+    let (sender, receiver) = signed_delivery(&published);
+    let request = receiver.resume_request().unwrap();
+    let mut forged = request;
+    forged[0] ^= 1;
+    let identity = AdmissionError::Crypto(Error::Identity);
+    assert_eq!(sender.grant_resume(&forged), Err(identity));
+    let other = owner.publish(53319).unwrap();
+    let (_other_sender, other_receiver) = signed_delivery(&other);
+    assert_eq!(
+        sender.grant_resume(&other_receiver.resume_request().unwrap()),
+        Err(identity)
+    );
+    let grant = sender.grant_resume(&request).unwrap();
+    receiver.verify_resume_grant(&request, &grant).unwrap();
+    assert_eq!(receiver.verify_resume_grant(&forged, &grant), Err(identity));
+    assert_eq!(
+        receiver.verify_resume_grant(&request, &request),
+        Err(identity)
+    );
+    assert_eq!(
+        other_receiver.verify_resume_grant(&request, &grant),
+        Err(identity)
+    );
+    assert_eq!(sender.grant_resume(&request), Err(AdmissionError::Used));
+    assert_eq!(sender.check_live(), Ok(()));
+    sender.complete(&receiver.receipt().unwrap()).unwrap();
+    assert_eq!(published.revoke(), Err(AdmissionError::Used));
+}
+
+#[cfg(feature = "invitation")]
+#[test]
+fn resume_grant_and_receipt_cannot_resurrect_revoked_authorization() {
+    let owner = AdmissionOwner::new().unwrap();
+    let before = owner.publish(53318).unwrap();
+    let (sender, receiver) = signed_delivery(&before);
+    let request = receiver.resume_request().unwrap();
+    before.revoke().unwrap();
+    assert_eq!(sender.grant_resume(&request), Err(AdmissionError::Revoked));
+    assert_eq!(
+        sender.complete(&receiver.receipt().unwrap()),
+        Err(AdmissionError::Revoked)
+    );
+
+    let after = owner.publish(53319).unwrap();
+    let (sender, receiver) = signed_delivery(&after);
+    let request = receiver.resume_request().unwrap();
+    let grant = sender.grant_resume(&request).unwrap();
+    receiver.verify_resume_grant(&request, &grant).unwrap();
+    after.revoke().unwrap();
+    assert_eq!(sender.grant_resume(&request), Err(AdmissionError::Revoked));
+    assert_eq!(
+        sender.complete(&receiver.receipt().unwrap()),
+        Err(AdmissionError::Revoked)
+    );
+}

@@ -122,7 +122,16 @@ fn receiver_worker() {
     let mode = std::env::var("SENDMER_INVITE_TEST_MODE").unwrap();
     assert!(matches!(
         mode.as_str(),
-        "success" | "empty" | "wrong-size" | "wrong-root" | "bad-receipt" | "late-close"
+        "success"
+            | "empty"
+            | "wrong-size"
+            | "wrong-root"
+            | "bad-receipt"
+            | "late-close"
+            | "grant-success"
+            | "grant-replay"
+            | "grant-forged"
+            | "grant-disabled"
     ));
     let mut input = Zeroizing::new(Vec::new());
     std::io::stdin().take(289).read_to_end(&mut input).unwrap();
@@ -149,9 +158,67 @@ fn receiver_worker() {
             assert_eq!(received.receipt, Ok(()));
         }
         verify_output(&root, mode == "empty");
+    } else if mode.starts_with("grant-") {
+        grant_receive(reservation, &root, &mode);
     } else {
         negative_receive(reservation, &root, &mode);
     }
+}
+
+// Exercise the new live sender path with the original authenticated receiver
+// and encrypted Ticket. This is NOT a resumed receive: the receiver fixture
+// requests a grant before its first checked Core call. Production receiver
+// recovery eligibility remains gated in the next slice.
+fn grant_receive(reservation: ReceiverReservation<'_>, root: &Path, mode: &str) {
+    let ReceiverReservation {
+        authorization,
+        mut wire,
+    } = reservation;
+    let opened = authorization
+        .open_ticket(wire.read_envelope().unwrap())
+        .unwrap();
+    let mut request = opened.resume_request().unwrap();
+    if mode == "grant-forged" {
+        request[0] ^= 1;
+    }
+    wire.boundary().unwrap();
+    wire.write(Kind::ResumeRequest, &request).unwrap();
+    let grant = wire.read::<64>(Kind::ResumeGrant);
+    if matches!(mode, "grant-forged" | "grant-disabled") {
+        assert!(grant.is_err());
+        assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 0);
+        return;
+    }
+    opened
+        .verify_resume_grant(&request, &grant.unwrap())
+        .unwrap();
+    wire.boundary().unwrap();
+    if mode == "grant-replay" {
+        wire.write(Kind::ResumeRequest, &request).unwrap();
+        assert!(wire.read::<64>(Kind::ResumeGrant).is_err());
+        assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 0);
+        return;
+    }
+    let summary = opened.summary();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(sendmer::receive_expected_file(
+        opened.ticket().unwrap(),
+        receive_options(root),
+        ReceiveFileExpectation {
+            root_hash: summary.root_hash,
+            size: summary.size,
+        },
+        None,
+        None,
+    ))
+    .unwrap();
+    verify_output(root, false);
+    wire.write(Kind::Receipt, &opened.receipt().unwrap())
+        .unwrap();
 }
 
 fn negative_receive(reservation: ReceiverReservation<'_>, root: &Path, mode: &str) {
@@ -274,12 +341,16 @@ fn scenario(mode: &str) {
             Decision::Allow
         })
         .unwrap();
-    let result = reservation.deliver();
+    let result = if mode.starts_with("grant-") && mode != "grant-disabled" {
+        reservation.deliver_with_resume()
+    } else {
+        reservation.deliver()
+    };
     receiver.finish();
-    let complete = matches!(mode, "success" | "empty");
+    let complete = matches!(mode, "success" | "empty" | "grant-success");
     if complete {
         assert_eq!(result, Ok(()));
-    } else if mode == "bad-receipt" {
+    } else if matches!(mode, "bad-receipt" | "grant-forged") {
         assert_eq!(
             result,
             Err(ControlError::Admission(
@@ -288,6 +359,8 @@ fn scenario(mode: &str) {
                 )
             ))
         );
+    } else if matches!(mode, "grant-replay" | "grant-disabled") {
+        assert_eq!(result, Err(ControlError::Frame));
     } else {
         assert_eq!(result, Err(ControlError::Closed));
     }
@@ -300,7 +373,10 @@ fn scenario(mode: &str) {
             crate::invitation::admission::AdmissionError::Used
         ))
     );
-    if matches!(mode, "success" | "empty" | "late-close" | "bad-receipt") {
+    if matches!(
+        mode,
+        "success" | "empty" | "late-close" | "bad-receipt" | "grant-success"
+    ) {
         verify_output(root.path(), mode == "empty");
     }
 }
@@ -321,4 +397,16 @@ fn approved_root_and_exact_size_reject_before_export() {
 fn bad_or_unsent_receipt_preserves_committed_output() {
     scenario("bad-receipt");
     scenario("late-close");
+}
+
+#[test]
+fn live_opt_in_signed_grant_retains_original_share_and_receipt() {
+    scenario("grant-success");
+}
+
+#[test]
+fn live_signed_grant_rejects_replay_forgery_and_disabled_policy() {
+    scenario("grant-replay");
+    scenario("grant-forged");
+    scenario("grant-disabled");
 }

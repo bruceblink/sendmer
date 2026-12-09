@@ -150,6 +150,13 @@ impl PublishedOffer {
         transcript.sign_approval(&self.key, context, 4, summary, allow, &[])
     }
 
+    // Only the original accepted delivery can invoke this after Registry
+    // has atomically consumed its one resume permit.
+    #[cfg(feature = "invitation")]
+    pub(crate) fn sign_resume_grant(&self, context: &Context, parts: &[&[u8]]) -> [u8; 64] {
+        sign_proof(&self.key, context, 8, parts)
+    }
+
     pub fn new(now_ms: u64, ttl_ms: u64, port: u16) -> Result<Self, Error> {
         Self::new_with(now_ms, ttl_ms, port, entropy::os_fill)
     }
@@ -306,6 +313,13 @@ impl ReceiverAttempt {
     #[cfg(feature = "invitation")]
     pub(crate) fn sign_receipt(&self, parts: &[&[u8]]) -> [u8; 64] {
         sign_proof(&self.key, &self.context, 6, parts)
+    }
+
+    // No raw signing key or arbitrary signing service crosses the adapter.
+    // The real Core recovery eligibility gate is not connected yet.
+    #[cfg(all(test, feature = "invitation"))]
+    pub(crate) fn sign_resume_request(&self, parts: &[&[u8]]) -> [u8; 64] {
+        sign_proof(&self.key, &self.context, 7, parts)
     }
 
     pub fn verify_sender_share(&self, pa: &[u8], pb: &[u8], signature: &[u8]) -> Result<(), Error> {

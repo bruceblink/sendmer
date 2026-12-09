@@ -38,6 +38,20 @@ impl Binding {
         ]
     }
 
+    // Match the isolated candidate's purpose 7/8 transcript exactly.
+    // The fixed sequence byte is 1; a grant additionally binds the original
+    // 64-byte receiver signature. Receipt purpose 6 remains unchanged.
+    const fn resume_parts<'a>(&'a self, request: &'a [u8]) -> [&'a [u8]; 6] {
+        [
+            &self.summary,
+            &self.approvals[0],
+            &self.approvals[1],
+            &self.envelope,
+            &[1],
+            request,
+        ]
+    }
+
     fn verify(&self, context: &Context, receipt: &[u8]) -> Result<(), Error> {
         verify_proof(&context.receiver_id, context, 6, &self.parts(), receipt)
     }
@@ -79,6 +93,31 @@ impl<'a> Authorized<'a> {
 impl SenderDelivery<'_> {
     pub(crate) fn check_live(&self) -> Result<(), AdmissionError> {
         self.authorized.check_live()
+    }
+
+    /// The receiver's signed request is not evidence of a Core failure.
+    /// Only the trusted sender policy and original live accepted Registry
+    /// entry permit one grant; a failed write never restores it.
+    pub(crate) fn grant_resume(&self, request: &[u8; 64]) -> Result<[u8; 64], AdmissionError> {
+        self.check_live()?;
+        let auth = &self.authorized.confirmation.auth;
+        verify_proof(
+            &auth.context.receiver_id,
+            &auth.context,
+            7,
+            &self.binding.resume_parts(&[]),
+            request,
+        )?;
+        auth.publication
+            .owner
+            .registry
+            .grant_resume(&auth.session, Instant::now())?;
+        let grant = auth
+            .publication
+            .offer
+            .sign_resume_grant(&auth.context, &self.binding.resume_parts(request));
+        self.check_live()?;
+        Ok(grant)
     }
 
     pub(crate) fn complete(self, receipt: &[u8]) -> Result<(), AdmissionError> {
@@ -134,6 +173,31 @@ impl OpenedTicket {
 
     pub(crate) const fn summary(&self) -> FileSummary {
         self.summary
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resume_request(&self) -> Result<[u8; 64], AdmissionError> {
+        check_deadline(self.deadline)?;
+        Ok(self
+            .attempt
+            .sign_resume_request(&self.binding.resume_parts(&[])))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn verify_resume_grant(
+        &self,
+        request: &[u8; 64],
+        grant: &[u8; 64],
+    ) -> Result<(), AdmissionError> {
+        check_deadline(self.deadline)?;
+        verify_proof(
+            &self.attempt.context().sender_id,
+            self.attempt.context(),
+            8,
+            &self.binding.resume_parts(request),
+            grant,
+        )?;
+        Ok(())
     }
 
     // Called only after the real checked receive has completed.
