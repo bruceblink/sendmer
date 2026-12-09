@@ -84,6 +84,36 @@ fn same_session_resume_rejects_closed_original_control_after_revocation() {
         fixture.release_resume();
         assert_eq!(child.finish(deadline), "Err(Closed)");
         fixture.verify_resume_stopped();
+        assert!(!fixture.root().join("resume-granted").exists());
+        assert_replay_denied(&mut owner, addr);
+        assert!(owner.close().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn same_session_resume_revocation_after_verified_grant_stops_second_core_call() {
+    for manifest in [false, true] {
+        let fixture = live::Fixture::new_resume(manifest);
+        fixture.hold_after_resume_grant();
+        let mut owner = ListenerOwner::new(4).unwrap();
+        let (addr, context, mut child, deadline) = admit_resume(&mut owner, &fixture);
+        fixture.release_resume();
+        fixture.wait_resume_granted(deadline);
+        assert_eq!(owner.sender.workers.len(), 1);
+        assert!(!owner.sender.workers[0].handle.is_finished());
+        assert!(!fixture.root().join("resume-started").exists());
+
+        // The grant was actually verified before revocation. Stop and join
+        // the original provider, then allow the local boundary to proceed.
+        assert_eq!(owner.revoke(context.invitation_id), Ok(()));
+        assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Revoked)]);
+        fixture.release_resume_grant();
+        assert_eq!(child.finish(deadline), "Err(Closed)");
+        fixture.verify_resume_stopped();
+        assert_eq!(
+            std::fs::read(fixture.root().join("resume-granted")).unwrap(),
+            b"verified\n"
+        );
         assert_replay_denied(&mut owner, addr);
         assert!(owner.close().unwrap().is_empty());
     }

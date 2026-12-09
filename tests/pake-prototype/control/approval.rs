@@ -135,6 +135,18 @@ impl Gate {
         Ok(())
     }
 
+    // Only the locally selected recovery fixture invokes this after
+    // authenticating the request on the original control exchange.
+    pub(super) fn grant_resume(&self) -> Result<(), Fault> {
+        if !self.pending_settlement {
+            return Err(Fault::Authorization);
+        }
+        let session = self.session.as_ref().ok_or(Fault::Authorization)?;
+        self.registry
+            .grant_resume(session, Instant::now())
+            .map_err(fault)
+    }
+
     // Called only after the existing receipt signature has verified. Receipt
     // verification is not evidence of a retryable remote Core error.
     pub(super) fn completed_delivery(&mut self) -> Result<(), Fault> {

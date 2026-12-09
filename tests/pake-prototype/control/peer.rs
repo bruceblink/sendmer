@@ -17,7 +17,9 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
+mod delivery;
 mod owner;
+use delivery::{ConsentInput, approve_and_deliver, receiver_protocol};
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(30);
 pub(super) const CONTEXT_BYTES: usize = 171;
@@ -307,6 +309,7 @@ fn sender_protocol(
             gate: &mut gate,
             policy,
             share: share.as_ref(),
+            resume_enabled: config.is_some_and(live::Config::resume_enabled),
         },
     );
     // Keep the provider alive until the authenticated completion receipt,
@@ -320,147 +323,6 @@ fn sender_protocol(
         }
     }
     result
-}
-
-struct ConsentInput<'a> {
-    context: &'a Context,
-    transcript: Transcript,
-    gate: &'a mut Gate,
-    policy: Policy,
-    share: Option<&'a live::Share>,
-}
-
-fn approve_and_deliver(
-    wire: &mut Wire,
-    key: &SigningKey,
-    mut sender: Sender,
-    input: ConsentInput<'_>,
-) -> Result<(), Fault> {
-    let ConsentInput {
-        context,
-        transcript,
-        gate,
-        policy,
-        share,
-    } = input;
-    let mut summary = share.map_or_else(|| SUMMARY.to_vec(), |s| s.summary().to_vec());
-    if policy == Policy::MismatchSummary {
-        // Trusted fixture injection: a valid encrypted and signed summary
-        // that deliberately describes a different root than the live Ticket.
-        let last = summary.last_mut().ok_or(Fault::Setup)?;
-        *last ^= 1;
-    }
-    wire.write(
-        Kind::Summary,
-        &pack(sender.seal_summary(&summary).map_err(|_| Fault::Payload)?),
-    )?;
-    let consent = Consent::new(context, transcript, &summary);
-    let approval = consent.signed(key, 4, policy.allows(), &[]);
-    let local = gate.decision(Party::Sender, policy.allows());
-    match local {
-        Ok(()) | Err(Fault::Rejected) => wire.write(Kind::SenderApproval, &approval)?,
-        Err(error) => return Err(error),
-    }
-    local?;
-    let remote = wire.read(Kind::ReceiverApproval)?;
-    let allowed = consent.verify(&context.receiver_id, 5, &remote, &approval)?;
-    gate.decision(Party::Receiver, allowed)?;
-    gate.authorize(policy)?;
-
-    let result = deliver(wire, sender, &consent, &approval, &remote, share, policy);
-    if result.is_ok() {
-        // A verified receipt consumes the invitation even if later local
-        // provider cleanup fails.
-        gate.completed_delivery()?;
-    } else {
-        // Missing/invalid receipts are ambiguous. Conservatively consume
-        // the handoff, never infer a retryable remote result from EOF.
-        gate.failed_delivery()?;
-    }
-    result
-}
-
-fn deliver(
-    wire: &mut Wire,
-    sender: Sender,
-    consent: &Consent<'_>,
-    approval: &[u8],
-    remote: &[u8],
-    share: Option<&live::Share>,
-    policy: Policy,
-) -> Result<(), Fault> {
-    if policy == Policy::FailDelivery {
-        return Err(Fault::Delivery);
-    }
-    // The live bearer Ticket exists only within the sender-owned handle
-    // until the authorization has been consumed. Never log it.
-    let plaintext = match share {
-        Some(share) => share.ticket()?,
-        None => Zeroizing::new(FIXTURE.to_vec()),
-    };
-    let envelope = pack(sender.seal(&plaintext).map_err(|_| Fault::Payload)?);
-    drop(plaintext);
-    let digest = Sha256Hash::digest(&envelope);
-    wire.write(Kind::Envelope, &envelope)?;
-    let receipt = wire.read(Kind::Receipt)?;
-    verify(
-        &consent.context.receiver_id,
-        consent.context,
-        6,
-        &receipt_parts(consent, approval, remote, &digest),
-        &receipt,
-    )
-}
-
-fn receiver_protocol(
-    wire: &mut Wire,
-    context: &Context,
-    key: &SigningKey,
-    password: &[u8],
-    policy: Policy,
-    config: Option<&live::Config>,
-) -> Result<(), Fault> {
-    let (mut receiver, transcript) = authenticate_receiver(wire, context, key, password)?;
-    let summary_frame = wire.read(Kind::Summary)?;
-    let summary = receiver
-        .open_summary(unpack(&summary_frame))
-        .map_err(|_| Fault::Payload)?;
-    let live_summary = if let Some(config) = config {
-        Some(config.check_summary(&summary)?)
-    } else {
-        if summary.as_slice() != SUMMARY {
-            return Err(Fault::Payload);
-        }
-        None
-    };
-    let consent = Consent::new(context, transcript, &summary);
-    let sender_approval = wire.read(Kind::SenderApproval)?;
-    if !consent.verify(&context.sender_id, 4, &sender_approval, &[])? {
-        return Err(Fault::Rejected);
-    }
-    let response = consent.signed(key, 5, policy.allows(), &sender_approval);
-    wire.write(Kind::ReceiverApproval, &response)?;
-    if !policy.allows() {
-        return Err(Fault::Rejected);
-    }
-    let envelope = wire.read(Kind::Envelope)?;
-    let decoded = receiver
-        .open(unpack(&envelope))
-        .map_err(|_| Fault::Payload)?;
-    if let (Some(config), Some(summary)) = (config, live_summary) {
-        config.receive(summary, &decoded, wire)?;
-    } else if decoded.as_slice() != FIXTURE {
-        return Err(Fault::Payload);
-    }
-    drop(decoded);
-    let digest = Sha256Hash::digest(&envelope);
-    let receipt = sign(
-        key,
-        context,
-        6,
-        &receipt_parts(&consent, &sender_approval, &response, &digest),
-    );
-    wire.write(Kind::Receipt, &receipt)
 }
 
 pub(super) fn worker() -> Result<(), Fault> {

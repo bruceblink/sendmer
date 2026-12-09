@@ -695,7 +695,31 @@ PAKE CI 48222523363 4/4 通过；Sprite 精确候选树完整根工作区 313 �
 Sprite 新增两项测试覆盖 Legacy/TM1 四场景，首轮及复验均通过；
 完整 PAKE 69 项通过、0 失败、1 项既有忽略，严格 Clippy、两套工具链专项 Rustfmt、
 134 文件代码规模及设计门禁通过。见 [17-invitation-same-session-cache-resume.md](17-invitation-same-session-cache-resume.md)。
-当前候选跨平台 CI 与普通审查仍待验收，不修改生产 Core、公开 API、依赖或资源限制。
+[PR #33](https://github.com/bruceblink/sendmer/pull/33) 常规 CI 48225159870 20/20、
+PAKE CI 48225159913 4/4 通过，Sprite 精确树追加完整根工作区 313 项通过，
+根 Clippy、无默认特性检查通过，普通审查完成。
+已 Rebase 合并至 3706c467b53f9e3395eb44c4042f8a01ea64ed42。
+合并后常规 CI 48226271226 20/20、PAKE CI 48226271213 4/4 均通过。
+不修改生产 Core、公开 API、依赖或资源限制。
+
+**E13.1-A 签名恢复授权及撤销竞争切片（候选，2026-12-09）**：
+在原 PAKE 控制连接上新增仅隔离原型使用的 ResumeRequest/ResumeGrant 固定 64 字节签名帧。
+原邀请/attempt、双方身份、摘要、签名确认、原加密 Ticket 摘要及固定恢复序号绑定；
+发送方签名另绑定原请求。发送方本地可信恢复模式选择该路径，不由网络选择。
+Registry 在同一锁内核验原所有者、generation、Accepted(active=true)、过期、撤销，
+每记录至多发放一次恢复许可，失败交付不返还许可。维持原活动交付结算义务，
+不根据接收方声明推断远端 CoreOutcome，不开放再次 PAKE、第二次 Ticket 交付或生产 retry 接口。
+接收者必须验证签名许可才启动第二次 Core，保留原接收预算与连接检查；
+实际验证撤销先于许可、许可已验证但第二次调用尚未启动时的两种停止场景。
+授权先于撤销的并发结果可以存在；不承诺撤回已交付 bearer Ticket、阻止已缓冲字节，
+不宣称穷尽许可后实际传输中的取消/最终提交竞争。
+Sprite 恢复相关测试 7/7、真实恢复复验 3/3（各含 Legacy/TM1），
+完整 PAKE 74 项通过、0 失败、1 项既有忽略；共享生命周期 Cargo 28/28，
+Rust 1.91.0 与 1.99.1 独立 -D warnings 各 28/28；
+根及专项严格 Clippy、两套工具链专项 Rustfmt、135 文件规模和邀请设计门禁通过。
+见 [18-invitation-signed-resume-grant.md](18-invitation-signed-resume-grant.md)。
+新帧仅是未冻结隔离候选；不修改生产协议、Core、公开 API、依赖或配额。
+新提交完整跨平台 CI 与普通代码审查待验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

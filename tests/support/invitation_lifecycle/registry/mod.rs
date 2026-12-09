@@ -2,7 +2,7 @@
 //! A permit reserves capacity until its worker finishes or drops it, not
 //! merely until the corresponding invitation expires or is revoked.
 use super::{
-    Attempt, Authentication, CoreOutcome, Error as LifecycleError, Invitation, Party, WINDOW,
+    Attempt, Authentication, CoreOutcome, Error as LifecycleError, Invitation, Party, State, WINDOW,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -56,6 +56,7 @@ impl From<LifecycleError> for Error {
 struct Entry {
     generation: u64,
     invitation: Lifecycle,
+    resume_granted: bool,
 }
 
 struct Inner {
@@ -182,6 +183,7 @@ impl Registry {
             Entry {
                 generation,
                 invitation,
+                resume_granted: false,
             },
         );
         Ok(())
@@ -260,6 +262,38 @@ impl Registry {
     // retry transition to the control adapter without trusted outcome evidence.
     pub(crate) fn complete_delivery(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.finish_core(session, now, CoreOutcome::Completed)
+    }
+
+    // One bounded local policy grant for an already accepted session.
+    // A signed peer request is not proof of the peer's actual Core outcome.
+    // Keep Accepted(active=true); do not create another handoff or infer
+    // Cancelled/RetryableFailure. Serialize with revoke/expiry under the
+    // same Registry lock, and consume the grant even if its delivery fails.
+    pub(crate) fn grant_resume(&self, session: &Session, now: Instant) -> Result<(), Error> {
+        if !session.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
+            return Err(Error::Stale);
+        }
+        let mut inner = self.lock()?;
+        let now = inner.time(now);
+        let entry = inner.entry_for(session)?;
+        entry.invitation.check(now)?;
+        match entry.invitation.state {
+            State::Accepted {
+                session: current,
+                active: true,
+            } if current == session.attempt => {}
+            State::Accepted {
+                session: current, ..
+            } if current != session.attempt => {
+                return Err(LifecycleError::WrongSession.into());
+            }
+            _ => return Err(LifecycleError::OutOfOrder.into()),
+        }
+        if entry.resume_granted {
+            return Err(LifecycleError::Used.into());
+        }
+        entry.resume_granted = true;
+        Ok(())
     }
 
     fn finish_core(
