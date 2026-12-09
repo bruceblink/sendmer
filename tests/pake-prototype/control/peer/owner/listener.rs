@@ -1,7 +1,7 @@
 //! Test-only bounded listener with trusted, local endpoint-to-invitation routing.
 //! Each route owns a separate IPv4 loopback port. No new SMI3 frame or wire
 //! registration is introduced. All ports share one SenderOwner and Registry.
-use super::{Context, Fault, SenderJob, SenderOwner};
+use super::{Context, Fault, SenderJob, SenderOwner, live};
 use crate::control::peer::{DEADLINE, PASSWORD, Policy};
 use ed25519_dalek::SigningKey;
 use std::io::ErrorKind;
@@ -16,6 +16,7 @@ struct Route {
     listener: TcpListener,
     context: Context,
     key: SigningKey,
+    config: Option<live::Config>,
 }
 
 impl Route {
@@ -25,7 +26,7 @@ impl Route {
             key: self.key.clone(),
             password: PASSWORD,
             policy: Policy::Allow,
-            config: None,
+            config: self.config.clone(),
         }
     }
 }
@@ -50,7 +51,12 @@ impl ListenerOwner {
 
     // Trusted fixture provisioning only. Network peers cannot add a route,
     // choose a replacement context, or publish a new invitation.
-    fn bind_route(&mut self, context: Context, key: SigningKey) -> Result<SocketAddr, Fault> {
+    fn bind_route(
+        &mut self,
+        context: Context,
+        key: SigningKey,
+        config: Option<live::Config>,
+    ) -> Result<SocketAddr, Fault> {
         if self.sender.closed
             || self.routes.len() >= MAX_ROUTES
             || self
@@ -71,6 +77,7 @@ impl ListenerOwner {
             listener,
             context,
             key,
+            config,
         });
         Ok(addr)
     }

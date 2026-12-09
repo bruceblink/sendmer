@@ -9,25 +9,48 @@ use sendmer::{
 };
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use tokio::runtime::Runtime;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
+use tokio::{runtime::Runtime, sync::watch};
 use zeroize::Zeroizing;
 
 const FILE_NAME: &str = "pake-fixture.bin";
 const BYTES: usize = 128 * 1024 + 13;
+const CANCEL_BYTES: usize = 2 * 1024 * 1024 + 13;
+const CANCEL_RATE: u64 = 128 * 1024;
+const PARTIAL_PROGRESS: u64 = 256 * 1024;
 const CORE_TIMEOUT: Duration = Duration::from_secs(20);
 const SUMMARY_BYTES: usize = 50;
 
-fn payload() -> Vec<u8> {
-    (0..BYTES).map(|i| (i % 251) as u8).collect()
+fn payload(bytes: usize) -> Vec<u8> {
+    (0..bytes).map(|i| (i % 251) as u8).collect()
 }
 
 fn io_error(_: std::io::Error) -> Fault {
     Fault::Core
 }
 
+mod probe;
+use probe::CoreProbe;
+
 // Preserve only stable error categories, never the Ticket, paths or error chain.
-struct CoreDiagnostics;
+struct CoreDiagnostics {
+    probe: Option<Arc<CoreProbe>>,
+    cancelled: AtomicBool,
+}
+
+impl CoreDiagnostics {
+    fn new(probe: Option<Arc<CoreProbe>>) -> Self {
+        Self {
+            probe,
+            cancelled: AtomicBool::new(false),
+        }
+    }
+}
+
 impl sendmer::EventEmitter for CoreDiagnostics {
     fn emit(&self, event: &sendmer::TransferEventEnvelope) {
         if let sendmer::TransferEventData::Failed { error } = &event.event {
@@ -35,6 +58,12 @@ impl sendmer::EventEmitter for CoreDiagnostics {
                 "pake_live_core_error code={:?} phase={:?}",
                 error.code, error.phase
             );
+        }
+        if matches!(event.event, sendmer::TransferEventData::Cancelled) {
+            self.cancelled.store(true, Ordering::Release);
+        }
+        if let Some(probe) = &self.probe {
+            probe.observe(event);
         }
     }
 }
@@ -64,13 +93,13 @@ impl Summary {
         bytes
     }
 
-    fn decode(bytes: &[u8]) -> Result<Self, Fault> {
+    fn decode(bytes: &[u8], expected_bytes: u64) -> Result<Self, Fault> {
         if bytes.len() != SUMMARY_BYTES || bytes[..2] != [1, 1] {
             return Err(Fault::Payload);
         }
         let count = u64::from_be_bytes(bytes[2..10].try_into().unwrap());
         let size = u64::from_be_bytes(bytes[10..18].try_into().unwrap());
-        if count != 1 || size != BYTES as u64 {
+        if count != 1 || size != expected_bytes {
             return Err(Fault::Payload);
         }
         Ok(Self {
@@ -87,25 +116,44 @@ impl Summary {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Config {
     root: PathBuf,
     manifest: bool,
+    probe: Option<Arc<CoreProbe>>,
 }
 
 impl Config {
     pub(super) fn from_local_input() -> Result<Option<Self>, Fault> {
         let mode = std::env::var("SENDMER_PAKE_TEST_TRANSFER").map_err(|_| Fault::Setup)?;
-        let manifest = match mode.as_str() {
+        let (manifest, cancel_on_progress) = match mode.as_str() {
             "fixture" => return Ok(None),
-            "legacy" => false,
-            "tm1" => true,
+            "legacy" => (false, None),
+            "tm1" => (true, None),
+            "legacy-cancel-receiver" => (false, Some(true)),
+            "tm1-cancel-receiver" => (true, Some(true)),
+            "legacy-cancel-sender" => (false, Some(false)),
+            "tm1-cancel-sender" => (true, Some(false)),
             _ => return Err(Fault::Setup),
         };
         let root = PathBuf::from(std::env::var_os("SENDMER_PAKE_TEST_ROOT").ok_or(Fault::Setup)?);
         if !root.is_dir() {
             return Err(Fault::Setup);
         }
-        Ok(Some(Self { root, manifest }))
+        let probe = cancel_on_progress.map(|local| Arc::new(CoreProbe::new(root.clone(), local)));
+        Ok(Some(Self {
+            root,
+            manifest,
+            probe,
+        }))
+    }
+
+    fn bytes(&self) -> usize {
+        if self.probe.is_some() {
+            CANCEL_BYTES
+        } else {
+            BYTES
+        }
     }
 
     fn source(&self) -> PathBuf {
@@ -119,42 +167,79 @@ impl Config {
     }
 
     pub(super) fn check_summary(&self, bytes: &[u8]) -> Result<Summary, Fault> {
-        Summary::decode(bytes)
+        Summary::decode(bytes, self.bytes() as u64)
     }
 
     pub(super) fn receive(&self, summary: Summary, ticket_bytes: &[u8]) -> Result<(), Fault> {
         let text = std::str::from_utf8(ticket_bytes).map_err(|_| Fault::Payload)?;
         let ticket: BlobTicket = text.parse().map_err(|_| Fault::Payload)?;
         summary.validate_ticket(&ticket)?;
+        if let Some(probe) = &self.probe {
+            probe.record_transfer(&ticket);
+        }
         // Only the bounded, approved file share is permitted to enter Core.
-        let options = ReceiveOptions {
+        let mut options = ReceiveOptions {
             output_dir: Some(self.output()),
             relay_mode: RelayModeOption::Disabled,
             magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
             receive_cache: Some(ReceiveCacheOptions::new(self.cache())),
             ..Default::default()
         };
+        if self.probe.is_some() {
+            // Test-only bounded retry/deadline profile. The normal fixture's
+            // receive options are unchanged.
+            options.retry_policy = sendmer::ReceiveRetryPolicy {
+                size_fetch_retry_limit: 1,
+                download_retry_limit: 1,
+                size_fetch_backoff_ms: 0,
+                download_retry_backoff_ms: 0,
+                connect_timeout_ms: Some(5000),
+                metadata_timeout_ms: Some(5000),
+                download_idle_timeout_ms: Some(5000),
+                ..Default::default()
+            };
+        }
         let limits = ReceiveLimits {
             max_files: NonZeroU64::new(1),
             max_total_size_bytes: NonZeroU64::new(summary.size),
         };
         let rt = runtime()?;
-        let result = rt
-            .block_on(async {
-                tokio::time::timeout(
-                    CORE_TIMEOUT,
-                    sendmer::receive_with_limits_and_cancellation(
-                        text.to_owned(),
-                        options,
-                        limits,
-                        Some(std::sync::Arc::new(CoreDiagnostics)),
-                        None,
-                    ),
-                )
-                .await
+        let cancel = self
+            .probe
+            .as_ref()
+            .map_or_else(|| watch::channel(false).0, |probe| probe.cancel_sender());
+        let diagnostics = Arc::new(CoreDiagnostics::new(self.probe.clone()));
+        let result = rt.block_on(async {
+            let transfer = sendmer::receive_with_limits_and_cancellation(
+                text.to_owned(),
+                options,
+                limits,
+                Some(diagnostics.clone()),
+                Some(cancel.subscribe()),
+            );
+            tokio::pin!(transfer);
+            let result = tokio::select! {
+                biased;
+                result = &mut transfer => result,
+                _ = tokio::time::sleep(CORE_TIMEOUT) => {
+                    // Request cooperative cancellation, then await Core cleanup.
+                    // Do not drop the in-flight future on a local deadline.
+                    cancel.send_replace(true);
+                    return transfer.await.map_err(|_| Fault::Timeout);
+                }
+            };
+            result.map_err(|_| {
+                if diagnostics.cancelled.load(Ordering::Acquire) {
+                    Fault::Cancelled
+                } else {
+                    Fault::Core
+                }
             })
-            .map_err(|_| Fault::Timeout)?
-            .map_err(|_| Fault::Core)?;
+        });
+        if let Some(probe) = &self.probe {
+            probe.write_receiver_evidence()?;
+        }
+        let result = result?;
         if result.file_path != self.output().join(FILE_NAME) {
             return Err(Fault::Core);
         }
@@ -163,7 +248,7 @@ impl Config {
 
     fn verify_output(&self) -> Result<(), Fault> {
         let target = self.output().join(FILE_NAME);
-        if !target.is_file() || std::fs::read(&target).map_err(io_error)? != payload() {
+        if !target.is_file() || std::fs::read(&target).map_err(io_error)? != payload(self.bytes()) {
             return Err(Fault::Core);
         }
         // Assert no partial/staging output and that persistent receive-cache
@@ -193,8 +278,8 @@ impl Share {
         // arbitrary file. Check the exact synthetic fixture and no symlink.
         let metadata = std::fs::symlink_metadata(&path).map_err(io_error)?;
         if !metadata.is_file()
-            || metadata.len() != BYTES as u64
-            || std::fs::read(&path).map_err(io_error)? != payload()
+            || metadata.len() != config.bytes() as u64
+            || std::fs::read(&path).map_err(io_error)? != payload(config.bytes())
         {
             return Err(Fault::Setup);
         }
@@ -205,22 +290,33 @@ impl Share {
             magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
             manifest_mode: config.manifest,
             max_files: NonZeroU64::new(1),
-            max_total_size_bytes: NonZeroU64::new(BYTES as u64),
+            max_total_size_bytes: NonZeroU64::new(config.bytes() as u64),
+            max_upload_rate_bytes_per_sec: config.probe.as_ref().and(NonZeroU64::new(CANCEL_RATE)),
             ..Default::default()
         };
+        let events: sendmer::AppHandle = config.probe.as_ref().map(|probe| {
+            Arc::new(CoreDiagnostics::new(Some(probe.clone()))) as Arc<dyn sendmer::EventEmitter>
+        });
         let handle = rt
             .block_on(async {
-                tokio::time::timeout(CORE_TIMEOUT, sendmer::send_handle(path, options)).await
+                tokio::time::timeout(
+                    CORE_TIMEOUT,
+                    sendmer::send_handle_with_events(path, options, events),
+                )
+                .await
             })
             .map_err(|_| Fault::Timeout)?
             .map_err(|_| Fault::Core)?;
         // Never claim a summary based on a requested rather than actual share.
         if handle.entry_type() != EntryType::File
-            || handle.size() != BYTES as u64
+            || handle.size() != config.bytes() as u64
             || handle.hash() != handle.ticket().hash()
         {
             let _ = rt.block_on(handle.cancel());
             return Err(Fault::Payload);
+        }
+        if let Some(probe) = &config.probe {
+            probe.record_transfer(handle.ticket());
         }
         let summary = Summary {
             root_hash: *handle.hash().as_bytes(),
@@ -263,30 +359,69 @@ impl Share {
 pub(super) struct Fixture {
     dir: tempfile::TempDir,
     pub(super) manifest: bool,
+    probe: Option<Arc<CoreProbe>>,
 }
 
 impl Fixture {
     pub(super) fn new(manifest: bool) -> Self {
+        Self::create(manifest, None)
+    }
+
+    pub(super) fn new_cancellation(manifest: bool, local_cancel: bool) -> Self {
+        Self::create(manifest, Some(local_cancel))
+    }
+
+    fn create(manifest: bool, local_cancel: Option<bool>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config {
-            root: dir.path().to_path_buf(),
+        let probe =
+            local_cancel.map(|local| Arc::new(CoreProbe::new(dir.path().to_path_buf(), local)));
+        let fixture = Self {
+            dir,
             manifest,
+            probe,
         };
+        let config = fixture.config();
         std::fs::create_dir(config.root.join("source")).unwrap();
         std::fs::create_dir(config.output()).unwrap();
-        std::fs::write(config.source(), payload()).unwrap();
-        Self { dir, manifest }
+        std::fs::write(config.source(), payload(config.bytes())).unwrap();
+        fixture
+    }
+
+    pub(super) fn config(&self) -> Config {
+        Config {
+            root: self.root().to_path_buf(),
+            manifest: self.manifest,
+            probe: self.probe.clone(),
+        }
     }
 
     pub(super) fn root(&self) -> &Path {
         self.dir.path()
     }
 
+    pub(super) fn transfer_mode(&self) -> &'static str {
+        match (
+            self.manifest,
+            self.probe.as_ref().map(|probe| probe.cancel_on_progress()),
+        ) {
+            (false, None) => "legacy",
+            (true, None) => "tm1",
+            (false, Some(true)) => "legacy-cancel-receiver",
+            (true, Some(true)) => "tm1-cancel-receiver",
+            (false, Some(false)) => "legacy-cancel-sender",
+            (true, Some(false)) => "tm1-cancel-sender",
+        }
+    }
+
+    pub(super) fn wait_partial(&self, deadline: Instant) {
+        self.probe
+            .as_ref()
+            .expect("cancellation fixture")
+            .wait_partial(deadline);
+    }
+
     pub(super) fn verify(&self, delivered: bool) {
-        let config = Config {
-            root: self.root().to_path_buf(),
-            manifest: self.manifest,
-        };
+        let config = self.config();
         if delivered {
             assert_eq!(config.verify_output(), Ok(()));
         } else {
@@ -296,6 +431,39 @@ impl Fixture {
                 "rejection must precede Core receive"
             );
         }
+    }
+
+    // Verify the actual persistent store is reopenable and incomplete after
+    // Core has returned, rather than treating a cancellation event as proof
+    // of resource cleanup or of missing-range preservation.
+    pub(super) fn verify_interrupted(&self, local_cancel: bool) {
+        let config = self.config();
+        let transfer = self
+            .probe
+            .as_ref()
+            .expect("cancellation fixture")
+            .verify_interrupted(local_cancel);
+        assert_eq!(std::fs::read_dir(config.output()).unwrap().count(), 0);
+        let entry = config
+            .cache()
+            .join("v1")
+            .join(format!("1-{}", transfer.hash.to_hex()));
+        assert!(entry.join("manifest.json").is_file());
+        assert!(entry.join("blobs.db").is_file());
+        runtime().unwrap().block_on(async {
+            let report = sendmer::prune_receive_cache(config.cache()).await.unwrap();
+            assert_eq!(report.retained_entries, 1);
+            assert_eq!(report.active_entries, 0);
+            let store = iroh_blobs::store::fs::FsStore::load(&entry).await.unwrap();
+            let local = store.remote().local(transfer).await.unwrap();
+            assert!(!local.is_complete());
+            assert!(local.local_bytes() >= PARTIAL_PROGRESS / 2);
+            assert_ne!(
+                local.missing(),
+                iroh_blobs::protocol::GetRequest::all(transfer.hash)
+            );
+            store.shutdown().await.unwrap();
+        });
     }
 }
 
@@ -308,9 +476,15 @@ fn live_summary_rejects_unbounded_size_and_truncation() {
         size: BYTES as u64,
     };
     let bytes = summary.encode();
-    assert!(Summary::decode(&bytes).is_ok());
+    assert!(Summary::decode(&bytes, BYTES as u64).is_ok());
     let mut invalid = bytes;
     invalid[10] = 0xff;
-    assert!(matches!(Summary::decode(&invalid), Err(Fault::Payload)));
-    assert!(matches!(Summary::decode(&bytes[..49]), Err(Fault::Payload)));
+    assert!(matches!(
+        Summary::decode(&invalid, BYTES as u64),
+        Err(Fault::Payload)
+    ));
+    assert!(matches!(
+        Summary::decode(&bytes[..49], BYTES as u64),
+        Err(Fault::Payload)
+    ));
 }

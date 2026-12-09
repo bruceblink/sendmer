@@ -18,7 +18,7 @@ fn fixture(n: u8) -> (Context, SigningKey, SigningKey) {
 
 fn route(owner: &mut ListenerOwner, n: u8) -> (SocketAddr, Context, SigningKey) {
     let (context, sender, receiver) = fixture(n);
-    let addr = owner.bind_route(context.clone(), sender).unwrap();
+    let addr = owner.bind_route(context.clone(), sender, None).unwrap();
     assert!(addr.is_ipv4() && addr.ip().is_loopback());
     (addr, context, receiver)
 }
@@ -58,11 +58,17 @@ fn listener_only_binds_bounded_trusted_routes() {
     let mut owner = ListenerOwner::new(4).unwrap();
     let (_, context, _) = route(&mut owner, 1);
     let (_, sender, _) = fixture(1);
-    assert_eq!(owner.bind_route(context, sender), Err(Fault::Authorization));
+    assert_eq!(
+        owner.bind_route(context, sender, None),
+        Err(Fault::Authorization)
+    );
 
     let (context, _, _) = fixture(2);
     let (_, wrong_key, _) = fixture(3);
-    assert_eq!(owner.bind_route(context, wrong_key), Err(Fault::Identity));
+    assert_eq!(
+        owner.bind_route(context, wrong_key, None),
+        Err(Fault::Identity)
+    );
 
     let mut addresses = std::collections::BTreeSet::new();
     addresses.insert(owner.routes[0].listener.local_addr().unwrap());
@@ -71,12 +77,18 @@ fn listener_only_binds_bounded_trusted_routes() {
         assert!(addresses.insert(addr));
     }
     let (context, sender, _) = fixture(5);
-    assert_eq!(owner.bind_route(context, sender), Err(Fault::Authorization));
+    assert_eq!(
+        owner.bind_route(context, sender, None),
+        Err(Fault::Authorization)
+    );
     assert_eq!(owner.routes.len(), MAX_ROUTES);
     assert!(owner.close().unwrap().is_empty());
     assert!(owner.routes.is_empty());
     let (context, sender, _) = fixture(6);
-    assert_eq!(owner.bind_route(context, sender), Err(Fault::Authorization));
+    assert_eq!(
+        owner.bind_route(context, sender, None),
+        Err(Fault::Authorization)
+    );
     assert!(matches!(owner.poll(), Err(Fault::Authorization)));
 }
 
@@ -173,4 +185,75 @@ fn listener_preserves_pinned_context_and_one_shot_across_ports() {
     );
     assert_closed(replay);
     assert!(owner.sender.workers.is_empty());
+}
+
+// The actual Core peers must use independent process endpoint identities.
+// The parent owns the sender/listener; the child receives only through SMI3.
+fn live_core_cancellation(manifest: bool, local_cancel: bool) {
+    use crate::control::{Process, Role};
+    let share = live::Fixture::new_cancellation(manifest, local_cancel);
+    let mut owner = ListenerOwner::new(4).unwrap();
+    let (context, sender, receiver) = fixture(1);
+    let addr = owner
+        .bind_route(context.clone(), sender, Some(share.config()))
+        .unwrap();
+    let deadline = Instant::now() + DEADLINE;
+    let mut child = Process::spawn(
+        addr,
+        Role::Receiver,
+        &context,
+        &receiver.to_bytes(),
+        false,
+        Policy::Allow,
+        Some(&share),
+    );
+    loop {
+        let report = owner.poll().unwrap();
+        assert!(report.completed.is_empty());
+        if !report.admissions.is_empty() {
+            assert_eq!(report.admissions, vec![Ok(())]);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "receiver connection admission deadline"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    share.wait_partial(deadline);
+    if local_cancel {
+        // The child requested cooperative cancellation on real partial progress.
+        assert_eq!(child.finish(deadline), "Err(Cancelled)");
+        assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Closed)]);
+    } else {
+        // No receiver cancellation is requested in this case.
+        assert_eq!(owner.close().unwrap(), vec![Err(Fault::Revoked)]);
+        assert_eq!(child.finish(deadline), "Err(Core)");
+    }
+
+    share.verify_interrupted(local_cancel);
+    assert!(owner.sender.workers.is_empty());
+    if local_cancel {
+        let replay = connect(addr);
+        assert_eq!(
+            owner.poll().unwrap().admissions,
+            vec![Err(Fault::Authorization)]
+        );
+        assert_closed(replay);
+    }
+    assert!(owner.close().unwrap().is_empty());
+}
+
+#[test]
+fn listener_live_core_receiver_cancellation_preserves_partial_store() {
+    for manifest in [false, true] {
+        live_core_cancellation(manifest, true);
+    }
+}
+
+#[test]
+fn listener_live_core_owner_close_stops_actual_provider() {
+    for manifest in [false, true] {
+        live_core_cancellation(manifest, false);
+    }
 }

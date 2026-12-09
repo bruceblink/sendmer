@@ -22,6 +22,7 @@ pub(super) enum Fault {
     Revoked,
     Authorization,
     Delivery,
+    Cancelled,
     Core,
 }
 
