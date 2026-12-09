@@ -1,5 +1,5 @@
 //! Isolated same-invitation, same-process receive retry with one in-memory
-//! Ticket. No retry command or new authorization is sent over SMI3.
+//! Ticket. An authenticated, single-use resume grant precedes the second call.
 use super::{CORE_TIMEOUT, Config, Fault, Fixture, PARTIAL_PROGRESS, Wire, io_error, runtime};
 use iroh_blobs::{HashAndFormat, protocol::GetRequest, store::fs::FsStore};
 use sendmer::{
@@ -157,7 +157,11 @@ fn write_ready(config: &Config, verified: u64) -> Result<(), Fault> {
 }
 
 fn wait_release(root: &Path, deadline: Instant) -> Result<(), Fault> {
-    while !root.join("resume-release").is_file() {
+    wait_marker(root, "resume-release", deadline)
+}
+
+fn wait_marker(root: &Path, marker: &str, deadline: Instant) -> Result<(), Fault> {
+    while !root.join(marker).is_file() {
         if Instant::now() >= deadline {
             return Err(Fault::Timeout);
         }
@@ -171,12 +175,14 @@ fn wait_release(root: &Path, deadline: Instant) -> Result<(), Fault> {
 // invitation, provider handle or authenticated control exchange is created.
 pub(super) fn receive(
     config: &Config,
-    wire: &Wire,
+    wire: &mut Wire,
     ticket: &str,
     transfer: HashAndFormat,
     limits: ReceiveLimits,
+    authorize: impl FnOnce(&mut Wire) -> Result<(), Fault>,
 ) -> Result<(), Fault> {
     let deadline = wire.deadline().min(Instant::now() + CORE_TIMEOUT);
+    wire.tighten_deadline(deadline);
     let rt = runtime()?;
     let first = Arc::new(AttemptProbe::new(true));
     let first_result = rt.block_on(attempt(config, ticket, limits, deadline, first.clone()));
@@ -192,6 +198,15 @@ pub(super) fn receive(
     if Instant::now() >= deadline {
         return Err(Fault::Timeout);
     }
+    // A silent socket is not authorization. Require the sender's signed
+    // grant over the original approvals and encrypted Ticket digest.
+    authorize(wire)?;
+    std::fs::write(config.root.join("resume-granted"), b"verified\n").map_err(io_error)?;
+    if config.root.join("hold-after-grant").is_file() {
+        wait_marker(&config.root, "release-after-grant", deadline)?;
+    }
+    // Recheck liveness after the grant. Revocation is cooperative; neither
+    // the signature nor this check can recall an already delivered Ticket.
     wire.resume_boundary()?;
     std::fs::write(config.root.join("resume-started"), b"one\n").map_err(io_error)?;
     let second = Arc::new(AttemptProbe::new(false));
@@ -235,8 +250,27 @@ fn verified_bytes(root: &Path) -> u64 {
     verified
 }
 
+pub(super) fn hold_after_grant(root: &Path) {
+    assert!(!root.join("resume-granted").exists());
+    std::fs::write(root.join("hold-after-grant"), b"hold\n").unwrap();
+}
+
+pub(super) fn wait_granted(root: &Path, deadline: Instant) {
+    wait_marker(root, "resume-granted", deadline).expect("verified resume grant");
+}
+
+pub(super) fn release_grant(root: &Path) {
+    assert!(root.join("resume-granted").is_file());
+    assert!(!root.join("resume-started").exists());
+    std::fs::write(root.join("release-after-grant"), b"continue\n").unwrap();
+}
+
 pub(super) fn verify_completed(fixture: &Fixture) {
     let _ = verified_bytes(fixture.root());
+    assert_eq!(
+        std::fs::read(fixture.root().join("resume-granted")).unwrap(),
+        b"verified\n"
+    );
     assert_eq!(
         std::fs::read(fixture.root().join("resume-started")).unwrap(),
         b"one\n"

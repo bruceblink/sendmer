@@ -172,11 +172,18 @@ impl Config {
         Summary::decode(bytes, self.bytes() as u64)
     }
 
+    pub(super) fn resume_enabled(&self) -> bool {
+        self.probe
+            .as_ref()
+            .is_some_and(|probe| probe.mode() == ProbeMode::Resume)
+    }
+
     pub(super) fn receive(
         &self,
         summary: Summary,
         ticket_bytes: &[u8],
-        wire: &Wire,
+        wire: &mut Wire,
+        authorize: impl FnOnce(&mut Wire) -> Result<(), Fault>,
     ) -> Result<(), Fault> {
         let text = std::str::from_utf8(ticket_bytes).map_err(|_| Fault::Payload)?;
         let ticket: BlobTicket = text.parse().map_err(|_| Fault::Payload)?;
@@ -189,12 +196,15 @@ impl Config {
             max_files: NonZeroU64::new(1),
             max_total_size_bytes: NonZeroU64::new(summary.size),
         };
-        if self
-            .probe
-            .as_ref()
-            .is_some_and(|probe| probe.mode() == ProbeMode::Resume)
-        {
-            return resume::receive(self, wire, text, ticket.hash_and_format(), limits);
+        if self.resume_enabled() {
+            return resume::receive(
+                self,
+                wire,
+                text,
+                ticket.hash_and_format(),
+                limits,
+                authorize,
+            );
         }
         let rt = runtime()?;
         let cancel = self
@@ -387,6 +397,18 @@ impl Fixture {
 
     pub(super) fn release_resume(&self) {
         resume::release(self.root());
+    }
+
+    pub(super) fn hold_after_resume_grant(&self) {
+        resume::hold_after_grant(self.root());
+    }
+
+    pub(super) fn wait_resume_granted(&self, deadline: Instant) {
+        resume::wait_granted(self.root(), deadline);
+    }
+
+    pub(super) fn release_resume_grant(&self) {
+        resume::release_grant(self.root());
     }
 
     pub(super) fn verify_resumed(&self) {

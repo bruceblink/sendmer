@@ -381,3 +381,89 @@ fn registry_unknown_and_expired_admissions_do_not_consume_capacity() {
     assert_eq!(workers(&registry), 0);
     assert!(registry.lock().unwrap().starts.is_empty());
 }
+
+#[test]
+fn resume_grant_requires_active_original_session_and_is_one_shot() {
+    let now = Instant::now();
+    let registry = registry(now);
+    register(&registry, 1, now);
+    let session = confirmed(&registry, 1, now);
+    assert_eq!(
+        registry.grant_resume(&session, now),
+        Err(Error::Lifecycle(LifecycleError::OutOfOrder))
+    );
+    registry.accept(&session, now).unwrap();
+
+    let other = Registry::new(now, Limits::default()).unwrap();
+    assert_eq!(other.grant_resume(&session, now), Err(Error::Stale));
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| registry.grant_resume(&session, now));
+        let b = scope.spawn(|| registry.grant_resume(&session, now));
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(results.contains(&Err(Error::Lifecycle(LifecycleError::Used))));
+    });
+    assert_eq!(
+        registry.accept(&session, now),
+        Err(Error::Lifecycle(LifecycleError::Used))
+    );
+    registry.complete_delivery(&session, now).unwrap();
+    assert_eq!(
+        registry.grant_resume(&session, now),
+        Err(Error::Lifecycle(LifecycleError::Used))
+    );
+}
+
+#[test]
+fn resume_grant_linearizes_with_revoke_and_expiry_without_reopening_handoff() {
+    let now = Instant::now();
+    let registry = registry(now);
+    register(&registry, 1, now);
+    register(&registry, 2, now);
+    let target = confirmed(&registry, 1, now);
+    let survivor = confirmed(&registry, 2, now);
+    registry.accept(&target, now).unwrap();
+    registry.accept(&survivor, now).unwrap();
+    let barrier = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let grant = scope.spawn(|| {
+            barrier.wait();
+            registry.grant_resume(&target, now)
+        });
+        let revoke = scope.spawn(|| {
+            barrier.wait();
+            registry.revoke(id(1), now)
+        });
+        let result = grant.join().unwrap();
+        assert!(matches!(
+            result,
+            Ok(()) | Err(Error::Lifecycle(LifecycleError::Revoked))
+        ));
+        assert_eq!(revoke.join().unwrap(), Ok(()));
+    });
+    assert_eq!(
+        registry.grant_resume(&target, now),
+        Err(Error::Lifecycle(LifecycleError::Revoked))
+    );
+    assert_eq!(
+        registry.complete_delivery(&target, now),
+        Err(Error::Lifecycle(LifecycleError::Revoked))
+    );
+    assert_eq!(registry.grant_resume(&survivor, now), Ok(()));
+    registry.complete_delivery(&survivor, now).unwrap();
+
+    register(&registry, 3, now);
+    let expired = confirmed(&registry, 3, now);
+    registry.accept(&expired, now).unwrap();
+    let later = now + DEFAULT_TTL;
+    assert_eq!(
+        registry.grant_resume(&expired, later),
+        Err(Error::Lifecycle(LifecycleError::Expired))
+    );
+    registry.reap(later).unwrap();
+    register(&registry, 3, later);
+    let replacement = confirmed(&registry, 3, later);
+    registry.accept(&replacement, later).unwrap();
+    assert_eq!(registry.grant_resume(&expired, later), Err(Error::Stale));
+    assert_eq!(registry.grant_resume(&replacement, later), Ok(()));
+}

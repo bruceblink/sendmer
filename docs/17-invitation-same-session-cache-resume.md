@@ -1,6 +1,6 @@
 # E13.1-A 同一授权会话缓存恢复候选契约
 
-状态：隔离候选，待准确候选提交的完整跨平台 CI 与普通审查。
+状态：PR #33 隔离切片已验收并 Rebase 合并；生产恢复适配器仍未验收。
 基线 PR #32 已验收并 Rebase 合并至 9fafab2629d684234d3b79167d445551dfa71c79；
 合并前常规 CI 48222523941 20/20、PAKE CI 48222523363 4/4；
 合并后常规 CI 48223747201 20/20、PAKE CI 48223747248 4/4 均通过。
@@ -85,3 +85,25 @@ Git diff --check 均通过。
 根工作区 313 项实测属于已合并 PR #32 基线，本候选未重跑完整根工作区。
 必须以准确候选提交常规 CI、原生 PAKE CI（含 Rust 1.91、macOS、Windows）
 及普通代码审查验收，不绕过门禁，不发布版本。
+
+
+## 4. 合并验收（2026-12-09）
+
+PR #33 最终 head 62033382de454e4e7b1a008da0d34307a6928782 的
+常规 CI 48225159870 20/20、PAKE CI 48225159913 4/4 通过。
+Windows 原生 job 148034932279：69 项通过、0 失败、1 项原有子进程入口 ignored；
+实际 Legacy/TM1 恢复和撤销回归通过。Sprite 精确代码树
+35a5c5d8ea9f5b6572a52edd55b8eb37dc087766 上追加完整根工作区
+313 项通过、0 失败、3 项原有 ignored，根严格 Clippy 和无默认特性检查通过。
+日志 SHA-256：
+
+- 根测试：58c729b56748036a993fe312c94a0a8af2c6457e24a1b8b8b0b09e487cd42645
+- 根 Clippy：1f5852af1ed7025b5728e842e3c3c2f5d2f720d25557d84c38f1ffda99719c59
+- 无默认特性：167c1d3b51c6d52dbed60f481e5051bd1e469f6ffa9200092b0ec6c78ac850eb
+
+普通代码审查完成，[PR #33](https://github.com/bruceblink/sendmer/pull/33)
+已 Rebase 合并至 3706c467b53f9e3395eb44c4042f8a01ea64ed42；
+主线树与 Sprite 实测树一致。合并后常规 CI 48226271226 20/20、
+PAKE CI 48226271213 4/4 均通过。
+下一切片用发送方签名许可替换仅凭原控制 socket 存活的恢复授权判断，
+见 [18-invitation-signed-resume-grant.md](18-invitation-signed-resume-grant.md)。

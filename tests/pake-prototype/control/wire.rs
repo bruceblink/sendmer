@@ -57,6 +57,8 @@ pub(super) enum Kind {
     ReceiverApproval = 8,
     Summary = 9,
     Receipt = 10,
+    ResumeRequest = 11,
+    ResumeGrant = 12,
 }
 
 impl Kind {
@@ -64,7 +66,7 @@ impl Kind {
         match self {
             Self::ReceiverShare | Self::SenderShare => len == 65 + 64,
             Self::ReceiverMac | Self::SenderMac => len == 32,
-            Self::Ready | Self::Receipt => len == 64,
+            Self::Ready | Self::Receipt | Self::ResumeRequest | Self::ResumeGrant => len == 64,
             Self::Summary => (29..=12 + super::super::MAX_SUMMARY_PAYLOAD + 16).contains(&len),
             Self::SenderApproval | Self::ReceiverApproval => len == 65,
             Self::Envelope => (12 + 16 + 1..=MAX_BODY).contains(&len),
@@ -126,6 +128,10 @@ impl Wire {
 
     pub(super) fn deadline(&self) -> Instant {
         self.deadline
+    }
+
+    pub(super) fn tighten_deadline(&mut self, deadline: Instant) {
+        self.deadline = self.deadline.min(deadline);
     }
 
     // A local retry boundary, not an authenticated assertion of remote
@@ -310,4 +316,22 @@ fn owner_stop_interrupts_control_read_without_socket_shutdown() {
         assert!(start.elapsed() < Duration::from_secs(3));
     });
     drop(client);
+}
+
+#[test]
+fn resume_frame_order_and_length_are_checked() {
+    for kind in [Kind::ResumeRequest, Kind::ResumeGrant] {
+        assert_eq!(validate_header(kind, &header(kind, 64)), Ok(64));
+        for len in [0, 63, 65, u32::MAX] {
+            assert_eq!(validate_header(kind, &header(kind, len)), Err(Fault::Frame));
+        }
+    }
+    assert_eq!(
+        validate_header(Kind::ResumeGrant, &header(Kind::ResumeRequest, 64)),
+        Err(Fault::Frame)
+    );
+    assert_eq!(
+        validate_header(Kind::Receipt, &header(Kind::ResumeGrant, 64)),
+        Err(Fault::Frame)
+    );
 }
