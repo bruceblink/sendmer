@@ -259,3 +259,5 @@ fn listener_live_core_owner_close_stops_actual_provider() {
 }
 
 mod revocation;
+
+mod resume;

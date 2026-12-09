@@ -27,6 +27,7 @@ pub(super) enum ProbeMode {
     ReceiverCancel,
     SenderCancel,
     Complete,
+    Resume,
 }
 
 impl ProbeMode {
@@ -43,6 +44,7 @@ impl ProbeMode {
             Self::ReceiverCancel => "receiver_cancel",
             Self::SenderCancel => "owner_close",
             Self::Complete => "survivor_complete",
+            Self::Resume => "same_session_resume",
         }
     }
 }
@@ -218,6 +220,21 @@ impl CoreProbe {
             );
         }
         transfer
+    }
+
+    pub(super) fn verify_resume_sender(&self, completed: bool) -> HashAndFormat {
+        assert_eq!(self.mode, ProbeMode::Resume);
+        let state = self.state.lock().unwrap();
+        assert_eq!(state.sender.count, 1);
+        assert_eq!(
+            state.sender.last,
+            Some(if completed {
+                TransferEventData::Completed
+            } else {
+                TransferEventData::Cancelled
+            })
+        );
+        state.transfer.expect("one original provider share")
     }
 
     pub(super) fn verify_completed(&self) {

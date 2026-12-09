@@ -1,7 +1,7 @@
 //! Real Core API handoff for synthetic temporary-file shares.
 //! The sender process owns the only live SendHandle and exports its Ticket
 //! only after the PAKE approval gate. No live Ticket is printed or provisioned.
-use super::wire::Fault;
+use super::wire::{Fault, Wire};
 use iroh_blobs::{BlobFormat, ticket::BlobTicket};
 use sendmer::{ReceiveCacheOptions, ReceiveLimits, ReceiveOptions, RelayModeOption};
 use std::num::NonZeroU64;
@@ -31,6 +31,7 @@ fn io_error(_: std::io::Error) -> Fault {
 }
 
 mod probe;
+mod resume;
 use probe::{CoreProbe, ProbeMode};
 
 // Preserve only stable error categories, never the Ticket, paths or error chain.
@@ -133,6 +134,8 @@ impl Config {
             "tm1-cancel-sender" => (true, Some(ProbeMode::SenderCancel)),
             "legacy-survivor" => (false, Some(ProbeMode::Complete)),
             "tm1-survivor" => (true, Some(ProbeMode::Complete)),
+            "legacy-resume" => (false, Some(ProbeMode::Resume)),
+            "tm1-resume" => (true, Some(ProbeMode::Resume)),
             _ => return Err(Fault::Setup),
         };
         let root = PathBuf::from(std::env::var_os("SENDMER_PAKE_TEST_ROOT").ok_or(Fault::Setup)?);
@@ -149,7 +152,7 @@ impl Config {
 
     fn bytes(&self) -> usize {
         match self.probe.as_ref().map(|probe| probe.mode()) {
-            Some(ProbeMode::Complete) => SURVIVOR_BYTES,
+            Some(ProbeMode::Complete | ProbeMode::Resume) => SURVIVOR_BYTES,
             Some(_) => CANCEL_BYTES,
             None => BYTES,
         }
@@ -169,39 +172,30 @@ impl Config {
         Summary::decode(bytes, self.bytes() as u64)
     }
 
-    pub(super) fn receive(&self, summary: Summary, ticket_bytes: &[u8]) -> Result<(), Fault> {
+    pub(super) fn receive(
+        &self,
+        summary: Summary,
+        ticket_bytes: &[u8],
+        wire: &Wire,
+    ) -> Result<(), Fault> {
         let text = std::str::from_utf8(ticket_bytes).map_err(|_| Fault::Payload)?;
         let ticket: BlobTicket = text.parse().map_err(|_| Fault::Payload)?;
         summary.validate_ticket(&ticket)?;
         if let Some(probe) = &self.probe {
             probe.record_transfer(&ticket);
         }
-        // Only the bounded, approved file share is permitted to enter Core.
-        let mut options = ReceiveOptions {
-            output_dir: Some(self.output()),
-            relay_mode: RelayModeOption::Disabled,
-            magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
-            receive_cache: Some(ReceiveCacheOptions::new(self.cache())),
-            ..Default::default()
-        };
-        if self.probe.is_some() {
-            // Test-only bounded retry/deadline profile. The normal fixture's
-            // receive options are unchanged.
-            options.retry_policy = sendmer::ReceiveRetryPolicy {
-                size_fetch_retry_limit: 1,
-                download_retry_limit: 1,
-                size_fetch_backoff_ms: 0,
-                download_retry_backoff_ms: 0,
-                connect_timeout_ms: Some(5000),
-                metadata_timeout_ms: Some(5000),
-                download_idle_timeout_ms: Some(5000),
-                ..Default::default()
-            };
-        }
+        let options = self.receive_options();
         let limits = ReceiveLimits {
             max_files: NonZeroU64::new(1),
             max_total_size_bytes: NonZeroU64::new(summary.size),
         };
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|probe| probe.mode() == ProbeMode::Resume)
+        {
+            return resume::receive(self, wire, text, ticket.hash_and_format(), limits);
+        }
         let rt = runtime()?;
         let cancel = self
             .probe
@@ -251,6 +245,32 @@ impl Config {
         self.verify_output()
     }
 
+    fn receive_options(&self) -> ReceiveOptions {
+        // Only the bounded, approved file share is permitted to enter Core.
+        let mut options = ReceiveOptions {
+            output_dir: Some(self.output()),
+            relay_mode: RelayModeOption::Disabled,
+            magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
+            receive_cache: Some(ReceiveCacheOptions::new(self.cache())),
+            ..Default::default()
+        };
+        if self.probe.is_some() {
+            // Test-only bounded retry/deadline profile. The normal fixture's
+            // receive options are unchanged.
+            options.retry_policy = sendmer::ReceiveRetryPolicy {
+                size_fetch_retry_limit: 1,
+                download_retry_limit: 1,
+                size_fetch_backoff_ms: 0,
+                download_retry_backoff_ms: 0,
+                connect_timeout_ms: Some(5000),
+                metadata_timeout_ms: Some(5000),
+                download_idle_timeout_ms: Some(5000),
+                ..Default::default()
+            };
+        }
+        options
+    }
+
     fn verify_output(&self) -> Result<(), Fault> {
         let target = self.output().join(FILE_NAME);
         if !target.is_file() || std::fs::read(&target).map_err(io_error)? != payload(self.bytes()) {
@@ -293,6 +313,10 @@ impl Fixture {
         Self::create(manifest, Some(ProbeMode::Complete))
     }
 
+    pub(super) fn new_resume(manifest: bool) -> Self {
+        Self::create(manifest, Some(ProbeMode::Resume))
+    }
+
     fn create(manifest: bool, mode: Option<ProbeMode>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let probe = mode.map(|mode| Arc::new(CoreProbe::new(dir.path().to_path_buf(), mode)));
@@ -330,6 +354,8 @@ impl Fixture {
             (true, Some(ProbeMode::SenderCancel)) => "tm1-cancel-sender",
             (false, Some(ProbeMode::Complete)) => "legacy-survivor",
             (true, Some(ProbeMode::Complete)) => "tm1-survivor",
+            (false, Some(ProbeMode::Resume)) => "legacy-resume",
+            (true, Some(ProbeMode::Resume)) => "tm1-resume",
         }
     }
 
@@ -353,6 +379,32 @@ impl Fixture {
             .expect("survivor fixture")
             .verify_completed();
         self.verify(true);
+    }
+
+    pub(super) fn wait_resume_ready(&self, deadline: Instant) {
+        resume::wait_ready(self.root(), deadline);
+    }
+
+    pub(super) fn release_resume(&self) {
+        resume::release(self.root());
+    }
+
+    pub(super) fn verify_resumed(&self) {
+        self.probe
+            .as_ref()
+            .expect("resume fixture")
+            .verify_resume_sender(true);
+        resume::verify_completed(self);
+        self.verify(true);
+    }
+
+    pub(super) fn verify_resume_stopped(&self) {
+        let transfer = self
+            .probe
+            .as_ref()
+            .expect("resume fixture")
+            .verify_resume_sender(false);
+        resume::verify_stopped(self, transfer);
     }
 
     pub(super) fn verify(&self, delivered: bool) {

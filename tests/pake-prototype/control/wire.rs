@@ -124,6 +124,26 @@ impl Wire {
         }
     }
 
+    pub(super) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    // A local retry boundary, not an authenticated assertion of remote
+    // Registry state. EOF or unexpected bytes fail closed. WouldBlock
+    // only means the existing control socket has no queued input.
+    pub(super) fn resume_boundary(&self) -> Result<(), Fault> {
+        self.remaining()?;
+        self.socket.set_nonblocking(true).map_err(Fault::io)?;
+        let observed = self.socket.peek(&mut [0u8; 1]);
+        self.socket.set_nonblocking(false).map_err(Fault::io)?;
+        match observed {
+            Ok(0) => Err(Fault::Closed),
+            Ok(_) => Err(Fault::Frame),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            Err(error) => Err(Fault::io(error)),
+        }
+    }
+
     fn remaining(&self) -> Result<Duration, Fault> {
         self.check_stop()?;
         let left = self.deadline.saturating_duration_since(Instant::now());
