@@ -927,8 +927,30 @@ PAKE CI 48272457028 4/4 均通过。可信 UI 实际人机操作、Core 准备�
 Sprite 两套工具链独立库各 71/71（新增 11 项真实 TCP/资源回归），
 旧完整 PAKE 83 项通过、0 失败、2 项既有忽略，严格 Clippy、Rustfmt、
 155 文件规模及设计门禁通过。本切片仍需准确 head 跨平台 CI 与普通审查；
-下一步绑定真实 Core 准备资源及 SendHandle，然后完成一次性交付和 CLI，
-遵守第 0 节发行范围。
+PR #41 原 head 495a16fc45ffb2535b103057f6f89165839820ad 的 PAKE CI
+48277038515 已通过；常规 CI 48277038847 在本切片开始时尚未结束。
+按用户新的连续推送要求，在同一未合并 PR 上追加独立 Core 准备提交，
+不等待旧 head CI；只有最新准确 head 的 CI 与普通审查通过后才合并。
+
+**E13.1-A2 v0.14.0 Core 准备资源所有权及真实摘要绑定切片（候选，2026-12-09）**：
+独立适配器增加非默认 core-transfer 特性，消费 crate-root SendHandle API；
+根 Cargo 依赖与锁文件不变。Core 新增实际导入普通文件数访问器，
+TM1 在 router 启动前核对实际 manifest 根类型与准备阶段类型，拒绝不一致。
+受控 prepare_file 仅接受可信本地单普通文件、显式非零字节与导入预算；
+限制一个 payload file、一个接收者、TM1，禁止 ready-relative 第二期限。
+每服务最多一个准备/活动/待清理 Core share，许可覆盖唯一工作线程、Core future、
+实际 SendHandle、取消和 join；超时/撤销/断连不直接丢弃准备 future，
+晚到 handle 必须实际 cancel，活动 share 监测原绝对期限、定向撤销及 owner.close。
+通过真实 handle 的 hash、size、entry_type 和 file_count 生成摘要，
+PreparedSender 与 PreparedReservation 消耗式持有原 worker/原控制连接/原授权。
+不返回裸 handle 或 Ticket，不声称 stop 能抢占 Core 或任意可信回调，
+也不声称 Core 的现有尽力删除语义变为硬磁盘回收保证。
+Sprite Core 定向回归 9/9、独立库 Core 组合 76/76 通过；
+lint-only 修订后根及独立默认/组合严格 Clippy、格式、157 文件规模、设计和 actionlint 通过。
+详见 [26-invitation-core-preparation.md](26-invitation-core-preparation.md)。
+本轮不等待远端 CI，仍须最新 head 原生 CI 与普通审查；
+下一步完成绑定原 share 的一次性加密交付、
+真实接收和结算，然后完成正式 CLI 与发行组合；遵守第 0 节发行范围。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

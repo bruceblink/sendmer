@@ -22,6 +22,17 @@ pakery-spake2 = "=0.6.2"
 rand_core = "=0.10.1"
 zeroize = "=1.9.1"
 
+# Opt-in composition candidate: never add an invitation dependency to Core.
+sendmer = { path = "../..", default-features = false, features = ["manifest", "persistent-recovery"], optional = true }
+tokio = { version = "=1.53.2", features = ["rt-multi-thread", "time"], optional = true }
+
+[features]
+default = []
+core-transfer = ["dep:sendmer", "dep:tokio"]
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
 [profile.test.package.argon2]
 opt-level = 2
 

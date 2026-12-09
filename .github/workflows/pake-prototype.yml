@@ -71,6 +71,9 @@ jobs:
     env:
       RUSTFLAGS: -Dwarnings
       RUST_BACKTRACE: 1
+      # Reuse the same locked Core artifacts for the opt-in composition and
+      # old fixture; normal candidate feature isolation is checked separately.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/tests/pake-prototype/target
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -79,9 +82,7 @@ jobs:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: |
-            tests/pake-prototype -> target
-            adapters/invitation -> target
+          workspaces: tests/pake-prototype -> target
       - name: Verify candidate library formatting
         working-directory: adapters/invitation
         run: cargo fmt --all -- --check
@@ -103,6 +104,19 @@ jobs:
       - name: Check candidate library
         working-directory: adapters/invitation
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Verify opt-in Core composition
+        working-directory: adapters/invitation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tree --locked --features core-transfer -e features -i pakery-spake2 > "$RUNNER_TEMP/invitation-core-features.txt"
+          cat "$RUNNER_TEMP/invitation-core-features.txt"
+          if grep -F 'feature "test-utils"' "$RUNNER_TEMP/invitation-core-features.txt"; then
+            echo "test-utils must not enter the Core composition graph"
+            exit 1
+          fi
+          cargo test --locked --features core-transfer --all-targets
+          cargo clippy --locked --features core-transfer --all-targets -- -D warnings
       - name: Verify isolated formatting
         run: cargo fmt --all -- --check
       - name: Verify RFC vector and real exchange

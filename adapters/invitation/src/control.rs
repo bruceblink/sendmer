@@ -1,8 +1,11 @@
 //! Bounded manual-address TCP control for the independent invitation adapter.
 //!
 //! The caller owns scheduling and must use one service owner. No detached
-//! workers, implicit listener, default approval, Ticket or Core handoff.
+//! workers, implicit listener, default approval or Ticket handoff.
+//! Optional Core preparation has its own joined resource owner.
 mod budget;
+#[cfg(feature = "core-transfer")]
+pub mod prepare;
 mod wire;
 
 use crate::{
@@ -17,10 +20,13 @@ use crate::{
     bootstrap::{HELLO_BYTES, OFFER_BYTES, Offer, PinnedOffer},
     short_code::ShortCode,
 };
+#[cfg(feature = "core-transfer")]
+pub use budget::MAX_SHARES;
 use budget::{Budget, Resource};
 pub use budget::{KSF_BUDGET_KIB, MAX_CONNECTIONS, MAX_KSF_WORK};
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wire::{Kind, Wire, io_error};
@@ -38,6 +44,12 @@ pub enum ControlError {
     Frame,
     Io,
     State,
+    #[cfg(feature = "core-transfer")]
+    Core,
+    #[cfg(feature = "core-transfer")]
+    Cleanup,
+    #[cfg(feature = "core-transfer")]
+    InvalidSource,
 }
 
 impl From<AdmissionError> for ControlError {
@@ -83,7 +95,7 @@ impl ControlOwner {
             listener,
             publication,
             address,
-            stopped: AtomicBool::new(false),
+            stopped: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -171,7 +183,7 @@ pub struct PublishedControl<'a> {
     listener: TcpListener,
     publication: PublishedInvitation<'a>,
     address: SocketAddr,
-    stopped: AtomicBool,
+    stopped: Arc<AtomicBool>,
 }
 
 impl PublishedControl<'_> {

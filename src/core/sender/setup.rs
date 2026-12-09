@@ -87,6 +87,20 @@ pub(super) async fn setup_data_sharing(
                 )
             },
         )?;
+        // A TM1 root is part of the actual imported manifest. Refuse a
+        // source-kind change rather than advertising the pre-import kind.
+        if imported
+            .manifest_root_kind
+            .is_some_and(|kind| kind != entry_type)
+        {
+            return Err(sender_failure(
+                anyhow::anyhow!("imported manifest root kind differs from source"),
+                TransferErrorCode::InvalidInput,
+                TransferPhase::Preparing,
+                false,
+                "share root kind changed during preparation",
+            ));
+        }
         let size = imported.size;
         let progress_handle = spawn_provider_progress_task(
             progress_rx,
@@ -249,7 +263,12 @@ impl SharingSetup {
             transfer_status_rx,
             shutdown_signal_tx,
         } = self;
-        let ImportedCollection { temp_tag, size, .. } = imported;
+        let ImportedCollection {
+            temp_tag,
+            size,
+            file_count,
+            ..
+        } = imported;
         let hash = temp_tag.hash();
 
         let mut addr = router.endpoint().addr();
@@ -262,6 +281,7 @@ impl SharingSetup {
             hash,
             size,
             entry_type,
+            file_count,
             router,
             temp_tag,
             blobs_data_dir,

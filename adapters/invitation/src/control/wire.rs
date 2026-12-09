@@ -7,6 +7,7 @@ use super::{
 use crate::bootstrap::{HELLO_BYTES, OFFER_BYTES};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -67,7 +68,7 @@ pub(super) fn io_error(error: &io::Error) -> ControlError {
 pub(super) struct Wire<'a> {
     socket: TcpStream,
     budget: &'a Budget,
-    publication_stop: Option<&'a AtomicBool>,
+    publication_stop: Option<&'a Arc<AtomicBool>>,
     absolute: Instant,
     phase: Instant,
     _lease: Lease<'a>,
@@ -77,7 +78,7 @@ impl<'a> Wire<'a> {
     pub(super) fn new(
         socket: TcpStream,
         budget: &'a Budget,
-        publication_stop: Option<&'a AtomicBool>,
+        publication_stop: Option<&'a Arc<AtomicBool>>,
         lease: Lease<'a>,
         absolute: Instant,
         started: Instant,
@@ -99,6 +100,20 @@ impl<'a> Wire<'a> {
         };
         wire.check()?;
         Ok(wire)
+    }
+
+    #[cfg(feature = "core-transfer")]
+    pub(super) const fn budget(&self) -> &'a Budget {
+        self.budget
+    }
+
+    #[cfg(feature = "core-transfer")]
+    pub(super) fn share_stop(&self) -> super::prepare::Stop {
+        super::prepare::Stop::new(
+            self.budget.stop_flag(),
+            self.publication_stop.cloned(),
+            self.absolute,
+        )
     }
 
     pub(super) fn tighten(&mut self, deadline: Instant) {
