@@ -16,6 +16,15 @@ mod cli_output;
 #[path = "cli/update.rs"]
 mod cli_update;
 
+// This module belongs to the executable crate, not sendmer's published library
+// API. Shared code is compiled once for this binary, without a package cycle.
+#[cfg(feature = "invitation")]
+#[path = "../../shared/invitation/adapter/mod.rs"]
+pub mod invitation;
+#[cfg(feature = "invitation")]
+#[path = "../../shared/invitation/cli/mod.rs"]
+mod invitation_cli;
+
 use cli_events::CliEventEmitter;
 use cli_output::print_hash;
 use sendmer::{
@@ -28,8 +37,28 @@ use std::io::{IsTerminal, Write as _};
 use std::sync::Arc;
 use std::{future::Future, io, process::ExitCode};
 
+fn main() -> ExitCode {
+    // Dispatch before initializing the legacy Tokio runtime or tracing.
+    // Invitation owns its blocking worker and runtime; no nested runtime.
+    let mut input = std::env::args_os().skip(1);
+    if input.next().is_some_and(|argument| argument == "invite") {
+        #[cfg(feature = "invitation")]
+        return invitation_cli::entry(
+            input,
+            "sendmer invite",
+            "Interactive single-file invitation (v0.14.0 candidate protocol).",
+        );
+        #[cfg(not(feature = "invitation"))]
+        {
+            eprintln!("Invitation support requires the invitation Cargo feature.");
+            return ExitCode::from(2);
+        }
+    }
+    legacy_main()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn legacy_main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

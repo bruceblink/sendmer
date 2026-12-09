@@ -303,7 +303,7 @@ impl ReceiverAttempt {
         Ok(sign_proof(&self.key, &self.context, 3, &[pa, pb, ca, cb]))
     }
 
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(crate) fn sign_receipt(&self, parts: &[&[u8]]) -> [u8; 64] {
         sign_proof(&self.key, &self.context, 6, parts)
     }

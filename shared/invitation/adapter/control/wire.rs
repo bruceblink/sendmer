@@ -27,7 +27,7 @@ pub(super) enum Kind {
     SenderApproval = 7,
     ReceiverApproval = 8,
     Summary = 9,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     Receipt = 10,
     Offer = 13,
     Hello = 14,
@@ -39,7 +39,7 @@ impl Kind {
             Self::ReceiverShare | Self::SenderShare => 129,
             Self::ReceiverMac | Self::SenderMac => 32,
             Self::Ready => 64,
-            #[cfg(feature = "core-transfer")]
+            #[cfg(feature = "invitation")]
             Self::Receipt => 64,
             Self::SenderApproval | Self::ReceiverApproval => 65,
             Self::Summary => {
@@ -109,12 +109,12 @@ impl<'a> Wire<'a> {
         Ok(wire)
     }
 
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(super) const fn budget(&self) -> &'a Budget {
         self.budget
     }
 
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(super) fn share_stop(&self) -> super::prepare::Stop {
         super::prepare::Stop::new(
             self.budget.stop_flag(),
@@ -201,7 +201,7 @@ impl<'a> Wire<'a> {
         Ok(body)
     }
 
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(super) fn read_envelope(&mut self) -> Result<Vec<u8>, ControlError> {
         use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         let mut header = [0; HEADER_BYTES];
@@ -217,7 +217,7 @@ impl<'a> Wire<'a> {
         Ok(body)
     }
 
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(super) fn write_envelope(&mut self, body: &[u8]) -> Result<(), ControlError> {
         use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         if !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&body.len()) {

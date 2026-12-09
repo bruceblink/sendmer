@@ -351,7 +351,7 @@ fn receiver_ksf_is_held_through_real_request_until_owner_stops() {
     assert_eq!(receiver.budget.usage(), (0, 0));
 }
 
-#[cfg(feature = "core-transfer")]
+#[cfg(feature = "invitation")]
 #[test]
 fn oversized_ticket_envelope_is_rejected_before_body_read() {
     let owner = ControlOwner::new().unwrap();

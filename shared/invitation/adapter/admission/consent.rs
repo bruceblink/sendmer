@@ -176,7 +176,7 @@ impl<'a> AwaitingReceiverDecision<'a> {
         registry.accept(&auth.session, Instant::now())?;
         Ok(Authorized {
             confirmation: self.confirmation,
-            #[cfg(feature = "core-transfer")]
+            #[cfg(feature = "invitation")]
             approvals: [
                 self.approval,
                 receiver_approval
@@ -191,7 +191,7 @@ impl<'a> AwaitingReceiverDecision<'a> {
 /// until a future Core owner can bind the actual Ticket to the approved file.
 pub struct Authorized<'a> {
     confirmation: SenderConfirmation<'a>,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     approvals: [[u8; 65]; 2],
 }
 
@@ -435,7 +435,7 @@ impl ReceiverConfirmation {
             frame,
             allow.then_some(ReceiverAuthorized {
                 confirmation: self,
-                #[cfg(feature = "core-transfer")]
+                #[cfg(feature = "invitation")]
                 approvals: [previous, frame],
             }),
         ))
@@ -446,7 +446,7 @@ impl ReceiverConfirmation {
 /// the response. No decryption or Core access is exposed.
 pub struct ReceiverAuthorized {
     confirmation: ReceiverConfirmation,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     approvals: [[u8; 65]; 2],
 }
 
@@ -456,7 +456,7 @@ impl ReceiverAuthorized {
     }
 }
 
-#[cfg(feature = "core-transfer")]
+#[cfg(feature = "invitation")]
 pub(crate) mod delivery;
 
 #[cfg(test)]

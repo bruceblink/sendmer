@@ -146,6 +146,10 @@ jobs:
       - name: macOS system Bash installer target validation
         if: matrix.target.toolchain == 'aarch64-apple-darwin' && matrix.channel == 'stable'
         run: /bin/bash ./tests/install-target.sh
+      - name: Native interactive invitation CLI smoke
+        if: matrix.channel == 'stable' && runner.os != 'Windows'
+        shell: bash
+        run: python3 adapters/invitation/tests/cli_pty.py target/debug/sendmer invite
       - name: native release binary version smoke
         if: matrix.channel == 'stable'
         shell: bash
@@ -159,6 +163,7 @@ jobs:
           fi
           test -x "$BINARY" || [[ "${{ runner.os }}" == "Windows" ]]
           "$BINARY" --version
+          "$BINARY" invite --help
 
   # Checks correct runtime deps and features are requested by not including dev-dependencies.
   check-deps:

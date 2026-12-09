@@ -5,18 +5,25 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-pub const HELP: &str = "Unfrozen interactive invitation candidate (not the released sendmer CLI).
+pub fn help(program: &str, heading: &str) -> String {
+    format!(
+        "{heading}
 Usage:
-  sendmer-invitation-candidate send <LISTEN_IP:PORT> <FILE> <MAX_BYTES> <IMPORT_MEMORY_BYTES> <TTL_SECONDS> [--direct]
-  sendmer-invitation-candidate receive <REMOTE_IP:PORT> <TRUSTED_PIN_HEX> <OUTPUT_DIR> <MAX_BYTES> [--direct]
-  sendmer-invitation-candidate --help
+  {program} send <LISTEN_IP:PORT> <FILE> <MAX_BYTES> <IMPORT_MEMORY_BYTES> <TTL_SECONDS> [--direct]
+  {program} receive <REMOTE_IP:PORT> <TRUSTED_PIN_HEX> <OUTPUT_DIR> <MAX_BYTES> [--direct]
+  {program} --help
 
 Use a numeric, specific IP address. Port 0 is allowed only for send.
 Pin: 64 hexadecimal digits obtained through an independently trusted channel.
 TTL: 1..1800 seconds; byte limits must be nonzero.
 --direct disables relays; both peers should select the same transport policy.
 The six-word code and both decisions are entered locally in a terminal.
-No code, approval bypass, or Ticket parameter is accepted.";
+No code, approval bypass, or Ticket parameter is accepted.
+
+{notice}",
+        notice = include_str!("../data/NOTICE.md")
+    )
+}
 
 pub struct SendArgs {
     pub address: SocketAddr,

@@ -1,6 +1,7 @@
-//! Unfrozen invitation candidate. Cryptographic primitives and local
-//! bootstrap, local consent, bounded TCP control and opt-in Core preparation.
-//! Shared source for the isolated candidate and future CLI; not a stable public API.
+//! Unfrozen invitation protocol and controlled Core composition.
+//!
+//! Shared implementation for the independent candidate and the root executable.
+//! This is not a stable public library API.
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
 
