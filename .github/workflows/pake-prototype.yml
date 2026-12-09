@@ -117,6 +117,17 @@ jobs:
           fi
           cargo test --locked --features core-transfer --all-targets
           cargo clippy --locked --features core-transfer --all-targets -- -D warnings
+      - name: Verify opt-in terminal candidate
+        working-directory: adapters/invitation
+        run: cargo test --locked --features cli-candidate --bin sendmer-invitation-candidate --test cli_candidate
+      - name: Check opt-in terminal candidate
+        working-directory: adapters/invitation
+        run: cargo clippy --locked --features cli-candidate --bin sendmer-invitation-candidate --test cli_candidate -- -D warnings
+      - name: Verify real terminal candidate transfer
+        if: runner.os != 'Windows'
+        working-directory: adapters/invitation
+        shell: bash
+        run: python3 tests/cli_pty.py "$CARGO_TARGET_DIR/debug/sendmer-invitation-candidate"
       - name: Verify isolated formatting
         run: cargo fmt --all -- --check
       - name: Verify RFC vector and real exchange
