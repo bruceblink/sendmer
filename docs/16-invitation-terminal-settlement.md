@@ -1,6 +1,6 @@
 # E13.1-A 已授权邀请终态结算候选契约
 
-状态：隔离候选，待准确候选提交的完整跨平台 CI 及普通审查。
+状态：PR #32 隔离切片已验收并 Rebase 合并；生产邀请适配器仍未完成。
 基线 PR #31 已验收并 Rebase 合并至 6d019536fc5f9a474f090c937a08db432c76ede2。
 合并前常规 CI 48219109542 20/20、PAKE CI 48219109588 4/4。
 合并后 PAKE CI 48220295868 4/4；常规 CI 48220297399 的 Windows MSVC Nightly
@@ -92,3 +92,23 @@ Git diff --check 通过。
 根工作区完整 313 项实测属于已合并 PR #31。本候选仅重跑相关共享生命周期，
 不能将基线完整根测试冒称为本候选完整测试；以新 head 的完整常规 CI、原生 PAKE CI
 和普通审查验收。保留基线成功证据、原超时、资源限制及失败门禁，不发布版本。
+
+
+## 4. 合并验收（2026-12-09）
+
+PR #32 最终 head 5443eae087d3a655085138084fe33c76caed6f9c 的常规 CI
+48222523941 20/20、PAKE CI 48222523363 4/4 通过；Windows 原生 job 148026029581
+67 项通过、0 失败、1 项既有子进程入口 ignored。
+Sprite 在精确代码树 0ff7908e97277a7faf51890cda65c388bd1ac970 上追加完整根工作区
+313 项通过、0 失败、3 项既有 ignored；根严格 Clippy 与无默认特性检查通过。
+日志 SHA-256：
+
+- 根测试：0a23d6d52ff8b46e3d74462ccc91965daa5cd9814f8e770fdc4ca125aa2fb6e5
+- 根 Clippy：5d0d3e397d3d05fd811f3622a007cd3e7f63aacf983984a7714b9ad218500fc4
+- 无默认特性：8fce3210c33eefcc932ac5878f5414dc11fb0921b0e7e60e4e4010cd5c3be5ae
+
+普通代码审查完成，[PR #32](https://github.com/bruceblink/sendmer/pull/32)
+已 Rebase 合并至 9fafab2629d684234d3b79167d445551dfa71c79；
+主线树与 Sprite 实测树一致。合并后常规 CI 48223747201 20/20、
+PAKE CI 48223747248 4/4 均通过。
+下一切片见 [17-invitation-same-session-cache-resume.md](17-invitation-same-session-cache-resume.md)。

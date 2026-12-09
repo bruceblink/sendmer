@@ -448,7 +448,7 @@ fn receiver_protocol(
         .open(unpack(&envelope))
         .map_err(|_| Fault::Payload)?;
     if let (Some(config), Some(summary)) = (config, live_summary) {
-        config.receive(summary, &decoded)?;
+        config.receive(summary, &decoded, wire)?;
     } else if decoded.as_slice() != FIXTURE {
         return Err(Fault::Payload);
     }

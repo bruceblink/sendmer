@@ -672,10 +672,30 @@ Sprite 完整 PAKE 67 项通过、0 失败、1 项既有忽略；共享生命周
 Rust 1.91.0 和 1.99.1 各自独立 -D warnings 生命周期测试 26/26；
 根和 PAKE 严格 Clippy、两套工具链专项 Rustfmt、132 文件规模及设计门禁通过。
 见 [16-invitation-terminal-settlement.md](16-invitation-terminal-settlement.md)。
-保留既有同一会话 retry 状态模型；真实授权会话恢复仍未接入，
-必须独立设计可信失败证据、剩余 Ticket 生命周期和会话所有权，不能再次交付或推断成功。
-本切片不改变生产协议、公开 API、依赖、资源限制或原有取消断言；
-候选当前完整跨平台 CI 和普通代码审查待验收。
+保留既有同一会话 retry 状态模型；终态结算切片未开放真实控制适配器的 retry 转换。
+[PR #32](https://github.com/bruceblink/sendmer/pull/32) 最终 head 常规 CI 48222523941 20/20、
+PAKE CI 48222523363 4/4 通过；Sprite 精确候选树完整根工作区 313 项通过，
+根 Clippy、无默认特性检查通过；普通审查完成，Rebase 合并至
+9fafab2629d684234d3b79167d445551dfa71c79。
+合并后常规 CI 48223747201 20/20、PAKE CI 48223747248 4/4 均通过。
+本切片不改变生产协议、公开 API、依赖、资源限制或原有取消断言。
+
+**E13.1-A 同一授权会话缓存恢复切片（候选，2026-12-09）**：
+复用 PR #32 已验收主线、原 PAKE、原双方确认、原一次性 Ticket 交付、
+原控制连接及发送 Share。可信本地测试接收者在观察真实部分进度后主动取消第一次 Core，
+核验实际返回与合法 Cancelled 事件，重新打开未完成的持久缓存并释放检查 Store。
+在同一接收进程、同一授权交互、同一借用 Ticket、同一精确配额及原有截止时间内，
+至多启动一次第二 Core 接收。拒绝额外 PAKE 准入；两次 Core 事件各自独立会话 ID，
+最终完整导出、缓存清理、唯一签名完成回执与 Registry Used 结算。
+撤销场景在第一次 Core 已结算、第二次尚未启动时停止并 join 原发送工作；
+关闭原控制连接使第二次调用被拒绝，部分缓存仍可打开。
+本地观察屏障不是生产授权信号；无输入的 socket peek 不证明远端 Registry 活跃。
+发送方仍保留原 Accepted(active=true) 义务至最终回执，不实现新的 sender-side retry 转换。
+不声明实际线上缺失请求与已验证缓存范围完全一致、不声明所有撤销竞争均已解决。
+Sprite 新增两项测试覆盖 Legacy/TM1 四场景，首轮及复验均通过；
+完整 PAKE 69 项通过、0 失败、1 项既有忽略，严格 Clippy、两套工具链专项 Rustfmt、
+134 文件代码规模及设计门禁通过。见 [17-invitation-same-session-cache-resume.md](17-invitation-same-session-cache-resume.md)。
+当前候选跨平台 CI 与普通审查仍待验收，不修改生产 Core、公开 API、依赖或资源限制。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
