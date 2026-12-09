@@ -38,7 +38,8 @@ impl SenderOwner {
         if limit == 0 || limit > MAX_CONNECTIONS {
             return Err(Fault::Setup);
         }
-        let registry = Registry::new(Instant::now(), Limits::default()).map_err(|_| Fault::Setup)?;
+        let registry =
+            Registry::new(Instant::now(), Limits::default()).map_err(|_| Fault::Setup)?;
         Ok(Self {
             registry,
             workers: Vec::with_capacity(limit),

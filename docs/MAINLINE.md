@@ -572,7 +572,10 @@ Gate 不得自行创建注册表或登记邀请。并行真实 KSF 测试使用�
 所有者关闭先禁止新准入、撤销可撤销记录，再关闭 socket 并 join 全部工作。
 现有独立进程发送方使用同一所有者；新增真实回环并发、超限、超时和关闭回归。
 详细边界与验收见 [12-invitation-sender-workers.md](12-invitation-sender-workers.md)。
-本候选尚待对应提交 CI；不宣称生产监听器、真实 RSS 上限或生产取消期限已经验证。
+2026-12-09 在 Sprite Linux x86_64 / Rust 1.99.1 修复原候选 Rustfmt 门禁，
+新增真实 TCP 回环 3/3 及完整 PAKE 专项 50 项通过、0 失败、1 项原有子进程入口 ignored；
+专项严格 Clippy、两套工具链专项格式检查及主项目格式检查通过，日志见候选契约。
+本候选尚待修正后提交的完整 CI 与普通代码审查；不宣称生产监听器、真实 RSS 上限或生产取消期限已经验证。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

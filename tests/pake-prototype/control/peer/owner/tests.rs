@@ -85,9 +85,7 @@ fn sender_owner_shared_budget_and_shutdown_join_all_workers() {
         let (job, _) = fixture(n);
         owner.register(&job.context).unwrap();
         let (server, client) = pair(&listener);
-        owner
-            .start(server, job, Instant::now() + DEADLINE)
-            .unwrap();
+        owner.start(server, job, Instant::now() + DEADLINE).unwrap();
         parked.push(client);
     }
     let (third, _) = fixture(3);
@@ -132,9 +130,7 @@ fn sender_owner_delivers_two_concurrent_approved_fixtures() {
         let context = job.context.clone();
         owner.register(&context).unwrap();
         let (server, client) = pair(&listener);
-        owner
-            .start(server, job, Instant::now() + DEADLINE)
-            .unwrap();
+        owner.start(server, job, Instant::now() + DEADLINE).unwrap();
         peers.push((client, context, key));
     }
     thread::scope(|scope| {
