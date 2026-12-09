@@ -97,3 +97,37 @@ Git diff --check 均通过。拆分原 peer.rs 的交付模块以保持门禁，
 
 合并条件：准确候选提交全部普通 CI、原生 PAKE CI（含 Rust 1.91、Windows、macOS）、
 普通代码审查及无未解决实质性缺陷。不放宽原门禁，不提前发行。
+
+
+## 5. macOS 原生 CI 阻塞修订（2026-12-09）
+
+原候选 c6f9707732f7ec79702d97c3dbe9f6a86405900d 的常规 CI
+48228429593 20/20 通过；PAKE CI 48228429700 为 3/4。
+macOS job 148045868303 的恢复请求前撤销测试返回 Err(Io)，原断言要求 Err(Closed)；
+73 项通过、1 项失败、1 项原有忽略。原日志未提供具体 OS errno，
+不能断定底层系统调用错误类别。代码确认原请求路径在发送 ResumeRequest 之前
+未检查已可观察的 EOF，可能向已关闭控制连接写入。
+
+修订在 ResumeBinding.request 的签名及写入前调用原 Wire.resume_boundary。
+已观察的 EOF、异常或意外数据阻止请求；空闲连接检查不是恢复许可，
+仍必须验证原 ResumeGrant 签名，并保留许可后的连接与期限检查。
+增加实际 TCP 半关闭回归：对端写侧关闭、读侧保持开放，接收方确认 EOF，
+断言请求返回 Closed 且对端没有收到请求字节。
+未知 I/O 错误保留 Io 分类，仅记录 ErrorKind 与 raw_os_error 的稳定诊断字段，
+不记录地址、帧内容或 Ticket；不将未知错误统一改为 Closed。
+保留原 Legacy/TM1 许可前后撤销、无第二次 Core 调用、缓存及签名断言。
+
+Sprite Linux x86_64 / Rust 1.99.1 修订后恢复相关测试 8/8，
+完整 PAKE 75 项通过、0 失败、1 项原有子进程入口 ignored；
+真实恢复回归 3/3（各含 Legacy/TM1），专项严格 Clippy、
+根和专项 Rustfmt、Rust 1.91.0 专项 Rustfmt、135 文件代码规模、
+5 项门禁自测、邀请设计向量与 diff --check 通过。日志 SHA-256：
+
+- 恢复相关测试：ecb3548189a0e2c4108e41adae7c2d9ec544fc4f90363d33febf1e48c3ebc584
+- 完整 PAKE：9ae9c49298e2b79db16303625742d590101fd819aa8b9b2c6695d2ea01855fda
+- 专项 Clippy：47767bf836e5a04d59868be717d56ee33420c5bc605b8c09e79c3b115ad633a8
+- 真实恢复复验：c843ddfc59c9347d36395c4bbc432753e0bfd4839b989ceea4975fc1a0c55435
+
+无生产 Core、公开 API、帧格式、依赖、配额或超时变更。
+不宣称该修订已通过 macOS 原生复验；准确新提交全部 CI 与普通审查仍为合并条件。
+原始失败的具体平台错误码仍未知，不把 Linux 成功或连接预检视为全部撤销竞争已解决。

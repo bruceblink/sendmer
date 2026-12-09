@@ -250,6 +250,10 @@ impl ResumeBinding<'_, '_> {
     }
 
     fn request(&self, wire: &mut Wire, key: &SigningKey) -> Result<(), Fault> {
+        // Reject an already observable EOF before trying to write a request.
+        // In particular, a half-closed TCP socket can still be writable.
+        // A live socket is not permission: the verified grant is mandatory.
+        wire.resume_boundary()?;
         let request = self.request_signature(key);
         wire.write(Kind::ResumeRequest, &request)?;
         let grant = wire.read(Kind::ResumeGrant)?;
@@ -317,4 +321,50 @@ fn resume_signatures_bind_original_context_approvals_and_envelope() {
     };
     assert_eq!(changed.verify_request(&request), Err(Fault::Identity));
     assert_eq!(changed.verify_grant(&request, &grant), Err(Fault::Identity));
+}
+
+// An observed remote write shutdown must stop the resume request before
+// any bytes are sent. Keep the remote read side open to distinguish the
+// preflight check from an attempted write followed by EOF on grant read.
+#[test]
+fn resume_request_does_not_write_after_observed_peer_eof() {
+    use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+    let sender = SigningKey::from_bytes(&[11; 32]);
+    let receiver = SigningKey::from_bytes(&[12; 32]);
+    let mut context = crate::sample_context();
+    context.sender_id = sender.verifying_key().to_bytes();
+    context.receiver_id = receiver.verifying_key().to_bytes();
+    let consent = Consent::new(
+        &context,
+        Transcript {
+            pa: vec![1; 65],
+            pb: vec![2; 65],
+            ca: vec![3; 32],
+            cb: vec![4; 32],
+        },
+        b"synthetic summary",
+    );
+    let approval = consent.signed(&sender, 4, true, &[]);
+    let remote = consent.signed(&receiver, 5, true, &approval);
+    let binding = ResumeBinding {
+        consent: &consent,
+        approval: &approval,
+        remote: &remote,
+        digest: &[3; 32],
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    server.shutdown(Shutdown::Write).unwrap();
+    // Synchronize on a real observed EOF; do not depend on FIN arrival timing.
+    client.set_read_timeout(Some(DEADLINE)).unwrap();
+    assert_eq!(client.peek(&mut [0u8; 1]).unwrap(), 0);
+    let mut wire = Wire::new(client, Instant::now() + DEADLINE).unwrap();
+    assert_eq!(binding.request(&mut wire, &receiver), Err(Fault::Closed));
+    // Close the client write side, then drain the peer read side to EOF.
+    // Any request transmitted before observing closure would be visible here.
+    drop(wire);
+    server.set_read_timeout(Some(DEADLINE)).unwrap();
+    let mut unexpected = [0u8; 1];
+    assert_eq!(server.read(&mut unexpected).unwrap(), 0);
 }

@@ -719,7 +719,14 @@ Rust 1.91.0 与 1.99.1 独立 -D warnings 各 28/28；
 根及专项严格 Clippy、两套工具链专项 Rustfmt、135 文件规模和邀请设计门禁通过。
 见 [18-invitation-signed-resume-grant.md](18-invitation-signed-resume-grant.md)。
 新帧仅是未冻结隔离候选；不修改生产协议、Core、公开 API、依赖或配额。
-新提交完整跨平台 CI 与普通代码审查待验收。
+原候选常规 CI 48228429593 20/20 通过，PAKE CI 48228429700 为 3/4；
+macOS 恢复请求前撤销场景返回 Io 而非 Closed，具体系统错误码未记录。
+修订在签名请求写入前检查已观察 EOF，保留签名许可及许可后边界检查，
+新增真实 TCP 半关闭且零请求字节回归，未知 Io 不重新分类。
+Sprite 恢复相关 8/8、完整 PAKE 75 项通过、0 失败、1 项原有忽略，
+真实恢复复验 3/3、专项严格 Clippy、格式、135 文件规模与设计门禁通过；
+证据见候选契约第 5 节。新提交完整跨平台 CI（特别是 macOS 原生复验）
+与普通代码审查仍待验收，未放宽原断言、超时或资源限制。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
