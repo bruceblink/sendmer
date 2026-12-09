@@ -3,10 +3,7 @@
 //! only after the PAKE approval gate. No live Ticket is printed or provisioned.
 use super::wire::Fault;
 use iroh_blobs::{BlobFormat, ticket::BlobTicket};
-use sendmer::{
-    AddrInfoOptions, EntryType, ReceiveCacheOptions, ReceiveLimits, ReceiveOptions,
-    RelayModeOption, SendHandle, SendOptions,
-};
+use sendmer::{ReceiveCacheOptions, ReceiveLimits, ReceiveOptions, RelayModeOption};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -15,7 +12,6 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use tokio::{runtime::Runtime, sync::watch};
-use zeroize::Zeroizing;
 
 const FILE_NAME: &str = "pake-fixture.bin";
 const BYTES: usize = 128 * 1024 + 13;
@@ -271,95 +267,8 @@ impl Config {
     }
 }
 
-pub(super) struct Share {
-    rt: Runtime,
-    handle: SendHandle,
-    summary: Summary,
-}
-
-impl Share {
-    pub(super) fn start(config: &Config) -> Result<Self, Fault> {
-        let path = config.source();
-        // A manually invoked ignored test cannot use this worker to send an
-        // arbitrary file. Check the exact synthetic fixture and no symlink.
-        let metadata = std::fs::symlink_metadata(&path).map_err(io_error)?;
-        if !metadata.is_file()
-            || metadata.len() != config.bytes() as u64
-            || std::fs::read(&path).map_err(io_error)? != payload(config.bytes())
-        {
-            return Err(Fault::Setup);
-        }
-        let rt = runtime()?;
-        let options = SendOptions {
-            relay_mode: RelayModeOption::Disabled,
-            ticket_type: AddrInfoOptions::Addresses,
-            magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
-            manifest_mode: config.manifest,
-            max_files: NonZeroU64::new(1),
-            max_total_size_bytes: NonZeroU64::new(config.bytes() as u64),
-            max_upload_rate_bytes_per_sec: config.probe.as_ref().and(NonZeroU64::new(CANCEL_RATE)),
-            ..Default::default()
-        };
-        let events: sendmer::AppHandle = config.probe.as_ref().map(|probe| {
-            Arc::new(CoreDiagnostics::new(Some(probe.clone()))) as Arc<dyn sendmer::EventEmitter>
-        });
-        let handle = rt
-            .block_on(async {
-                tokio::time::timeout(
-                    CORE_TIMEOUT,
-                    sendmer::send_handle_with_events(path, options, events),
-                )
-                .await
-            })
-            .map_err(|_| Fault::Timeout)?
-            .map_err(|_| Fault::Core)?;
-        // Never claim a summary based on a requested rather than actual share.
-        if handle.entry_type() != EntryType::File
-            || handle.size() != config.bytes() as u64
-            || handle.hash() != handle.ticket().hash()
-        {
-            let _ = rt.block_on(handle.cancel());
-            return Err(Fault::Payload);
-        }
-        if let Some(probe) = &config.probe {
-            probe.record_transfer(handle.ticket());
-        }
-        let summary = Summary {
-            root_hash: *handle.hash().as_bytes(),
-            size: handle.size(),
-        };
-        Ok(Self {
-            rt,
-            handle,
-            summary,
-        })
-    }
-
-    pub(super) fn summary(&self) -> [u8; SUMMARY_BYTES] {
-        self.summary.encode()
-    }
-
-    // Called only after both signed approvals and the single accept.
-    pub(super) fn ticket(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(self.handle.ticket().to_string().into_bytes())
-    }
-
-    pub(super) fn finish(self, success: bool) -> Result<(), Fault> {
-        let Self { rt, handle, .. } = self;
-        rt.block_on(async {
-            tokio::time::timeout(CORE_TIMEOUT, async {
-                if success {
-                    handle.close().await
-                } else {
-                    handle.cancel().await
-                }
-            })
-            .await
-        })
-        .map_err(|_| Fault::Timeout)?
-        .map_err(|_| Fault::Core)
-    }
-}
+mod share;
+pub(super) use share::Share;
 
 // The parent prepares a temporary file and passes no Ticket to either peer.
 pub(super) struct Fixture {

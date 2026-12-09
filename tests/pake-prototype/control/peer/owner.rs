@@ -9,6 +9,7 @@ use ed25519_dalek::SigningKey;
 use std::net::{Shutdown, TcpStream};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
+use tokio::sync::watch;
 
 // Candidate, not a frozen production connection limit.
 pub(super) const MAX_CONNECTIONS: usize = 4;
@@ -23,14 +24,20 @@ pub(super) struct SenderJob {
 
 struct Worker {
     cancel: TcpStream,
+    stop: watch::Sender<bool>,
     handle: JoinHandle<Result<(), Fault>>,
 }
 
 impl Worker {
     fn join(self) -> Result<(), Fault> {
-        let Self { cancel, handle } = self;
+        let Self {
+            cancel,
+            stop,
+            handle,
+        } = self;
         let result = handle.join().unwrap_or(Err(Fault::Core));
         drop(cancel);
+        drop(stop);
         result
     }
 }
@@ -85,7 +92,8 @@ impl SenderOwner {
             return Err(Fault::Identity);
         }
         let cancel = socket.try_clone().map_err(|_| Fault::Setup)?;
-        let mut wire = Wire::new(socket, deadline)?;
+        let (stop, signal) = watch::channel(false);
+        let mut wire = Wire::new(socket, deadline)?.with_stop(signal);
         // Admit before spawning. The non-cloneable permit moves into the
         // worker; a failed spawn drops it rather than leaking a reservation.
         let gate = Gate::admit(&self.registry, &job.context, Instant::now())?;
@@ -106,7 +114,11 @@ impl SenderOwner {
                 result
             })
             .map_err(|_| Fault::Setup)?;
-        self.workers.push(Worker { cancel, handle });
+        self.workers.push(Worker {
+            cancel,
+            stop,
+            handle,
+        });
         Ok(())
     }
 
@@ -139,6 +151,11 @@ impl SenderOwner {
             .registry
             .close(Instant::now())
             .map_err(|_| Fault::Authorization);
+        // Signal every Core owner before touching any blocking socket.
+        // The actual provider can begin cancellation independently of TCP I/O.
+        for worker in &self.workers {
+            worker.stop.send_replace(true);
+        }
         for worker in &self.workers {
             let _ = worker.cancel.shutdown(Shutdown::Both);
         }

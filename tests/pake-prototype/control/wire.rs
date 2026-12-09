@@ -2,6 +2,9 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
+
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 pub(super) const HEADER_BYTES: usize = 9;
 pub(super) const MAX_BODY: usize = 12 + super::super::MAX_TICKET_PAYLOAD + 16;
@@ -91,15 +94,38 @@ fn validate_header(expected: Kind, value: &[u8; HEADER_BYTES]) -> Result<usize, 
 pub(super) struct Wire {
     socket: TcpStream,
     deadline: Instant,
+    stop: Option<watch::Receiver<bool>>,
 }
 
 impl Wire {
     pub(super) fn new(socket: TcpStream, deadline: Instant) -> Result<Self, Fault> {
         socket.set_nodelay(true).map_err(Fault::io)?;
-        Ok(Self { socket, deadline })
+        Ok(Self {
+            socket,
+            deadline,
+            stop: None,
+        })
+    }
+
+    pub(super) fn with_stop(mut self, stop: watch::Receiver<bool>) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
+    pub(super) fn stop_signal(&self) -> Result<watch::Receiver<bool>, Fault> {
+        self.stop.clone().ok_or(Fault::Setup)
+    }
+
+    fn check_stop(&self) -> Result<(), Fault> {
+        if self.stop.as_ref().is_some_and(|stop| *stop.borrow()) {
+            Err(Fault::Closed)
+        } else {
+            Ok(())
+        }
     }
 
     fn remaining(&self) -> Result<Duration, Fault> {
+        self.check_stop()?;
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             Err(Fault::Timeout)
@@ -108,37 +134,57 @@ impl Wire {
         }
     }
 
+    fn io_wait(&self) -> Result<Duration, Fault> {
+        let left = self.remaining()?;
+        // Owner-managed I/O must not depend on shutdown waking a cloned
+        // socket's blocking call on a particular operating system.
+        Ok(if self.stop.is_some() {
+            left.min(CANCEL_POLL)
+        } else {
+            left
+        })
+    }
+
+    fn retry_io(&self, error: &io::Error) -> bool {
+        error.kind() == io::ErrorKind::Interrupted
+            || (self.stop.is_some()
+                && matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ))
+    }
+
     fn read_exact(&mut self, mut bytes: &mut [u8]) -> Result<(), Fault> {
         while !bytes.is_empty() {
             // Recompute the remaining time for every partial read: a trickle
             // of bytes cannot renew the absolute exchange deadline.
             self.socket
-                .set_read_timeout(Some(self.remaining()?))
+                .set_read_timeout(Some(self.io_wait()?))
                 .map_err(Fault::io)?;
             match self.socket.read(bytes) {
                 Ok(0) => return Err(Fault::Closed),
                 Ok(count) => bytes = &mut bytes[count..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if self.retry_io(&error) => continue,
                 Err(error) => return Err(Fault::io(error)),
             }
         }
-        Ok(())
+        self.check_stop()
     }
 
     // Used by the fault-injection relay to exercise actual malformed frames.
     pub(super) fn wire_bytes(&mut self, mut bytes: &[u8]) -> Result<(), Fault> {
         while !bytes.is_empty() {
             self.socket
-                .set_write_timeout(Some(self.remaining()?))
+                .set_write_timeout(Some(self.io_wait()?))
                 .map_err(Fault::io)?;
             match self.socket.write(bytes) {
                 Ok(0) => return Err(Fault::Closed),
                 Ok(count) => bytes = &bytes[count..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if self.retry_io(&error) => continue,
                 Err(error) => return Err(Fault::io(error)),
             }
         }
-        Ok(())
+        self.check_stop()
     }
 
     pub(super) fn read(&mut self, kind: Kind) -> Result<Vec<u8>, Fault> {
@@ -221,4 +267,27 @@ fn absolute_deadline_is_not_extended_by_buffered_bytes() {
         expired.read(Kind::ReceiverMac),
         Err(Fault::Timeout)
     ));
+}
+
+#[test]
+fn owner_stop_interrupts_control_read_without_socket_shutdown() {
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::thread;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    let (stop, signal) = watch::channel(false);
+    let mut wire = Wire::new(server, Instant::now() + Duration::from_secs(5))
+        .unwrap()
+        .with_stop(signal);
+    thread::scope(|scope| {
+        let worker = scope.spawn(move || wire.read(Kind::ReceiverMac));
+        // Keep both sockets open; only the watch request can interrupt the read.
+        thread::sleep(Duration::from_millis(150));
+        let start = Instant::now();
+        stop.send_replace(true);
+        assert_eq!(worker.join().unwrap(), Err(Fault::Closed));
+        assert!(start.elapsed() < Duration::from_secs(3));
+    });
+    drop(client);
 }

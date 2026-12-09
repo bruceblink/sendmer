@@ -93,6 +93,12 @@ impl CoreProbe {
         }
         drop(state);
         if first_partial {
+            if let TransferEventData::Progress {
+                processed, total, ..
+            } = &event.event
+            {
+                eprintln!("pake_live_core_evidence partial processed={processed} total={total}");
+            }
             if self.cancel_on_progress {
                 self.cancel.send_replace(true);
             }
@@ -144,15 +150,18 @@ impl CoreProbe {
         })
     }
 
-    pub(super) fn verify_interrupted(&self, local_cancel: bool) -> HashAndFormat {
-        assert_eq!(self.cancel_on_progress, local_cancel);
+    pub(super) fn verify_sender_cancelled(&self) -> HashAndFormat {
         let state = self.state.lock().unwrap();
         assert_eq!(state.sender.count, 1);
         assert_eq!(state.sender.last, Some(TransferEventData::Cancelled));
-        let transfer = state
+        state
             .transfer
-            .expect("live sender recorded its actual collection");
-        drop(state);
+            .expect("live sender recorded its actual collection")
+    }
+
+    pub(super) fn verify_interrupted(&self, local_cancel: bool) -> HashAndFormat {
+        assert_eq!(self.cancel_on_progress, local_cancel);
+        let transfer = self.verify_sender_cancelled();
         assert_eq!(
             std::fs::read(self.root.join("receiver-progress")).unwrap(),
             b"partial\n"

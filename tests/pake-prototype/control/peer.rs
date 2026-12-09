@@ -294,7 +294,9 @@ fn sender_protocol(
     };
     gate.authenticated()?;
     // Start the real provider only after cryptographic authentication.
-    let share = config.map(live::Share::start).transpose()?;
+    let share = config
+        .map(|config| live::Share::start(config, wire.stop_signal()?))
+        .transpose()?;
     let result = approve_and_deliver(
         wire,
         key,
@@ -386,7 +388,10 @@ fn deliver(
     }
     // The live bearer Ticket exists only within the sender-owned handle
     // until the authorization has been consumed. Never log it.
-    let plaintext = share.map_or_else(|| Zeroizing::new(FIXTURE.to_vec()), live::Share::ticket);
+    let plaintext = match share {
+        Some(share) => share.ticket()?,
+        None => Zeroizing::new(FIXTURE.to_vec()),
+    };
     let envelope = pack(sender.seal(&plaintext).map_err(|_| Fault::Payload)?);
     drop(plaintext);
     let digest = Sha256Hash::digest(&envelope);

@@ -109,3 +109,47 @@ Windows job 147979347118 为 55 项通过、1 项失败、1 项原有忽略。
 完整测试日志 SHA-256：1f41cfb9085f88192e042dc71a826deace28cfe0f744cd93a602df67d83b78be。
 Clippy 日志 SHA-256：1b8e387dd3a7913ba455e0635f451a6bf8af8de43efc9994197206a4fab21e32。
 Windows 原始失败根因仍待原生复验；新 head 全部 CI 与普通代码审查为合并门禁。
+
+
+## 6. 解除 Core 取消对控制连接阻塞的依赖（2026-12-09）
+
+诊断修订 head 5830e72380ca6c18a2acf42d0ed812120d282287 的常规 CI
+48211547939 20/20 通过，PAKE CI 48211547897 为 3/4。
+Windows job 147988773905 新增诊断明确记录：
+mode=owner_close result=Ok(()) terminal=completed count=1 partial=true bound=true。
+Windows 接收者实际完成导出；原失败不是单纯的证据文件问题。
+此前的 Share.finish(false) 依赖阻塞 SMI3 I/O 返回后才能调用 SendHandle.cancel。
+该依赖形成可审查的取消传播缺陷，但尚不能单凭 Windows 日志确定底层阻塞、
+调度及数据缓冲中哪一项决定了该次失败。
+
+本修订为每个 Worker 创建独立 watch 信号。SenderOwner.close 先关闭 Registry，
+随后向所有受管 Worker 发出 stop，再调用 socket shutdown 并 join。
+Share 在实际 SendHandle 就绪后启动单独的 Core 资源任务。该任务直接响应 stop
+或正常结束决定，stop 优先于同时就绪的正常结束决定；从 Option 中唯一取走
+SendHandle，调用既有 cancel 或 close；不等待控制 TCP 读取结束，不持锁执行 Core I/O。
+仅既有双方确认及一次性授权后的路径可读取 Ticket；已取消并取走 handle 时拒绝读取。
+正常结束、失败、Drop 均回收资源任务。若 cleanup 跨过原 20 秒观察期限，返回
+Timeout 并等待实际任务结束，不脱离或强行中止 cleanup，不宣称硬关闭时间上限。
+发送准备阶段仍不宣称可抢占。控制 Wire 的受管读写以 100 ms 等待片检查 stop，
+继续使用原绝对截止时间；未改变其他 Wire 的行为或 SMI3 帧格式。
+保留所有实际传输失败、终态、持久缓存、无导出与重复授权断言；
+未扩大文件大小、上传速率、原绝对截止时间或生产资源上限。
+接收方若已经完成，仍不得作为本取消回归通过。
+
+独立新增回归：无 socket shutdown 时 stop 中断控制读；
+无控制连接或正常结束决定时 stop 使真实 SendHandle 取消并结束任务，且拒绝再读 Ticket。
+保留 Legacy/TM1 四种真实场景，新增稳定部分进度字节诊断。
+
+Sprite Linux x86_64 / Rust 1.99.1：独立回归 2/2、真实取消 2/2（四场景）、
+完整 PAKE 59 项通过、0 失败、1 项原有子进程入口 ignored；
+专项严格 Clippy、主项目及专项 Rustfmt、Rust 1.91.0 专项 Rustfmt、代码规模门禁
+131 文件、5 项门禁自测、4 个邀请样本和 1 个指纹向量、diff --check 通过。
+首次重构编译缺 SUMMARY_BYTES 导入，已修正并完整复验。实测日志 SHA-256：
+
+- 独立 stop 回归：c80986e180464b44da85b45af6fec9e99525b472d1798778e4bfbc463a083a25
+- 实际取消回归：85d0eaa141c67a1d6e0afaa3f5f68c7eaf8fdcf8097f6d44d24fd6f1f64ae33f
+- 完整 PAKE：03f537b32e1c0fc1d460240b2807263055e6636103b54f5f9eccf982fef7bc79
+- 严格 Clippy：ecb62f36e3e1624a79d3028813ecdb23622cc8166ad8cae3a6136b843b0f597f
+
+所有修改在隔离原型与文档内，生产 Core、公开 API、依赖和锁文件保持不变。
+Windows 原生通过证据仍必须来自准确的新 head，不用 Sprite 通过替代。
