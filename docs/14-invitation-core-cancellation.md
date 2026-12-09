@@ -153,3 +153,22 @@ Sprite Linux x86_64 / Rust 1.99.1：独立回归 2/2、真实取消 2/2（四场
 
 所有修改在隔离原型与文档内，生产 Core、公开 API、依赖和锁文件保持不变。
 Windows 原生通过证据仍必须来自准确的新 head，不用 Sprite 通过替代。
+
+
+## 7. PR #30 合并验收（2026-12-09）
+
+最终 head 63f4244137e70a96296d6bcf59149d09865e30fb 的常规 CI
+48216263964 20/20、专项 CI 48216263882 4/4 通过。Windows job 148004764979
+验证实际 Legacy/TM1 发送方关闭后发生可重试 TransferInterrupted，
+59 项通过、0 失败、1 项原有子进程入口 ignored。Sprite 在相同代码树
+07777612177c6bf6c83d2d7b488e5aaa9b788a91 上重跑完整根工作区：
+313 项通过、0 失败、3 项原有忽略；根 Clippy 与无默认特性检查通过；
+三轮真实取消复验 12/12 场景通过。普通代码审查完成。
+[PR #30](https://github.com/bruceblink/sendmer/pull/30) 已 Rebase 合并至
+86bb5d729b16435fb24132b3e14d0221206a8854，主线树与实测树一致。
+
+合并后专项 CI 48217597714 4/4 通过；常规 CI 48217597683 首次为 19/20。
+Windows MSVC Beta job 148009319804 的持久缓存缺失范围测试记录了 3 个
+初始请求（预期 2），已触发原 Job 复跑，原因尚未确定。不得放宽请求计数
+或范围断言；该主线复验必须通过后方可合并后续候选。后续定向撤销候选见
+[15-invitation-targeted-revocation.md](15-invitation-targeted-revocation.md)。

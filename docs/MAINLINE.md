@@ -627,10 +627,31 @@ Windows 新证据确认发送方关闭场景的接收端实际 Completed，而�
 新增无 socket shutdown 的控制取消及无控制连接的真实 Core 取消回归 2/2，
 真实 Legacy/TM1 四场景通过；Sprite 完整 PAKE 59 项通过、0 失败、1 项既有 ignored，
 严格专项 Clippy、两套工具链格式、代码规模 131 文件与设计门禁通过。
-具体证据与未证明边界见候选契约第 6 节。新 head 完整 CI（特别是 Windows 原生复验）
-与普通审查仍待验收；不修改生产协议、公开 API、生产依赖、原绝对截止时间、
-资源上限或现有取消断言。
-未宣称生产取消硬时限、跨进程撤销 bearer Ticket、独立邀请撤销路由或生产监听器验收。
+具体证据与未证明边界见候选契约第 6 节。最终 head 常规 CI 48216263964 20/20、
+PAKE CI 48216263882 4/4 通过；Windows 真实关闭场景均通过。
+Sprite 精确代码树根工作区 313 项通过、根 Clippy 与无默认特性检查通过，
+追加三轮真实取消复验 12/12 通过。[PR #30](https://github.com/bruceblink/sendmer/pull/30)
+已审查并 Rebase 合并至 86bb5d729b16435fb24132b3e14d0221206a8854。
+合并后 PAKE CI 48217597714 4/4 通过，常规 CI 48217597683 首次 19/20：
+Windows MSVC Beta 缺失范围证据测试初始请求数 3 而非 2；已触发失败 Job 复跑，
+原因尚未确定，不修改或绕过原恢复断言。后续合并需确认该基线门禁。
+不修改生产协议、公开 API、生产依赖、原绝对截止时间、资源上限或现有取消断言。
+未宣称生产取消硬时限、跨进程撤销 bearer Ticket 或生产监听器验收。
+
+**E13.1-A 单邀请定向撤销与并发会话隔离切片（候选，2026-12-09）**：
+复用可信固定路由、共享 Registry、Worker 独立 stop 与 Core 资源任务。
+通过可信邀请 ID 定向撤销：先执行 Registry 撤销，再只停止该 ID 的受管工作；
+保留有界路由墓碑，拒绝重入及重绑；未知 ID 无副作用，重复操作保留原结果，
+已终态或 Registry 失败的已知路由仍停止对应工作但不伪报撤销成功。
+工作槽与 KSF 许可不提前释放，正常 reap/join 负责回收。
+两个独立接收进程的真实 Core 会话均达到部分进度后撤销一方，
+另一方不收 stop，经本地观察屏障释放后完整导出；两种 Legacy/TM1 交叉组合通过。
+Sprite Linux x86_64 / Rust 1.99.1 新增 4/4 测试、重复 4/4 通过，
+完整 PAKE 63 项通过、0 失败、1 项原有忽略；严格 Clippy、
+两套工具链专项 Rustfmt、主项目 Rustfmt、132 文件规模门禁及设计向量通过。
+[15-invitation-targeted-revocation.md](15-invitation-targeted-revocation.md)
+记录实际证据与边界。仍须核验基线复跑、当前候选完整 CI 与普通审查。
+不引入生产撤销通道、密钥分发或多路复用，不宣称撤回已经交付的 bearer Ticket。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

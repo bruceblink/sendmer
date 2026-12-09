@@ -23,6 +23,7 @@ pub(super) struct SenderJob {
 }
 
 struct Worker {
+    invitation_id: [u8; 16],
     cancel: TcpStream,
     stop: watch::Sender<bool>,
     handle: JoinHandle<Result<(), Fault>>,
@@ -34,6 +35,7 @@ impl Worker {
             cancel,
             stop,
             handle,
+            ..
         } = self;
         let result = handle.join().unwrap_or(Err(Fault::Core));
         drop(cancel);
@@ -66,6 +68,15 @@ impl SenderOwner {
 
     // Only trusted local bootstrap may publish an invitation.
     pub(super) fn register(&self, context: &Context) -> Result<(), Fault> {
+        // An expired record may be reaped by the Registry, but a still-owned
+        // worker must not share its routing ID with a replacement generation.
+        if self
+            .workers
+            .iter()
+            .any(|worker| worker.invitation_id == context.invitation_id)
+        {
+            return Err(Fault::Authorization);
+        }
         self.registry
             .register(context.invitation_id, Instant::now(), DEFAULT_TTL)
             .map_err(|_| Fault::Authorization)
@@ -97,6 +108,7 @@ impl SenderOwner {
         // Admit before spawning. The non-cloneable permit moves into the
         // worker; a failed spawn drops it rather than leaking a reservation.
         let gate = Gate::admit(&self.registry, &job.context, Instant::now())?;
+        let invitation_id = job.context.invitation_id;
         let handle = thread::Builder::new()
             .spawn(move || {
                 let result = sender_protocol(
@@ -115,6 +127,7 @@ impl SenderOwner {
             })
             .map_err(|_| Fault::Setup)?;
         self.workers.push(Worker {
+            invitation_id,
             cancel,
             stop,
             handle,
@@ -141,6 +154,35 @@ impl SenderOwner {
             }
         }
         outcomes
+    }
+
+    // Only the trusted, non-reusable listener route calls this. Disable its
+    // Registry entry before signalling matching workers. Even on an entry
+    // error, stop the known route's old workers; do not report registry success.
+    fn revoke(&mut self, invitation_id: [u8; 16]) -> Result<(), Fault> {
+        if self.closed {
+            return Err(Fault::Authorization);
+        }
+        let result = self
+            .registry
+            .revoke(invitation_id, Instant::now())
+            .map_err(|_| Fault::Authorization);
+        for worker in self
+            .workers
+            .iter()
+            .filter(|w| w.invitation_id == invitation_id)
+        {
+            worker.stop.send_replace(true);
+        }
+        for worker in self
+            .workers
+            .iter()
+            .filter(|w| w.invitation_id == invitation_id)
+        {
+            let _ = worker.cancel.shutdown(Shutdown::Both);
+        }
+        // No early join or slot release. The ordinary reaper owns those.
+        result
     }
 
     // Close the registry first, interrupt control I/O, then drain every join,
