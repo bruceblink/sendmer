@@ -43,9 +43,15 @@ cargo test --locked --workspace --all-features
 cargo clippy --locked --manifest-path tests/pake-prototype/Cargo.toml --all-targets -- -D warnings
 ```
 
-本次变更由隔离环境以 GitHub 提交方式构造，环境没有 Cargo 且无法解析 github.com；
-未执行本地 Rust 编译、格式化、测试或性能测量。必须以准确候选 head 的 CI 和普通代码审查验收，
-不将旧主线 CI 作为本切片通过证据。
+原候选由 GitHub 工具构造，初始 PAKE CI 因 Rustfmt 格式检查失败。
+2026-12-09 在 Sprite sendmer-shutdown-20261126 的独立工作目录使用 Linux x86_64、
+Rust 1.99.1 完成三个文件的纯格式修正，三个新增真实 TCP 回环测试全部通过；
+完整 PAKE 专项 50 项通过、0 失败、1 项原有子进程入口 ignored；
+PAKE 严格 Clippy、主项目与 PAKE 格式检查、Rust 1.91.0 专项格式检查及 Git diff --check 通过。
+PAKE 测试日志 SHA-256：`0e8a8623965ccadc897acbece4568580d35badb490a3baf8a7dc3f7321701462`；
+专项 Clippy 日志 SHA-256：`6b429f45a71001557901fab1da8025a3022464b8657adaebaeadb9d4c5c932ac`。
+本地完整工作区验收、Rust 1.91 原生编译、其他平台和资源测量不计入上述通过记录。
+必须以准确修正后 head 的普通 CI、PAKE CI 和代码审查完成合并验收。
 
 ## 4. 边界与下一步
 
