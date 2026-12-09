@@ -2,7 +2,11 @@
 //!
 //! Receipt failure never removes or relabels successfully committed output.
 use super::{Outcome, POLL, PreparedReservation};
-use crate::invitation::control::{ControlError, ReceiverReservation, budget::Resource, wire::Kind};
+use crate::invitation::control::{
+    ControlError, ReceiverReservation,
+    budget::Resource,
+    wire::{DeliveryReply, Kind},
+};
 use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveOptions, ReceiveResult};
 use tokio::sync::watch;
 
@@ -10,6 +14,17 @@ impl PreparedReservation<'_> {
     /// Only the private, joined worker can issue the original live Ticket.
     /// A valid receipt consumes the invitation before provider shutdown.
     pub fn deliver(self) -> Outcome {
+        self.deliver_inner(false)
+    }
+
+    /// Explicit trusted-local opt-in for the signed one-grant candidate.
+    /// Retains the same provider, Ticket, absolute deadline and receipt.
+    /// No second Core receive is enabled by this method alone.
+    pub fn deliver_with_resume(self) -> Outcome {
+        self.deliver_inner(true)
+    }
+
+    fn deliver_inner(self, allow_resume: bool) -> Outcome {
         let Self {
             mut worker,
             reservation,
@@ -23,7 +38,22 @@ impl PreparedReservation<'_> {
             wire.boundary()?;
             delivery.check_live()?;
             wire.write_envelope(&envelope)?;
-            let receipt = wire.read::<64>(Kind::Receipt)?;
+            let receipt = match wire.read_delivery_reply(allow_resume)? {
+                DeliveryReply::Receipt(receipt) => receipt,
+                DeliveryReply::Resume(request) => {
+                    worker.check_live()?;
+                    // Reject already-observed peer EOF/unexpected bytes before
+                    // granting. A half-closed socket may still be writable.
+                    wire.boundary()?;
+                    let grant = delivery.grant_resume(&request)?;
+                    worker.check_live()?;
+                    wire.boundary()?;
+                    wire.write(Kind::ResumeGrant, &grant)?;
+                    // The second message must be the receipt, never another
+                    // request. Registry independently guards one grant.
+                    wire.read::<64>(Kind::Receipt)?
+                }
+            };
             delivery.complete(&receipt)?;
             worker.finish_success()
         })();

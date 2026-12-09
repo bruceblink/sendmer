@@ -1019,6 +1019,21 @@ Sprite 根二进制 97 项、进程 4 项、真实 sendmer invite 双终端及�
 新路径签名恢复授权、生产参数审查、完整原生跨平台及发行演练继续开放；
 不冻结协议、更新正式版本或创建 Tag/Release。
 
+**E13.1-A7.1 v0.14.0 正式适配器一次性签名恢复许可（候选，2026-12-10）**：
+复用原候选 kind 11/12 固定 64 字节 Request/Grant 与 purpose 7/8，
+绑定原 Context、摘要、双方确认、Envelope digest、恢复序号 1 及原 Request。
+原 deliver() 仅接受 Receipt；明确受信本地选择 deliver_with_resume() 才允许一次请求，
+在原 Registry 锁内消费许可、同一 Worker/Share/Ticket/连接/期限，
+发放前后检查实际生存状态；Grant 后只允许原签名 Receipt。拒绝伪造、跨邀请、
+重放、撤销、过期及未启用策略，不返还许可或产生第二次 Ticket。
+接收端 Request/Grant 仅 cfg(test)；正式 CLI 行为不变，未接入第二次 Core。
+A7.2 必须实现实际失败及持久缓存资格、同一 Ticket 第二次 checked Core 与撤销竞争验收，
+之后才开放正式 CLI 本地恢复选择。另补 Windows 间歇恢复范围计数的脱敏诊断，
+保留严格请求计数及精确缺失范围断言，未证明根因或修复。
+详见 [31-invitation-resume-grant.md](31-invitation-resume-grant.md)。
+Sprite 生命周期 32 项及静态门禁通过；本地编译器因文件系统 I/O 阻塞中止，
+新增签名/真实控制及范围诊断尚未完整验收，当前仅为待 CI 候选。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
