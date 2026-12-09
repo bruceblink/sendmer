@@ -730,8 +730,30 @@ Sprite 恢复相关 8/8、完整 PAKE 75 项通过、0 失败、1 项原有忽�
 仅将测试超时初始化移至关闭前，保持零请求字节断言；
 最终 Sprite 恢复相关 8/8、完整 PAKE 75 项通过、严格专项 Clippy 与静态门禁通过。
 前一精确修订根工作区 315 项通过、根 Clippy 与无默认特性检查通过。
-见候选契约第 6 节；新 head 全部 CI 与普通审查仍待验收，
-未放宽原断言、超时或资源限制。
+见候选契约第 6 节；最终 head 常规 CI 48231578601 20/20、PAKE CI 48231578521 4/4，
+macOS 75 项原生测试通过。Sprite 最终精确树完整根工作区 315 项通过，
+根 Clippy 与无默认特性检查通过。普通审查完成，
+[PR #34](https://github.com/bruceblink/sendmer/pull/34) Rebase 合并至
+9bf7bcb689580ee94bed0440eb4eb55201daae90。
+合并后常规 CI 48232655639 20/20、PAKE CI 48232655768 4/4 均通过。
+未放宽原断言、超时或资源限制；原 Err(Io) 具体系统错误码仍未确定。
+
+**E13.1-A 恢复运行期间撤销及导出后结算竞争切片（候选，2026-12-09）**：
+原第二次 Core 调用期间增加独占控制连接的非阻塞检查 future，与 Core future、
+原绝对截止时间共同 select。观察到控制异常后请求现有 watch 协作取消并等待实际 Core 返回；
+不脱离 cleanup，不将 EOF 推断为 Core Cancelled，不把已完整导出伪造为取消。
+保留实际合法 Core 终态；完成时验证字节及缓存清理后再次检查控制边界，
+已撤销的原邀请不得通过迟到回执转入 Used。
+新增 Legacy/TM1 第二次接收真实新增进度后撤销、实际完整导出后且回执前撤销场景；
+前者核验合法 Cancelled 或可重试传输失败、未导出、持久缓存重开及新增已验证字节，
+后者保留完整输出和已清理缓存，Registry 保持 Revoked。独立测试覆盖真实 socket EOF
+触发协作取消、等待结算结果、完成和控制关闭同时就绪，以及 Registry 完成/撤销竞争。
+Sprite 最终完整 PAKE 80 项通过、0 失败、1 项原有忽略，五项真实恢复回归复验 5/5，
+共享生命周期 Cargo 29/29；Rust 1.91.0 和 1.99.1 独立 -D warnings 各 29/29；
+根及专项严格 Clippy、两套工具链专项 Rustfmt、135 文件规模及设计门禁通过。
+见 [19-invitation-running-resume-revocation.md](19-invitation-running-resume-revocation.md)。
+仅隔离原型及共享测试；不改变生产 Core 或原子导出，不承诺文件系统提交内部竞争已穷尽，
+不冻结生产协议或声明远端 Ticket 可撤回。新 head 完整跨平台 CI 和普通审查待验收。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
