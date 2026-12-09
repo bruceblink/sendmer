@@ -3,10 +3,11 @@
 use super::{CORE_TIMEOUT, Config, Fault, Fixture, PARTIAL_PROGRESS, Wire, io_error, runtime};
 use iroh_blobs::{HashAndFormat, protocol::GetRequest, store::fs::FsStore};
 use sendmer::{
-    EventEmitter, ReceiveLimits, ReceiveResult, Role, TransferEventData, TransferEventEnvelope,
-    TransferEventStreamValidator, TransferSessionId,
+    EventEmitter, ReceiveLimits, ReceiveResult, Role, TransferErrorCode, TransferEventData,
+    TransferEventEnvelope, TransferEventStreamValidator, TransferSessionId,
 };
-use std::path::Path;
+use std::future::{Future, pending};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -16,12 +17,14 @@ struct AttemptState {
     validator: TransferEventStreamValidator,
     id: Option<TransferSessionId>,
     local_cancel: bool,
+    resumed_progress: bool,
     terminal: Option<TransferEventData>,
     invalid: bool,
 }
 
 struct AttemptProbe {
     request_cancel: bool,
+    observe_progress: Option<(PathBuf, u64)>,
     cancel: watch::Sender<bool>,
     state: Mutex<AttemptState>,
 }
@@ -31,22 +34,40 @@ impl AttemptProbe {
         let (cancel, _) = watch::channel(false);
         Self {
             request_cancel,
+            observe_progress: None,
             cancel,
             state: Mutex::new(AttemptState::default()),
         }
     }
 
-    fn terminal(&self, expected: TransferEventData) -> Result<TransferSessionId, Fault> {
+    fn observe_resumed_progress(mut self, root: &Path, verified: u64) -> Self {
+        // Receiver progress includes the already-downloaded collection.
+        // Require actual additional progress beyond the reopened cache.
+        self.observe_progress = Some((root.to_owned(), verified + 128 * 1024));
+        self
+    }
+
+    fn validated_terminal(&self) -> Result<(TransferSessionId, TransferEventData), Fault> {
         let state = self.state.lock().map_err(|_| Fault::Evidence)?;
         if state.invalid
             || !state.validator.is_terminal()
             || state.validator.is_rejected()
-            || state.terminal.as_ref() != Some(&expected)
             || state.local_cancel != self.request_cancel
         {
             return Err(Fault::Evidence);
         }
-        state.id.clone().ok_or(Fault::Evidence)
+        Ok((
+            state.id.clone().ok_or(Fault::Evidence)?,
+            state.terminal.clone().ok_or(Fault::Evidence)?,
+        ))
+    }
+
+    fn terminal(&self, expected: TransferEventData) -> Result<TransferSessionId, Fault> {
+        let (id, terminal) = self.validated_terminal()?;
+        if terminal != expected {
+            return Err(Fault::Evidence);
+        }
+        Ok(id)
     }
 }
 
@@ -71,7 +92,57 @@ impl EventEmitter for AttemptProbe {
             state.local_cancel = true;
             self.cancel.send_replace(true);
         }
+        if let Some((root, minimum)) = &self.observe_progress
+            && !state.resumed_progress
+            && matches!(&event.event, TransferEventData::Progress { processed, total, .. }
+                if processed >= minimum && processed < total)
+        {
+            state.resumed_progress = true;
+            drop(state);
+            // Only an observation marker, never a cancellation command.
+            std::fs::write(root.join("resumed-progress"), b"partial\n")
+                .expect("write actual second-attempt progress");
+        }
     }
+}
+
+// Only one owner observes the original control socket; no concurrent frame
+// reads/writes run while the second Core receive is outstanding. The monitor
+// is a future in the same select, not a detached worker.
+async fn control_fault(wire: Option<&Wire>) -> Fault {
+    let Some(wire) = wire else {
+        return pending().await;
+    };
+    loop {
+        if let Err(error) = wire.resume_boundary() {
+            return error;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+async fn settle_with_control<F: Future>(
+    transfer: F,
+    cancel: &watch::Sender<bool>,
+    deadline: Instant,
+    wire: Option<&Wire>,
+) -> (F::Output, Option<Fault>) {
+    tokio::pin!(transfer);
+    let reason = tokio::select! {
+        biased;
+        result = &mut transfer => return (result, None),
+        _ = tokio::time::sleep_until(deadline.into()) => Fault::Timeout,
+        reason = control_fault(wire) => reason,
+    };
+    // Request cooperative cancellation and preserve the actual result.
+    // Cleanup or an already-committed export may win over this signal.
+    cancel.send_replace(true);
+    (transfer.await, Some(reason))
+}
+
+struct AttemptOutcome {
+    result: Result<ReceiveResult, Fault>,
+    interruption: Option<Fault>,
 }
 
 async fn attempt(
@@ -80,9 +151,13 @@ async fn attempt(
     limits: ReceiveLimits,
     deadline: Instant,
     probe: Arc<AttemptProbe>,
-) -> Result<ReceiveResult, Fault> {
+    wire: Option<&Wire>,
+) -> AttemptOutcome {
     if Instant::now() >= deadline {
-        return Err(Fault::Timeout);
+        return AttemptOutcome {
+            result: Err(Fault::Timeout),
+            interruption: Some(Fault::Timeout),
+        };
     }
     let transfer = sendmer::receive_with_limits_and_cancellation(
         ticket.to_owned(),
@@ -91,26 +166,18 @@ async fn attempt(
         Some(probe.clone()),
         Some(probe.cancel.subscribe()),
     );
-    tokio::pin!(transfer);
-    tokio::select! {
-        biased;
-        result = &mut transfer => {
-            result.map_err(|_| {
-                let state = probe.state.lock().unwrap();
-                if state.terminal == Some(TransferEventData::Cancelled) {
-                    Fault::Cancelled
-                } else {
-                    Fault::Core
-                }
-            })
+    let (result, interruption) = settle_with_control(transfer, &probe.cancel, deadline, wire).await;
+    let result = result.map_err(|_| {
+        let state = probe.state.lock().unwrap();
+        if state.terminal == Some(TransferEventData::Cancelled) {
+            Fault::Cancelled
+        } else {
+            Fault::Core
         }
-        _ = tokio::time::sleep_until(deadline.into()) => {
-            // Watchdog cancellation never grants retry eligibility. Wait
-            // for cleanup rather than aborting the Core future.
-            probe.cancel.send_replace(true);
-            let _ = transfer.await;
-            Err(Fault::Timeout)
-        }
+    });
+    AttemptOutcome {
+        result,
+        interruption,
     }
 }
 
@@ -160,7 +227,7 @@ fn wait_release(root: &Path, deadline: Instant) -> Result<(), Fault> {
     wait_marker(root, "resume-release", deadline)
 }
 
-fn wait_marker(root: &Path, marker: &str, deadline: Instant) -> Result<(), Fault> {
+pub(super) fn wait_marker(root: &Path, marker: &str, deadline: Instant) -> Result<(), Fault> {
     while !root.join(marker).is_file() {
         if Instant::now() >= deadline {
             return Err(Fault::Timeout);
@@ -185,8 +252,16 @@ pub(super) fn receive(
     wire.tighten_deadline(deadline);
     let rt = runtime()?;
     let first = Arc::new(AttemptProbe::new(true));
-    let first_result = rt.block_on(attempt(config, ticket, limits, deadline, first.clone()));
-    if !matches!(first_result, Err(Fault::Cancelled)) {
+    let first_result = rt.block_on(attempt(
+        config,
+        ticket,
+        limits,
+        deadline,
+        first.clone(),
+        None,
+    ));
+    if first_result.interruption.is_some() || !matches!(first_result.result, Err(Fault::Cancelled))
+    {
         return Err(Fault::Evidence);
     }
     let first_id = first.terminal(TransferEventData::Cancelled)?;
@@ -209,10 +284,52 @@ pub(super) fn receive(
     // the signature nor this check can recall an already delivered Ticket.
     wire.resume_boundary()?;
     std::fs::write(config.root.join("resume-started"), b"one\n").map_err(io_error)?;
-    let second = Arc::new(AttemptProbe::new(false));
-    let result = rt.block_on(attempt(config, ticket, limits, deadline, second.clone()))?;
-    let second_id = second.terminal(TransferEventData::Completed)?;
-    if first_id == second_id || result.file_path != config.output().join(super::FILE_NAME) {
+    let mut probe = AttemptProbe::new(false);
+    if config.root.join("observe-resumed-progress").is_file() {
+        probe = probe.observe_resumed_progress(&config.root, verified);
+    }
+    let second = Arc::new(probe);
+    let outcome = rt.block_on(attempt(
+        config,
+        ticket,
+        limits,
+        deadline,
+        second.clone(),
+        Some(wire),
+    ));
+    let (second_id, terminal) = second.validated_terminal()?;
+    if first_id == second_id {
+        return Err(Fault::Evidence);
+    }
+    let result = match outcome.result {
+        Ok(result) if terminal == TransferEventData::Completed => result,
+        Ok(_) => return Err(Fault::Evidence),
+        Err(error) => {
+            // Do not infer Cancelled from control EOF or overwrite an actual
+            // Core failure. Test evidence must agree with the real event.
+            if config.root.join("observe-resumed-progress").is_file() {
+                let record = stopped_record(error, outcome.interruption, &terminal)
+                    .ok_or(Fault::Evidence)?;
+                if !config.root.join("resumed-progress").is_file() {
+                    return Err(Fault::Evidence);
+                }
+                let after = rt.block_on(inspect_partial(config, transfer))?;
+                if after <= verified {
+                    return Err(Fault::Evidence);
+                }
+                std::fs::write(
+                    config.root.join("resumed-stopped"),
+                    format!("{record}\n{after}\n"),
+                )
+                .map_err(io_error)?;
+            }
+            return Err(outcome
+                .interruption
+                .filter(|reason| *reason == Fault::Timeout)
+                .unwrap_or(error));
+        }
+    };
+    if result.file_path != config.output().join(super::FILE_NAME) {
         return Err(Fault::Evidence);
     }
     config.verify_output()?;
@@ -224,7 +341,42 @@ pub(super) fn receive(
     eprintln!(
         "pake_live_core_evidence mode=same_session_resume verified_cache_bytes={verified} core_attempts=2 terminal=completed"
     );
-    Ok(())
+    // Core has actually committed and cleaned up. An observed stop must
+    // suppress the completion receipt, not delete or relabel the output.
+    if let Some(reason) = outcome.interruption {
+        return Err(reason);
+    }
+    if config.root.join("hold-before-receipt").is_file() {
+        wait_marker(&config.root, "release-before-receipt", deadline)?;
+    }
+    wire.resume_boundary()
+}
+
+fn stopped_record(
+    error: Fault,
+    interruption: Option<Fault>,
+    terminal: &TransferEventData,
+) -> Option<&'static str> {
+    if interruption == Some(Fault::Timeout) {
+        return None;
+    }
+    match (error, terminal) {
+        (Fault::Cancelled, TransferEventData::Cancelled) if interruption == Some(Fault::Closed) => {
+            Some("control_cancelled")
+        }
+        (Fault::Core, TransferEventData::Failed { error })
+            if error.retryable
+                && matches!(
+                    error.code,
+                    TransferErrorCode::ConnectionFailed
+                        | TransferErrorCode::TransferInterrupted
+                        | TransferErrorCode::Timeout
+                ) =>
+        {
+            Some("transport_failed")
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn wait_ready(root: &Path, deadline: Instant) {
@@ -291,4 +443,79 @@ pub(super) fn verify_stopped(fixture: &Fixture, transfer: HashAndFormat) {
             .block_on(inspect_partial(&fixture.config(), transfer)),
         Ok(verified)
     );
+}
+
+pub(super) fn verify_interrupted_attempt(fixture: &Fixture, transfer: HashAndFormat, result: &str) {
+    let root = fixture.root();
+    assert!(root.join("resume-granted").is_file());
+    assert!(root.join("resume-started").is_file());
+    assert!(root.join("resumed-progress").is_file());
+    assert!(!root.join("resume-completed").exists());
+    let record = std::fs::read_to_string(root.join("resumed-stopped")).unwrap();
+    let mut lines = record.lines();
+    let terminal = lines.next().unwrap();
+    let after = lines.next().unwrap().parse::<u64>().unwrap();
+    assert!(lines.next().is_none());
+    match terminal {
+        "control_cancelled" => assert_eq!(result, "Err(Cancelled)"),
+        "transport_failed" => assert_eq!(result, "Err(Core)"),
+        _ => panic!("unexpected resumed terminal: {terminal}"),
+    }
+    assert!(after > verified_bytes(root));
+    assert_eq!(
+        runtime()
+            .unwrap()
+            .block_on(inspect_partial(&fixture.config(), transfer)),
+        Ok(after)
+    );
+}
+
+#[test]
+fn control_loss_requests_cooperative_cancel_and_preserves_settled_result() {
+    use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    // Configure while connected and synchronize on actual EOF.
+    client.set_read_timeout(Some(CORE_TIMEOUT)).unwrap();
+    server.shutdown(Shutdown::Write).unwrap();
+    assert_eq!(client.peek(&mut [0u8; 1]).unwrap(), 0);
+    let deadline = Instant::now() + CORE_TIMEOUT;
+    let wire = Wire::new(client, deadline).unwrap();
+    let (cancel, mut signal) = watch::channel(false);
+    let outcome = runtime().unwrap().block_on(settle_with_control(
+        async {
+            // A real resource owner may finish cleanup after cancellation.
+            signal.wait_for(|stop| *stop).await.unwrap();
+            "actual settled result"
+        },
+        &cancel,
+        deadline,
+        Some(&wire),
+    ));
+    assert_eq!(outcome, ("actual settled result", Some(Fault::Closed)));
+    assert!(*cancel.borrow());
+}
+
+#[test]
+fn completed_transfer_wins_over_simultaneously_ready_control_loss() {
+    use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    client.set_read_timeout(Some(CORE_TIMEOUT)).unwrap();
+    server.shutdown(Shutdown::Write).unwrap();
+    assert_eq!(client.peek(&mut [0u8; 1]).unwrap(), 0);
+    let deadline = Instant::now() + CORE_TIMEOUT;
+    let wire = Wire::new(client, deadline).unwrap();
+    let (cancel, _) = watch::channel(false);
+    let outcome = runtime().unwrap().block_on(settle_with_control(
+        async { "committed" },
+        &cancel,
+        deadline,
+        Some(&wire),
+    ));
+    assert_eq!(outcome, ("committed", None));
+    assert!(!*cancel.borrow());
+    assert_eq!(wire.resume_boundary(), Err(Fault::Closed));
 }

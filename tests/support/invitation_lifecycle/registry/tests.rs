@@ -467,3 +467,63 @@ fn resume_grant_linearizes_with_revoke_and_expiry_without_reopening_handoff() {
     assert_eq!(registry.grant_resume(&expired, later), Err(Error::Stale));
     assert_eq!(registry.grant_resume(&replacement, later), Ok(()));
 }
+
+#[test]
+fn resumed_completion_and_revocation_linearize_without_terminal_resurrection() {
+    for order in [Some(true), Some(false), None] {
+        let now = Instant::now();
+        let registry = registry(now);
+        register(&registry, 1, now);
+        let session = confirmed(&registry, 1, now);
+        registry.accept(&session, now).unwrap();
+        registry.grant_resume(&session, now).unwrap();
+
+        let (completed, revoked) = match order {
+            Some(true) => (
+                registry.complete_delivery(&session, now),
+                registry.revoke(id(1), now),
+            ),
+            Some(false) => {
+                let revoked = registry.revoke(id(1), now);
+                (registry.complete_delivery(&session, now), revoked)
+            }
+            None => {
+                let barrier = Barrier::new(2);
+                std::thread::scope(|scope| {
+                    let complete = scope.spawn(|| {
+                        barrier.wait();
+                        registry.complete_delivery(&session, now)
+                    });
+                    let revoke = scope.spawn(|| {
+                        barrier.wait();
+                        registry.revoke(id(1), now)
+                    });
+                    (complete.join().unwrap(), revoke.join().unwrap())
+                })
+            }
+        };
+        let terminal = match (completed, revoked) {
+            (Ok(()), Err(Error::Lifecycle(LifecycleError::Used))) => LifecycleError::Used,
+            (Err(Error::Lifecycle(LifecycleError::Revoked)), Ok(())) => LifecycleError::Revoked,
+            unexpected => panic!("nonlinear terminal outcomes: {unexpected:?}"),
+        };
+        if let Some(completion_first) = order {
+            assert_eq!(
+                terminal,
+                if completion_first {
+                    LifecycleError::Used
+                } else {
+                    LifecycleError::Revoked
+                }
+            );
+        }
+        assert_eq!(
+            registry.complete_delivery(&session, now),
+            Err(Error::Lifecycle(terminal))
+        );
+        assert_eq!(
+            registry.grant_resume(&session, now),
+            Err(Error::Lifecycle(terminal))
+        );
+    }
+}

@@ -118,3 +118,62 @@ fn same_session_resume_revocation_after_verified_grant_stops_second_core_call() 
         assert!(owner.close().unwrap().is_empty());
     }
 }
+
+fn assert_registry_revoked(owner: &ListenerOwner, context: &Context) {
+    assert_eq!(
+        owner
+            .sender
+            .registry
+            .revoke(context.invitation_id, Instant::now()),
+        Err(crate::lifecycle::registry::Error::Lifecycle(
+            crate::lifecycle::Error::Revoked
+        ))
+    );
+}
+
+#[test]
+fn same_session_resume_revocation_during_second_receive_preserves_partial_cache() {
+    for manifest in [false, true] {
+        let fixture = live::Fixture::new_resume(manifest);
+        fixture.observe_resumed_progress();
+        let mut owner = ListenerOwner::new(4).unwrap();
+        let (addr, context, mut child, deadline) = admit_resume(&mut owner, &fixture);
+        fixture.release_resume();
+        fixture.wait_resumed_progress(deadline);
+        assert!(!fixture.root().join("resume-completed").exists());
+        assert_eq!(owner.sender.workers.len(), 1);
+        assert!(!owner.sender.workers[0].handle.is_finished());
+        assert_eq!(owner.revoke(context.invitation_id), Ok(()));
+        assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Revoked)]);
+        let outcome = child.finish(deadline);
+        fixture.verify_resumed_interrupted(&outcome);
+        assert_registry_revoked(&owner, &context);
+        assert_replay_denied(&mut owner, addr);
+        assert!(owner.close().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn same_session_resume_revocation_after_core_commit_preserves_output_and_revoked_registry() {
+    for manifest in [false, true] {
+        let fixture = live::Fixture::new_resume(manifest);
+        fixture.hold_before_resume_receipt();
+        let mut owner = ListenerOwner::new(4).unwrap();
+        let (addr, context, mut child, deadline) = admit_resume(&mut owner, &fixture);
+        fixture.release_resume();
+        // A real completed Core result and verified export are observed
+        // before revocation. The original receipt has not been sent.
+        fixture.wait_resume_completed(deadline);
+        fixture.verify(true);
+        assert_eq!(owner.sender.workers.len(), 1);
+        assert!(!owner.sender.workers[0].handle.is_finished());
+        assert_eq!(owner.revoke(context.invitation_id), Ok(()));
+        assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Revoked)]);
+        fixture.release_resume_receipt();
+        assert_eq!(child.finish(deadline), "Err(Closed)");
+        fixture.verify_completed_but_revoked();
+        assert_registry_revoked(&owner, &context);
+        assert_replay_denied(&mut owner, addr);
+        assert!(owner.close().unwrap().is_empty());
+    }
+}

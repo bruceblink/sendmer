@@ -411,6 +411,47 @@ impl Fixture {
         resume::release_grant(self.root());
     }
 
+    pub(super) fn observe_resumed_progress(&self) {
+        std::fs::write(self.root().join("observe-resumed-progress"), b"observe\n").unwrap();
+    }
+
+    pub(super) fn wait_resumed_progress(&self, deadline: Instant) {
+        resume::wait_marker(self.root(), "resumed-progress", deadline)
+            .expect("actual resumed progress");
+    }
+
+    pub(super) fn hold_before_resume_receipt(&self) {
+        std::fs::write(self.root().join("hold-before-receipt"), b"hold\n").unwrap();
+    }
+
+    pub(super) fn wait_resume_completed(&self, deadline: Instant) {
+        resume::wait_marker(self.root(), "resume-completed", deadline)
+            .expect("actual completed resume");
+    }
+
+    pub(super) fn release_resume_receipt(&self) {
+        assert!(self.root().join("resume-completed").is_file());
+        std::fs::write(self.root().join("release-before-receipt"), b"continue\n").unwrap();
+    }
+
+    pub(super) fn verify_resumed_interrupted(&self, result: &str) {
+        let transfer = self
+            .probe
+            .as_ref()
+            .expect("resume fixture")
+            .verify_resume_sender(false);
+        resume::verify_interrupted_attempt(self, transfer, result);
+    }
+
+    pub(super) fn verify_completed_but_revoked(&self) {
+        self.probe
+            .as_ref()
+            .expect("resume fixture")
+            .verify_resume_sender(false);
+        resume::verify_completed(self);
+        self.verify(true);
+    }
+
     pub(super) fn verify_resumed(&self) {
         self.probe
             .as_ref()
