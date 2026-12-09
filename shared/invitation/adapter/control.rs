@@ -4,7 +4,7 @@
 //! workers, implicit listener or default approval.
 //! Optional Core composition owns preparation, one-shot delivery and receive.
 mod budget;
-#[cfg(feature = "core-transfer")]
+#[cfg(feature = "invitation")]
 pub mod prepare;
 mod wire;
 
@@ -20,7 +20,7 @@ use crate::invitation::{
     bootstrap::{HELLO_BYTES, OFFER_BYTES, Offer, PinnedOffer},
     short_code::ShortCode,
 };
-#[cfg(feature = "core-transfer")]
+#[cfg(feature = "invitation")]
 pub use budget::MAX_SHARES;
 use budget::{Budget, Resource};
 pub use budget::{KSF_BUDGET_KIB, MAX_CONNECTIONS, MAX_KSF_WORK};
@@ -44,11 +44,11 @@ pub enum ControlError {
     Frame,
     Io,
     State,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     Core,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     Cleanup,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     InvalidSource,
 }
 

@@ -13,10 +13,18 @@ use std::str::FromStr;
 use crate::{AddrInfoOptions, RelayModeOption};
 
 #[derive(Parser, Debug)]
-#[command(
-    version,
-    about,
-    after_help = "Examples:\n  sendmer send <PATH>\n  sendmer receive <TICKET>\n\nUse --help to show all options."
+#[command(version, about)]
+#[cfg_attr(
+    not(feature = "invitation"),
+    command(
+        after_help = "Examples:\n  sendmer send <PATH>\n  sendmer receive <TICKET>\n\nUse --help to show all options."
+    )
+)]
+#[cfg_attr(
+    feature = "invitation",
+    command(
+        after_help = "Examples:\n  sendmer send <PATH>\n  sendmer receive <TICKET>\n  sendmer invite --help (interactive single-file invitation)\n\nUse --help to show all options."
+    )
 )]
 pub struct Args {
     #[clap(subcommand)]

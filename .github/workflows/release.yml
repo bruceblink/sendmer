@@ -121,7 +121,7 @@ jobs:
       - name: Cargo doc tests
         run: cargo test --locked --doc --all-features
       - name: Cargo package
-        run: cargo package --locked --no-verify
+        run: cargo package --locked --all-features
       - name: Cargo test
         run: cargo test --locked --workspace --all-features --bins --tests --examples
       - name: Minimal and default feature validation
@@ -357,6 +357,8 @@ jobs:
           grep -Fqx "sendmer_version=$VERSION" "$NAME/BUILD-METADATA.txt"
           grep -Fqx "rust_target=$RUST_TARGET" "$NAME/BUILD-METADATA.txt"
           grep -Fqx "source_commit=$SOURCE_COMMIT" "$NAME/BUILD-METADATA.txt"
+          printf 'wordlist_notice=%s\n' "$(tr '\n' ' ' < shared/invitation/data/NOTICE.md)" >> "$NAME/BUILD-METADATA.txt"
+          grep -Eq '^wordlist_notice=.*Electronic Frontier Foundation' "$NAME/BUILD-METADATA.txt"
 
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "target/${RUST_TARGET}/release/${BIN_NAME}.exe" "$NAME/"
@@ -672,7 +674,7 @@ jobs:
               echo "${CRATE_NAME} ${CRATE_VERSION} already exists on crates.io, skip publish."
               ;;
             404)
-              cargo publish --locked
+              cargo publish --locked --all-features
               ;;
             *)
               echo "crates.io lookup for ${CRATE_NAME} ${CRATE_VERSION} returned HTTP ${HTTP_STATUS}"

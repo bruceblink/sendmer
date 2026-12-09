@@ -1000,6 +1000,25 @@ Rust 1.91 锁文件解析通过，完整 MSRV/原生 CI 与真实 Windows 控制
 33 个共享文件打包清单完整。默认特性单独复验与最终 Clippy 因本地 I/O 等待未完成；
 最新准确 head 的完整 CI 必须重新通过。上一 head 普通 CI 存在 Windows MSVC 恢复范围计数失败。
 
+**E13.1-A6 v0.14.0 根包正式 CLI 集成切片（候选，2026-12-09）**：
+根 sendmer 二进制通过可选 invitation 特性直接编译 shared/invitation 的同一实现，
+不依赖独立适配器包，不公开新的 crate-root 密码学 API，不形成 Cargo 循环。
+正式命令为 sendmer invite send 与 sendmer invite receive；在旧 CLI Tokio runtime、
+更新检查及 tracing 初始化之前分发。保留公开 Args/Commands 类型及旧 send/receive/recv/cache
+路径；未开启 invitation 时安全拒绝该命令。根默认 cli 与无默认特性保持不变，
+正式 all-features 发行构建包含邀请能力；Cargo 安装已有 --all-features 路径不变。
+独立 core-transfer 原特性名保留为兼容别名。共享终端实现、输入、退出码、
+真实 Core 交付、回执及已有恢复安全语义不变。
+根锁文件仅引入必要的已验证候选依赖，ctutils 因 crypto-bigint 要求由 0.4.3 升至 0.4.9；
+回退其他无关版本升级。发行质量门禁改为 all-features Cargo package 验证，
+原生 CI 验证正式二进制帮助与真实 POSIX 双终端交付；
+词表署名保留在帮助及 BUILD-METADATA.txt 的新增键中，不改变两成员归档契约。
+详见 [30-invitation-root-cli.md](30-invitation-root-cli.md)。
+Sprite 根二进制 97 项、进程 4 项、真实 sendmer invite 双终端及严格 Clippy 通过；
+实际 .crate 212 文件及包内 Rust 1.91 metadata 通过；根默认/最小实际复验和包内编译仍待完成。
+新路径签名恢复授权、生产参数审查、完整原生跨平台及发行演练继续开放；
+不冻结协议、更新正式版本或创建 Tag/Release。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

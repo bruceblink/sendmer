@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const MAX_CONNECTIONS: usize = 4;
-#[cfg(feature = "core-transfer")]
+#[cfg(feature = "invitation")]
 pub const MAX_SHARES: usize = 1;
 pub const KSF_BUDGET_KIB: u32 = 128 * 1024;
 pub const MAX_KSF_WORK: usize = (KSF_BUDGET_KIB / crate::invitation::KSF_MEMORY_KIB) as usize;
@@ -14,7 +14,7 @@ pub const MAX_KSF_WORK: usize = (KSF_BUDGET_KIB / crate::invitation::KSF_MEMORY_
 struct Counts {
     connections: usize,
     ksf: usize,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     shares: usize,
 }
 
@@ -28,17 +28,17 @@ pub(super) struct Budget {
 pub(super) enum Resource {
     Connection,
     Ksf,
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     Share,
 }
 
 impl Budget {
-    #[cfg(feature = "core-transfer")]
+    #[cfg(feature = "invitation")]
     pub(super) fn stop_flag(&self) -> Arc<AtomicBool> {
         self.closed.clone()
     }
 
-    #[cfg(all(test, feature = "core-transfer"))]
+    #[cfg(all(test, feature = "invitation"))]
     pub(super) fn shares(&self) -> usize {
         self.counts.lock().unwrap().shares
     }
@@ -64,7 +64,7 @@ impl Budget {
         let (count, max) = match resource {
             Resource::Connection => (&mut counts.connections, MAX_CONNECTIONS),
             Resource::Ksf => (&mut counts.ksf, MAX_KSF_WORK),
-            #[cfg(feature = "core-transfer")]
+            #[cfg(feature = "invitation")]
             Resource::Share => (&mut counts.shares, MAX_SHARES),
         };
         if *count >= max {
@@ -96,7 +96,7 @@ impl Drop for Lease<'_> {
             match self.resource {
                 Resource::Connection => counts.connections -= 1,
                 Resource::Ksf => counts.ksf -= 1,
-                #[cfg(feature = "core-transfer")]
+                #[cfg(feature = "invitation")]
                 Resource::Share => counts.shares -= 1,
             }
         }

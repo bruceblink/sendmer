@@ -100,7 +100,7 @@ def fields(sender):
 
 
 def sender_command(binary, root, ttl="120"):
-    return [binary, "send", "127.0.0.1:0", str(root / "payload.bin"),
+    return [*binary, "send", "127.0.0.1:0", str(root / "payload.bin"),
             "1024", "1024", ttl, "--direct"]
 
 
@@ -119,7 +119,7 @@ def exchange(binary, mode):
                 sender.type(b"ALLOW\r")
             if mode == "wrong-pin":
                 pin = ("0" if pin[0] != "0" else "1") + pin[1:]
-            with Terminal([binary, "receive", address, pin, str(output),
+            with Terminal([*binary, "receive", address, pin, str(output),
                            "1024", "--direct"]) as receiver:
                 receiver.expect(CODE)
                 entered = code
@@ -169,13 +169,13 @@ def cancelled_and_expired(binary):
 
 
 def main():
-    binary = str(Path(sys.argv[1]).resolve())
+    binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
     for mode in ["success", "empty", "sender-deny", "receiver-deny", "wrong-pin", "wrong-code"]:
         exchange(binary, mode)
         print(f"PASS {mode}", flush=True)
     cancelled_and_expired(binary)
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-input-") as tmp:
-        with Terminal([binary, "receive", "127.0.0.1:1", "12" * 32,
+        with Terminal([*binary, "receive", "127.0.0.1:1", "12" * 32,
                        tmp, "1024"]) as receiver:
             receiver.expect(CODE)
             receiver.type(b"\x03")

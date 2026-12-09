@@ -148,9 +148,9 @@ fn receive(args: ReceiveArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Out
     Ok(())
 }
 
-fn run(command: Command) -> Outcome {
+fn run(command: Command, program: &str, heading: &str) -> Outcome {
     if matches!(command, Command::Help) {
-        return terminal::message(args::HELP).map_err(Into::into);
+        return terminal::message(&args::help(program, heading)).map_err(Into::into);
     }
     if !terminal::interactive() {
         return Err(Failure::Terminal);
@@ -199,9 +199,15 @@ fn run(command: Command) -> Outcome {
     })
 }
 
-pub fn entry(input: impl IntoIterator<Item = std::ffi::OsString>) -> ExitCode {
+pub fn entry(
+    input: impl IntoIterator<Item = std::ffi::OsString>,
+    program: &str,
+    heading: &str,
+) -> ExitCode {
     let input: Vec<_> = input.into_iter().collect();
-    let result = args::parse(&input).ok_or(Failure::Usage).and_then(run);
+    let result = args::parse(&input)
+        .ok_or(Failure::Usage)
+        .and_then(|command| run(command, program, heading));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
