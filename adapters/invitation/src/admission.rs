@@ -89,6 +89,9 @@ impl AdmissionOwner {
         wall_ms: u64,
     ) -> Result<PublishedInvitation<'_>, AdmissionError> {
         let offer = PublishedOffer::new(wall_ms, ttl_ms, port)?;
+        let deadline = start
+            .checked_add(Duration::from_millis(ttl_ms))
+            .ok_or(AdmissionError::Expired)?;
         let code = ShortCode::generate()?;
         let publication = self.registry.register_owned(
             *offer.offer().invitation_id(),
@@ -101,6 +104,7 @@ impl AdmissionOwner {
             publication,
             offer,
             code,
+            deadline,
         })
     }
 
@@ -125,9 +129,14 @@ pub struct PublishedInvitation<'a> {
     publication: Publication,
     offer: PublishedOffer,
     code: ShortCode,
+    deadline: Instant,
 }
 
 impl PublishedInvitation<'_> {
+    pub(crate) const fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     pub const fn offer(&self) -> &Offer {
         self.offer.offer()
     }

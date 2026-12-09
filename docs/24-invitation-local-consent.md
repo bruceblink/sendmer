@@ -1,6 +1,6 @@
 # E13.1-A2 可信本地决策与一次性授权预留候选契约
 
-状态：未冻结独立库候选，待准确提交的完整跨平台 CI 与普通设计/代码审查。
+状态：PR #40 未冻结独立库候选已验收并 Rebase 合并。
 基线 PR #39 已验收并 Rebase 合并至 9be4ece01aef411e037380f8aa098591b756d1ef。
 合并前常规 CI 48264008401 20/20、PAKE CI 48264008541 4/4；
 合并后常规 CI 48265645553 20/20、PAKE CI 48265645448 4/4 均通过。
@@ -129,3 +129,15 @@ Git diff --check 均通过。
 
 当前准确提交完整常规 CI、原生扩展 PAKE CI 与普通设计/代码审查为合并条件。
 不放宽门禁，不发布版本。
+
+
+## 6. 合并验收（2026-12-09）
+
+最终 head c468f747f70d8ac9a827880b68c182e46f5eb72a 常规 CI 48269497138 20/20、
+PAKE CI 48269496880 4/4 通过。macOS job 148183384638、Windows job 148183385307
+独立库各 60/60、完整 PAKE 83 项通过、0 失败、2 项既有忽略。
+普通代码审查完成，[PR #40](https://github.com/bruceblink/sendmer/pull/40)
+Rebase 合并至 ee877a61cbbf95b662eb6e3dd10456a916b5c2c3，
+主线树 f20c9d9f455dad8ea9e95829922e3339b96e3eaf 与 Sprite 实测树一致。
+合并后常规 CI 48272457259 20/20、PAKE CI 48272457028 4/4 均通过。
+后续收敛至 v0.14.0 发行范围，见 [25-invitation-tcp-control.md](25-invitation-tcp-control.md)。

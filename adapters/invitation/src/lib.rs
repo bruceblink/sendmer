@@ -1,11 +1,12 @@
 //! Unfrozen invitation candidate. Cryptographic primitives and local
-//! bootstrap and local consent reservation; no network or Core access.
+//! bootstrap, local consent and bounded TCP control; no Core access.
 //! Not part of the default sendmer build and not a stable public API.
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
 
 pub mod admission;
 pub mod bootstrap;
+pub mod control;
 mod crypto;
 mod entropy;
 #[path = "../../../shared/invitation/lifecycle/mod.rs"]

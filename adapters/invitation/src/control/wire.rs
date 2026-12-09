@@ -1,0 +1,211 @@
+//! Fixed-size, ordered candidate TCP frames. No peer-sized allocation.
+//! A single owner controls the socket and its connection lease.
+use super::{
+    ControlError,
+    budget::{Budget, Lease},
+};
+use crate::bootstrap::{HELLO_BYTES, OFFER_BYTES};
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const MAGIC: &[u8; 4] = b"SMI3";
+const HEADER_BYTES: usize = 9;
+const POLL: Duration = Duration::from_millis(10);
+pub(super) const AUTH_WINDOW: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum Kind {
+    ReceiverShare = 1,
+    SenderShare = 2,
+    ReceiverMac = 3,
+    SenderMac = 4,
+    Ready = 5,
+    SenderApproval = 7,
+    ReceiverApproval = 8,
+    Summary = 9,
+    Offer = 13,
+    Hello = 14,
+}
+
+impl Kind {
+    const fn len(self) -> usize {
+        match self {
+            Self::ReceiverShare | Self::SenderShare => 129,
+            Self::ReceiverMac | Self::SenderMac => 32,
+            Self::Ready => 64,
+            Self::SenderApproval | Self::ReceiverApproval => 65,
+            Self::Summary => 12 + crate::admission::consent::SUMMARY_BYTES + crate::TAG_BYTES,
+            Self::Offer => OFFER_BYTES,
+            Self::Hello => HELLO_BYTES,
+        }
+    }
+
+    pub(super) fn header(self) -> [u8; HEADER_BYTES] {
+        let mut header = [0; HEADER_BYTES];
+        header[..4].copy_from_slice(MAGIC);
+        header[4] = self as u8;
+        header[5..].copy_from_slice(&(self.len() as u32).to_be_bytes());
+        header
+    }
+}
+
+pub(super) fn io_error(error: &io::Error) -> ControlError {
+    match error.kind() {
+        io::ErrorKind::TimedOut => ControlError::Timeout,
+        io::ErrorKind::UnexpectedEof
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::BrokenPipe
+        | io::ErrorKind::NotConnected => ControlError::Closed,
+        _ => ControlError::Io,
+    }
+}
+
+pub(super) struct Wire<'a> {
+    socket: TcpStream,
+    budget: &'a Budget,
+    publication_stop: Option<&'a AtomicBool>,
+    absolute: Instant,
+    phase: Instant,
+    _lease: Lease<'a>,
+}
+
+impl<'a> Wire<'a> {
+    pub(super) fn new(
+        socket: TcpStream,
+        budget: &'a Budget,
+        publication_stop: Option<&'a AtomicBool>,
+        lease: Lease<'a>,
+        absolute: Instant,
+        started: Instant,
+    ) -> Result<Self, ControlError> {
+        socket.set_nonblocking(true).map_err(|e| io_error(&e))?;
+        socket.set_nodelay(true).map_err(|e| io_error(&e))?;
+        let phase = absolute.min(
+            started
+                .checked_add(AUTH_WINDOW)
+                .ok_or(ControlError::Timeout)?,
+        );
+        let wire = Self {
+            socket,
+            budget,
+            publication_stop,
+            absolute,
+            phase,
+            _lease: lease,
+        };
+        wire.check()?;
+        Ok(wire)
+    }
+
+    pub(super) fn tighten(&mut self, deadline: Instant) {
+        self.absolute = self.absolute.min(deadline);
+        self.phase = self.phase.min(self.absolute);
+    }
+
+    pub(super) fn authenticated(&mut self) -> Result<(), ControlError> {
+        self.check()?;
+        self.phase = self.absolute;
+        Ok(())
+    }
+
+    fn remaining(&self) -> Result<Duration, ControlError> {
+        self.budget.check()?;
+        if self
+            .publication_stop
+            .is_some_and(|s| s.load(Ordering::Acquire))
+        {
+            return Err(ControlError::Revoked);
+        }
+        let left = self.phase.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            Err(ControlError::Timeout)
+        } else {
+            Ok(left)
+        }
+    }
+
+    pub(super) fn check(&self) -> Result<(), ControlError> {
+        self.remaining().map(|_| ())
+    }
+
+    fn wait(&self) -> Result<(), ControlError> {
+        std::thread::sleep(self.remaining()?.min(POLL));
+        Ok(())
+    }
+
+    fn read_exact(&mut self, mut out: &mut [u8]) -> Result<(), ControlError> {
+        while !out.is_empty() {
+            self.check()?;
+            match self.socket.read(out) {
+                Ok(0) => return Err(ControlError::Closed),
+                Ok(n) => out = &mut out[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.wait()?,
+                Err(e) => return Err(io_error(&e)),
+            }
+        }
+        self.check()
+    }
+
+    fn write_all(&mut self, mut data: &[u8]) -> Result<(), ControlError> {
+        while !data.is_empty() {
+            self.check()?;
+            match self.socket.write(data) {
+                Ok(0) => return Err(ControlError::Closed),
+                Ok(n) => data = &data[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.wait()?,
+                Err(e) => return Err(io_error(&e)),
+            }
+        }
+        self.check()
+    }
+
+    pub(super) fn read<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError> {
+        if N != kind.len() {
+            return Err(ControlError::Frame);
+        }
+        let mut header = [0; HEADER_BYTES];
+        self.read_exact(&mut header)?;
+        if header != kind.header() {
+            return Err(ControlError::Frame);
+        }
+        let mut body = [0; N];
+        self.read_exact(&mut body)?;
+        Ok(body)
+    }
+
+    pub(super) fn write(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError> {
+        if body.len() != kind.len() {
+            return Err(ControlError::Frame);
+        }
+        self.write_all(&kind.header())?;
+        self.write_all(body)
+    }
+
+    // Observe a disconnected peer or an unexpected next frame before
+    // returning a capability. No assertion about remote Registry state.
+    pub(super) fn boundary(&self) -> Result<(), ControlError> {
+        self.check()?;
+        loop {
+            match self.socket.peek(&mut [0; 1]) {
+                Ok(0) => return Err(ControlError::Closed),
+                Ok(_) => return Err(ControlError::Frame),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return self.check(),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => self.check()?,
+                Err(e) => return Err(io_error(&e)),
+            }
+        }
+    }
+}
+
+impl Drop for Wire<'_> {
+    fn drop(&mut self) {
+        let _ = self.socket.shutdown(Shutdown::Both);
+        // Socket field is dropped before the connection lease.
+    }
+}
