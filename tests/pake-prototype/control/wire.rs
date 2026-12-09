@@ -39,7 +39,16 @@ impl Fault {
             | io::ErrorKind::ConnectionAborted
             | io::ErrorKind::BrokenPipe
             | io::ErrorKind::NotConnected => Self::Closed,
-            _ => Self::Io,
+            _ => {
+                // Retain the unknown I/O classification, but record bounded
+                // platform diagnostics without an address or frame content.
+                eprintln!(
+                    "pake_live_core_evidence wire_io_error kind={:?} os={:?}",
+                    error.kind(),
+                    error.raw_os_error()
+                );
+                Self::Io
+            }
         }
     }
 }
