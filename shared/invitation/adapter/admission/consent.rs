@@ -3,7 +3,7 @@
 //! The trusted host supplies the actual UI decision. No default approval,
 //! network policy selector, application key, Ticket or Core handle is exposed.
 use super::{AdmissionError, Authenticated};
-use crate::{
+use crate::invitation::{
     ApprovalTranscript, Context, Error, Receiver, ReceiverPending, ReceiverStart, Sealed,
     bootstrap::{HELLO_BYTES, ReceiverAttempt, fingerprint},
     lifecycle::Party,
@@ -384,7 +384,7 @@ impl ReceiverAuthenticated {
         local_max_bytes: u64,
     ) -> Result<ReceiverConfirmation, AdmissionError> {
         check_deadline(self.deadline)?;
-        if sealed.ciphertext.len() != SUMMARY_BYTES + crate::TAG_BYTES {
+        if sealed.ciphertext.len() != SUMMARY_BYTES + crate::invitation::TAG_BYTES {
             return Err(Error::Summary.into());
         }
         let plaintext = self.receiver.open_summary(sealed)?;

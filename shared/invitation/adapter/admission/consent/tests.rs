@@ -1,6 +1,6 @@
 use super::*;
-use crate::admission::{AdmissionOwner, PublishedInvitation};
-use crate::bootstrap::PinnedOffer;
+use crate::invitation::admission::{AdmissionOwner, PublishedInvitation};
+use crate::invitation::bootstrap::PinnedOffer;
 
 const SUMMARY: FileSummary = FileSummary {
     size: 128 * 1024 + 13,
@@ -82,8 +82,8 @@ fn both_local_decisions_reserve_exactly_one_handoff() {
             .owner
             .registry
             .accept(&auth.session, Instant::now()),
-        Err(crate::lifecycle::registry::Error::Lifecycle(
-            crate::lifecycle::Error::Used
+        Err(crate::invitation::lifecycle::registry::Error::Lifecycle(
+            crate::invitation::lifecycle::Error::Used
         ))
     );
     authorization.abandon().unwrap();
@@ -217,7 +217,8 @@ fn revoke_or_expire_during_local_decision_cannot_authorize() {
         };
         let result = sender.decide(|_| {
             if expire {
-                let deadline = now + crate::lifecycle::DEFAULT_TTL + Duration::from_secs(1);
+                let deadline =
+                    now + crate::invitation::lifecycle::DEFAULT_TTL + Duration::from_secs(1);
                 let error = p
                     .owner
                     .registry
@@ -241,11 +242,11 @@ fn receiver_approval_after_authoritative_expiry_is_rejected() {
     let (sender, receiver) = confirmation(&p);
     let (a, sender) = sender.decide(allow).unwrap();
     let (b, _) = receiver.decide(&a, allow).unwrap();
-    let deadline = now + crate::lifecycle::DEFAULT_TTL + Duration::from_secs(1);
+    let deadline = now + crate::invitation::lifecycle::DEFAULT_TTL + Duration::from_secs(1);
     assert_eq!(
         p.owner.registry.revoke_owned(&p.publication, deadline),
-        Err(crate::lifecycle::registry::Error::Lifecycle(
-            crate::lifecycle::Error::Expired
+        Err(crate::invitation::lifecycle::registry::Error::Lifecycle(
+            crate::invitation::lifecycle::Error::Expired
         ))
     );
     assert!(matches!(

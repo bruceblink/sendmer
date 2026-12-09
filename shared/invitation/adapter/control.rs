@@ -8,7 +8,7 @@ mod budget;
 pub mod prepare;
 mod wire;
 
-use crate::{
+use crate::invitation::{
     Error, Sealed,
     admission::{
         AdmissionError, AdmissionOwner, Authenticated, PublishedInvitation,
@@ -299,7 +299,7 @@ impl<'a> SenderControl<'a> {
     ) -> Result<SenderReservation<'a>, ControlError> {
         self.check_live()?;
         let (sealed, sender) = self.auth.prepare_summary(summary)?;
-        let mut body = [0; 12 + SUMMARY_BYTES + crate::TAG_BYTES];
+        let mut body = [0; 12 + SUMMARY_BYTES + crate::invitation::TAG_BYTES];
         body[..12].copy_from_slice(&sealed.nonce);
         if sealed.ciphertext.len() != body.len() - 12 {
             return Err(ControlError::Frame);
@@ -333,7 +333,7 @@ impl<'a> ReceiverControl<'a> {
     ) -> Result<ReceiverReservation<'a>, ControlError> {
         let body = self
             .wire
-            .read::<{ 12 + SUMMARY_BYTES + crate::TAG_BYTES }>(Kind::Summary)?;
+            .read::<{ 12 + SUMMARY_BYTES + crate::invitation::TAG_BYTES }>(Kind::Summary)?;
         let sealed = Sealed {
             nonce: body[..12].try_into().map_err(|_| ControlError::Frame)?,
             ciphertext: body[12..].to_vec(),

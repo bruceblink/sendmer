@@ -4,7 +4,7 @@ use super::{
     ControlError,
     budget::{Budget, Lease},
 };
-use crate::bootstrap::{HELLO_BYTES, OFFER_BYTES};
+use crate::invitation::bootstrap::{HELLO_BYTES, OFFER_BYTES};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
@@ -42,7 +42,10 @@ impl Kind {
             #[cfg(feature = "core-transfer")]
             Self::Receipt => 64,
             Self::SenderApproval | Self::ReceiverApproval => 65,
-            Self::Summary => 12 + crate::admission::consent::SUMMARY_BYTES + crate::TAG_BYTES,
+            Self::Summary => {
+                12 + crate::invitation::admission::consent::SUMMARY_BYTES
+                    + crate::invitation::TAG_BYTES
+            }
             Self::Offer => OFFER_BYTES,
             Self::Hello => HELLO_BYTES,
         }
@@ -200,7 +203,7 @@ impl<'a> Wire<'a> {
 
     #[cfg(feature = "core-transfer")]
     pub(super) fn read_envelope(&mut self) -> Result<Vec<u8>, ControlError> {
-        use crate::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
+        use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         let mut header = [0; HEADER_BYTES];
         self.read_exact(&mut header)?;
         let len =
@@ -216,7 +219,7 @@ impl<'a> Wire<'a> {
 
     #[cfg(feature = "core-transfer")]
     pub(super) fn write_envelope(&mut self, body: &[u8]) -> Result<(), ControlError> {
-        use crate::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
+        use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         if !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&body.len()) {
             return Err(ControlError::Frame);
         }

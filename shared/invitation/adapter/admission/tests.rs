@@ -1,5 +1,5 @@
 use super::*;
-use crate::bootstrap::{PinnedOffer, ReceiverAttempt};
+use crate::invitation::bootstrap::{PinnedOffer, ReceiverAttempt};
 
 fn receiver(p: &PublishedInvitation<'_>) -> ReceiverAttempt {
     PinnedOffer::parse(&p.offer().encode(), &p.offer().fingerprint(), 0)
@@ -11,7 +11,7 @@ fn receiver(p: &PublishedInvitation<'_>) -> ReceiverAttempt {
 fn request<'a>(
     p: &'a PublishedInvitation<'_>,
     r: &ReceiverAttempt,
-) -> ([u8; 65], crate::ReceiverStart, Admitted<'a>) {
+) -> ([u8; 65], crate::invitation::ReceiverStart, Admitted<'a>) {
     let (pa, state) = r.start_pake(p.short_code()).unwrap();
     let sig = r.sign_share(&pa).unwrap();
     let permit = p.admit(&r.hello(), &pa, &sig).unwrap();

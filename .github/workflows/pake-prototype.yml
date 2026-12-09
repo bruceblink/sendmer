@@ -83,6 +83,18 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: tests/pake-prototype -> target
+      - name: Verify shared invitation sources are included in root package
+        if: runner.os == 'Linux' && matrix.rust == 'stable'
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files 'shared/invitation/**' | LC_ALL=C sort > "$RUNNER_TEMP/invitation-expected.txt"
+          cargo package --locked --list | LC_ALL=C sort > "$RUNNER_TEMP/invitation-package.txt"
+          comm -23 "$RUNNER_TEMP/invitation-expected.txt" "$RUNNER_TEMP/invitation-package.txt" > "$RUNNER_TEMP/invitation-missing.txt"
+          cat "$RUNNER_TEMP/invitation-missing.txt"
+          test ! -s "$RUNNER_TEMP/invitation-missing.txt"
+          ! grep -F 'adapters/invitation/' "$RUNNER_TEMP/invitation-package.txt"
       - name: Verify candidate library formatting
         working-directory: adapters/invitation
         run: cargo fmt --all -- --check

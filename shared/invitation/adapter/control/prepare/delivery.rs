@@ -2,7 +2,7 @@
 //!
 //! Receipt failure never removes or relabels successfully committed output.
 use super::{Outcome, POLL, PreparedReservation};
-use crate::control::{ControlError, ReceiverReservation, budget::Resource, wire::Kind};
+use crate::invitation::control::{ControlError, ReceiverReservation, budget::Resource, wire::Kind};
 use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveOptions, ReceiveResult};
 use tokio::sync::watch;
 

@@ -4,8 +4,8 @@
 //! No discovery, user-consent or admission policy.
 //! The explicit pin must come from a trusted local source; the network's
 //! self-reported fingerprint alone is never a trusted pin.
-use crate::short_code::{ShortCode, profile_bytes};
-use crate::{
+use crate::invitation::short_code::{ShortCode, profile_bytes};
+use crate::invitation::{
     ApprovalTranscript, Context, Error, Receiver, ReceiverStart, SenderStart, entropy, sign_proof,
     validate_share, verify_proof,
 };
@@ -267,7 +267,7 @@ impl ReceiverAttempt {
     /// Caller must hold the KSF admission permit; this is not authorization.
     pub fn start_pake(&self, code: &ShortCode) -> Result<(Vec<u8>, ReceiverStart), Error> {
         let w = code.scalar(&self.context)?;
-        crate::start_receiver(&self.context, &w)
+        crate::invitation::start_receiver(&self.context, &w)
     }
 
     pub const fn context(&self) -> &Context {
@@ -330,7 +330,7 @@ impl SenderAttempt<'_> {
     /// Caller must hold the KSF admission permit; this is not authorization.
     pub fn start_pake(&self, code: &ShortCode) -> Result<(Vec<u8>, SenderStart), Error> {
         let w = code.scalar(&self.context)?;
-        crate::start_sender(&self.context, &w)
+        crate::invitation::start_sender(&self.context, &w)
     }
 
     pub const fn context(&self) -> &Context {

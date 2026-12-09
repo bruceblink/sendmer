@@ -1,7 +1,7 @@
 //! Private one-shot delivery and original signed receipt binding.
 //! Only the typed Core composition may use these capabilities.
 use super::{AdmissionError, Authorized, FileSummary, ReceiverAuthorized, check_deadline};
-use crate::{
+use crate::invitation::{
     Context, Error, MAX_TICKET_PAYLOAD, Sealed, TAG_BYTES, bootstrap::ReceiverAttempt, verify_proof,
 };
 use pakery_core::crypto::Hash;
