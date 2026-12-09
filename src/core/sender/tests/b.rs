@@ -276,3 +276,60 @@ fn started_sender_emitter() -> TransferEventEmitter {
     emitter.emit_started(TransferPhase::Preparing);
     emitter
 }
+
+#[cfg(feature = "manifest")]
+#[tokio::test]
+async fn manifest_root_kind_change_rejected_before_router_start() {
+    let root = tempfile::tempdir().expect("source root");
+    let source = root.path().join("changed-root");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("one.bin"), b"one").unwrap();
+    let store = root.path().join("store");
+    let options = SendOptions {
+        relay_mode: RelayModeOption::Disabled,
+        manifest_mode: true,
+        ..Default::default()
+    };
+    let endpoint = prepare_endpoint(&options).await.unwrap();
+    let request = ShareRequest {
+        path: source,
+        entry_type: EntryType::File,
+        event_emitter: TransferEventEmitter::new(None, Role::Sender),
+        max_upload_rate_bytes_per_sec: None,
+        max_receivers: None,
+        max_files: NonZeroU64::new(1),
+        max_total_size_bytes: NonZeroU64::new(10),
+        max_import_memory_bytes: NonZeroU64::new(10),
+        manifest_mode: true,
+    };
+    let result = setup_data_sharing(endpoint, store.clone(), request).await;
+    assert!(
+        result.is_err(),
+        "actual directory must not be labelled file"
+    );
+    assert!(!store.exists(), "failed preparation must remove its store");
+}
+
+#[cfg(feature = "manifest")]
+#[tokio::test]
+async fn send_handle_counts_actual_tm1_payload_files_not_manifest_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("directory");
+    std::fs::create_dir_all(source.join("empty")).unwrap();
+    std::fs::write(source.join("one.bin"), b"one").unwrap();
+    std::fs::write(source.join("two.bin"), b"two").unwrap();
+    let handle = crate::send_handle(
+        source,
+        SendOptions {
+            relay_mode: RelayModeOption::Disabled,
+            manifest_mode: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(handle.entry_type(), EntryType::Directory);
+    assert_eq!(handle.file_count(), 2);
+    assert_eq!(handle.size(), 6);
+    handle.cancel().await.unwrap();
+}

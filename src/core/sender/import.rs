@@ -245,6 +245,7 @@ async fn build_collection_from_imports(
         temp_tag,
         file_count,
         size,
+        manifest_root_kind: None,
         _collection: collection,
     })
 }
@@ -314,6 +315,9 @@ pub(super) struct ImportedCollection {
     pub(super) temp_tag: TempTag,
     pub(super) file_count: u64,
     pub(super) size: u64,
+    // TM1 records the actual validated manifest root, independently of the
+    // source path's initial metadata.
+    pub(super) manifest_root_kind: Option<crate::core::types::EntryType>,
     _collection: Collection,
 }
 

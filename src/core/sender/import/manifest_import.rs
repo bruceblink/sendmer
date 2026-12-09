@@ -240,6 +240,10 @@ pub(super) async fn import_manifest(
         temp_tag,
         file_count,
         size,
+        manifest_root_kind: Some(match manifest.root.kind {
+            ManifestEntryKind::File => crate::core::types::EntryType::File,
+            ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
+        }),
         _collection: collection,
     })
 }

@@ -31,6 +31,7 @@ pub struct SendResult {
     pub hash: Hash,
     pub size: u64,
     pub entry_type: EntryType,
+    pub(crate) file_count: u64,
 
     // CRITICAL: These fields must be kept alive for the duration of the share
     pub(crate) router: iroh::protocol::Router, // Keeps the server running and protocols active
@@ -212,6 +213,12 @@ impl SendHandle {
     /// Return the imported payload size in bytes.
     pub const fn size(&self) -> u64 {
         self.inner.size
+    }
+
+    /// Return the number of regular payload files in the imported collection.
+    /// TM1 metadata/control entries are not counted.
+    pub const fn file_count(&self) -> u64 {
+        self.inner.file_count
     }
 
     /// Return whether the share represents a single file or a directory.
@@ -402,6 +409,7 @@ mod tests {
         assert_eq!(handle.ticket(), &expected_ticket);
         assert_eq!(handle.hash(), expected_hash);
         assert_eq!(handle.size(), expected_size);
+        assert_eq!(handle.file_count(), 1);
         assert_eq!(handle.entry_type(), expected_entry_type);
         handle.cancel().await.expect("cancel sender handle");
 

@@ -1,5 +1,5 @@
 //! Unfrozen invitation candidate. Cryptographic primitives and local
-//! bootstrap, local consent and bounded TCP control; no Core access.
+//! bootstrap, local consent, bounded TCP control and opt-in Core preparation.
 //! Not part of the default sendmer build and not a stable public API.
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
