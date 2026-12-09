@@ -6,7 +6,7 @@
 
 #[path = "control/mod.rs"]
 mod control;
-#[path = "../support/invitation_lifecycle/mod.rs"]
+#[path = "../../shared/invitation/lifecycle/mod.rs"]
 mod lifecycle;
 
 use pakery_core::crypto::{CpaceGroup, Hash};

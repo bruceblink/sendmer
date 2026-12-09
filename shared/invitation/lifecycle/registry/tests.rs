@@ -527,3 +527,5 @@ fn resumed_completion_and_revocation_linearize_without_terminal_resurrection() {
         );
     }
 }
+
+mod publication;

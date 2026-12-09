@@ -1,3 +1,3 @@
 //! Shared E13.1 executable lifecycle contract tests.
-#[path = "support/invitation_lifecycle/mod.rs"]
+#[path = "../shared/invitation/lifecycle/mod.rs"]
 mod lifecycle;

@@ -6,7 +6,8 @@
 //! self-reported fingerprint alone is never a trusted pin.
 use crate::short_code::{ShortCode, profile_bytes};
 use crate::{
-    Context, Error, ReceiverStart, SenderStart, entropy, sign_proof, validate_share, verify_proof,
+    Context, Error, Receiver, ReceiverStart, SenderStart, entropy, sign_proof, validate_share,
+    verify_proof,
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use pakery_core::crypto::Hash;
@@ -176,6 +177,12 @@ impl PublishedOffer {
     /// admission, freshness of a replayed attempt, or user authorization.
     pub fn bind_attempt(&self, hello: &[u8], now_ms: u64) -> Result<SenderAttempt<'_>, Error> {
         self.offer.check_time(now_ms)?;
+        self.bind_hello(hello)
+    }
+
+    // Only the local admission owner uses this parser without a wall clock.
+    // Its Registry supplies the authoritative monotonic deadline.
+    pub(crate) fn bind_hello(&self, hello: &[u8]) -> Result<SenderAttempt<'_>, Error> {
         if hello.len() != HELLO_BYTES {
             return Err(Error::Offer);
         }
@@ -258,6 +265,22 @@ impl ReceiverAttempt {
     pub fn sign_share(&self, pa: &[u8]) -> Result<[u8; 64], Error> {
         validate_share(pa)?;
         Ok(sign_proof(&self.key, &self.context, 1, &[pa]))
+    }
+
+    pub fn sign_ready(
+        &self,
+        confirmed: &Receiver,
+        pa: &[u8],
+        pb: &[u8],
+        ca: &[u8],
+        cb: &[u8],
+    ) -> Result<[u8; 64], Error> {
+        validate_share(pa)?;
+        validate_share(pb)?;
+        if ca.len() != 32 || cb.len() != 32 || !confirmed.matches_context(&self.context) {
+            return Err(Error::Identity);
+        }
+        Ok(sign_proof(&self.key, &self.context, 3, &[pa, pb, ca, cb]))
     }
 
     pub fn verify_sender_share(&self, pa: &[u8], pb: &[u8], signature: &[u8]) -> Result<(), Error> {

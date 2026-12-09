@@ -1,18 +1,19 @@
-//! E13.1 executable lifecycle contract. Test-only, not a PAKE implementation.
-//! Reusable test contract; callers must supply verified authentication outcomes.
-//! No Ticket, keys, network listener or public API is provided by this module.
+//! Shared internal invitation lifecycle and executable contract.
+//!
+//! Normal candidate uses publication and verified authentication only.
+//! Post-authentication handoff/receipt/retry transitions remain test-only.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-pub(crate) const DEFAULT_TTL: Duration = Duration::from_secs(600);
+pub const DEFAULT_TTL: Duration = Duration::from_secs(600);
 const MAX_TTL: Duration = Duration::from_secs(1800);
 const WINDOW: Duration = Duration::from_secs(60);
 const MAX_WINDOW_ATTEMPTS: usize = 5;
 const MAX_FAILURES: u8 = 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Attempt<I, P> {
+pub struct Attempt<I, P> {
     invitation: I,
     sequence: u8,
     peer: P,
@@ -27,42 +28,48 @@ enum State<I, P> {
         sender_confirmed: bool,
         receiver_confirmed: bool,
     },
+    #[cfg(test)]
     Accepted {
         session: Attempt<I, P>,
         active: bool,
     },
+    #[cfg(test)]
     Used,
     Expired,
     Revoked,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Error {
+pub enum Error {
     InvalidTtl,
     OutOfOrder,
     WrongSession,
     Busy,
     RateLimited,
     AuthenticationFailed,
+    #[cfg(test)]
     UserRejected,
+    #[cfg(test)]
     Used,
     Expired,
     Revoked,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
-pub(crate) enum Party {
+pub enum Party {
     Sender,
     Receiver,
 }
 
-// This is a trusted test input, not an assertion accepted from a remote peer.
+// Trusted local outcome only, never an assertion accepted from a remote peer.
 #[derive(Clone, Copy)]
-pub(crate) enum Authentication {
+pub enum Authentication {
     Verified,
     Failed,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 enum CoreOutcome {
     Completed,
@@ -71,7 +78,7 @@ enum CoreOutcome {
     Cancelled,
 }
 
-pub(crate) struct Invitation<I, P> {
+pub struct Invitation<I, P> {
     id: I,
     deadline: Instant,
     state: State<I, P>,
@@ -82,7 +89,7 @@ pub(crate) struct Invitation<I, P> {
 }
 
 impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
-    pub(crate) fn new(id: I, now: Instant, ttl: Duration) -> Result<Self, Error> {
+    pub fn new(id: I, now: Instant, ttl: Duration) -> Result<Self, Error> {
         if ttl.is_zero() || ttl > MAX_TTL {
             return Err(Error::InvalidTtl);
         }
@@ -102,6 +109,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     // tolerance can never extend this deadline.
     fn check(&mut self, now: Instant) -> Result<(), Error> {
         match self.state {
+            #[cfg(test)]
             State::Used => return Err(Error::Used),
             State::Expired => return Err(Error::Expired),
             State::Revoked => return Err(Error::Revoked),
@@ -115,7 +123,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
-    pub(crate) fn publish(&mut self, now: Instant) -> Result<(), Error> {
+    pub fn publish(&mut self, now: Instant) -> Result<(), Error> {
         self.check(now)?;
         if self.state != State::Created {
             return Err(Error::OutOfOrder);
@@ -124,9 +132,10 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
-    pub(crate) fn begin_auth(&mut self, now: Instant, peer: P) -> Result<Attempt<I, P>, Error> {
+    pub fn begin_auth(&mut self, now: Instant, peer: P) -> Result<Attempt<I, P>, Error> {
         self.check(now)?;
         match self.state {
+            #[cfg(test)]
             State::Accepted { .. } => return Err(Error::Used),
             State::Published => {}
             _ => return Err(Error::OutOfOrder),
@@ -157,7 +166,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(attempt)
     }
 
-    pub(crate) fn finish_auth(
+    pub fn finish_auth(
         &mut self,
         now: Instant,
         attempt: Attempt<I, P>,
@@ -187,7 +196,8 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         }
     }
 
-    pub(crate) fn confirm(
+    #[cfg(test)]
+    pub fn confirm(
         &mut self,
         now: Instant,
         session: Attempt<I, P>,
@@ -226,7 +236,8 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     // Models the one-time authorization to hand off a Ticket. Caller must hold
     // the sender's state lock for this whole transition. No actual Ticket is
     // produced, and a real implementation must also protect delivery failure.
-    pub(crate) fn accept(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn accept(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
         self.check(now)?;
         let State::Authenticated {
             session: current,
@@ -253,11 +264,8 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
-    pub(crate) fn fail_handoff(
-        &mut self,
-        now: Instant,
-        session: Attempt<I, P>,
-    ) -> Result<(), Error> {
+    #[cfg(test)]
+    pub fn fail_handoff(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
         self.check(now)?;
         let State::Accepted {
             session: current,
@@ -273,6 +281,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
+    #[cfg(test)]
     fn finish_core(
         &mut self,
         now: Instant,
@@ -305,6 +314,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
 
     // Only the original authenticated session may retry its existing in-memory
     // Ticket after an allowed result. This never authorizes another handoff.
+    #[cfg(test)]
     fn retry(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
         self.check(now)?;
         let State::Accepted {
@@ -327,7 +337,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
-    pub(crate) fn revoke(&mut self, now: Instant) -> Result<(), Error> {
+    pub fn revoke(&mut self, now: Instant) -> Result<(), Error> {
         self.check(now)?;
         self.pending = None;
         self.state = State::Revoked;
@@ -335,7 +345,7 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     }
 }
 
-pub(crate) mod registry;
+pub mod registry;
 
 #[cfg(test)]
 mod tests;

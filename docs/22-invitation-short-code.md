@@ -1,6 +1,6 @@
 # E13.1-A1 固定词表、六词生成与规范化候选契约
 
-状态：未冻结独立候选；待当前准确提交的完整跨平台 CI 与普通设计/代码审查。
+状态：PR #38 未冻结独立候选已验收并 Rebase 合并。
 基线 PR #37 已验收并 Rebase 合并至 0627d42dabb30a950f8cf831aa38aafd94eaa962。
 合并前常规 CI 48248893540 20/20、PAKE CI 48248893637 4/4；
 合并后常规 CI 48251790231 20/20、PAKE CI 48251790220 4/4 均通过。
@@ -125,3 +125,15 @@ Rust 1.99.1、Rust 1.91.0 独立库均 14 项通过、0 失败、0 忽略，
     cargo clippy --locked --manifest-path tests/pake-prototype/Cargo.toml --all-targets -- -D warnings
 
 不降低原门禁，不发布版本。
+
+
+## 6. 合并验收（2026-12-09）
+
+最终候选 head 9d58d10e67f8c04697c9c39a56577335db714649 的常规 CI
+48254717292 20/20、扩展 PAKE CI 48254717320 4/4 均通过。
+macOS job 148133469619 独立库 14/14、完整 PAKE 80 项通过、0 失败、2 项既有忽略。
+普通代码审查完成，[PR #38](https://github.com/bruceblink/sendmer/pull/38)
+已 Rebase 合并至 fdffa3884a7af904485ee25150340dd91d114ab4，
+主线树 5efbba35a035c5c79e5805e703f10003a2d75712 与 Sprite 实测树一致。
+合并后常规 CI 48258750274 20/20、PAKE CI 48258750335 4/4 均通过。
+下一切片见 [23-invitation-monotonic-admission.md](23-invitation-monotonic-admission.md)。
