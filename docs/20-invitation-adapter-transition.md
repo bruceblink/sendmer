@@ -1,6 +1,6 @@
 # E13.1-A 生产邀请适配器迁移评估与 KSF 资源实测
 
-状态：隔离评估候选，待当前提交的适用 CI 与普通代码/设计审查。
+状态：PR #36 隔离评估已完成合并前验收并 Rebase 合并；合并后 macOS 重放检查存在待修复阻塞。
 不是生产协议冻结、正式适配器发布或 E13.1 最终验收。
 基线：PR #35 合并后的 main 40f4021d95d3ae569979bd98a6aca1428cd8a057。
 合并前常规 CI 48235952037 20/20、PAKE CI 48235952128 4/4；
@@ -185,3 +185,23 @@ Sprite 手工采样 15/15；完整隔离 PAKE 80 项通过、0 失败、2 项 ig
 根生产源码、依赖、锁文件、API、协议、资源上限及超时均未修改。
 未重新执行完整 Sprite 根工作区；当前候选普通 CI、原生 PAKE CI（包括 MSRV、
 macOS、Windows）、普通代码/设计审查为合并门禁。未发布版本。
+
+
+## 8. 合并验收及主线复验（2026-12-09）
+
+最终 head 235fcafb30451a3536fbc3f045868aed6da06f76 的常规 CI
+48241124771 20/20、PAKE CI 48241125022 4/4 通过。
+四个原生 PAKE Job 均为 80 项通过、0 失败、2 项忽略；手工资源采样 15/15
+及原始 JSON SHA-256 已核验，普通设计/代码审查完成。
+[PR #36](https://github.com/bruceblink/sendmer/pull/36) Rebase 合并至
+24e34a0bf32ce1abfa056cbbd2e8f1f4c717606e，主线树
+3c8bbb8e283fdc7e9b9fc78949d4730131e72872 与 Sprite 实测树一致。
+
+合并后常规 CI 48244021459 20/20；PAKE CI 48244021525 首轮 macOS job
+148097914122 在 receiver cancellation 后 replay 检查中失败，复跑
+148104435365 在正常 resume 的 replay 检查中失败。
+两次均为实际单次非阻塞 poll 返回空 admissions，预期一个 Authorization 拒绝，
+并未观察到未经授权的准入成功。单次连接返回不能保证下一次非阻塞 accept 已就绪。
+不能将主线标记为绿色或仅以反复复跑代替修复。下一候选统一有界同连接等待，
+保持准确拒绝、EOF 和原绝对期限，需在新 head 取得 macOS 原生及完整 CI 成功证据。
+详见 [21-invitation-bootstrap-candidate.md](21-invitation-bootstrap-candidate.md)。

@@ -38,12 +38,7 @@ fn targeted_revocation_preserves_other_admitted_worker_and_route_tombstone() {
         context_b.invitation_id
     );
 
-    let replay = connect(a);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
-    );
-    assert_closed(replay);
+    assert_replay_denied(&mut owner, a, Instant::now() + DEADLINE);
     let (old_context, old_key, _) = fixture(1);
     assert_eq!(
         owner.bind_route(old_context, old_key, None),
@@ -93,12 +88,7 @@ fn targeted_revocation_of_consumed_invitation_keeps_route_closed() {
         owner.revoke(context.invitation_id),
         Err(Fault::Authorization)
     );
-    let replay = connect(a);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
-    );
-    assert_closed(replay);
+    assert_replay_denied(&mut owner, a, Instant::now() + DEADLINE);
     assert!(owner.close().unwrap().is_empty());
 }
 
@@ -128,12 +118,7 @@ fn targeted_revocation_fails_closed_when_registry_is_already_terminal() {
     assert!(*owner.sender.workers[0].stop.borrow());
     assert_closed(parked);
     assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Revoked)]);
-    let replay = connect(a);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
-    );
-    assert_closed(replay);
+    assert_replay_denied(&mut owner, a, Instant::now() + DEADLINE);
     assert!(owner.close().unwrap().is_empty());
 }
 
@@ -234,12 +219,7 @@ fn concurrent_core_revocation(manifest: bool) {
         ))
     );
 
-    let replay = connect(a);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
-    );
-    assert_closed(replay);
+    assert_replay_denied(&mut owner, a, deadline);
     assert!(owner.close().unwrap().is_empty());
 }
 

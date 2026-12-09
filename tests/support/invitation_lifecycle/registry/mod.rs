@@ -8,7 +8,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-pub(crate) const KSF_MEMORY_KIB: u32 = 64 * 1024;
+// The dependency-free candidate reservation is shared with the normal
+// invitation library without linking crypto into the root test target.
+#[path = "../../../../shared/invitation/parameters.rs"]
+mod parameters;
+pub(crate) use parameters::KSF_MEMORY_KIB;
 type Id = [u8; 16];
 type Peer = ([u8; 32], [u8; 16]);
 type Lifecycle = Invitation<Id, Peer>;
