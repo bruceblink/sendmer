@@ -1,6 +1,6 @@
-use super::RECEIVE_TEMP_DIR_PREFIX;
 use super::errors::receive_failure;
 use super::shutdown::{close_receive_endpoint, remove_temp_receive_dir};
+use super::{RECEIVE_TEMP_DIR_PREFIX, entry::ReceiveFileExpectation};
 use crate::core::events::{TransferErrorCode, TransferPhase, TransferSessionId};
 use crate::core::options::{
     MAX_LEGACY_COLLECTION_ITEMS, ReceiveLimits, ReceiveOptions, ReceiveRetryPolicy,
@@ -24,6 +24,7 @@ pub(super) struct ReceiveContext {
     pub(super) db: Store,
     pub(super) retry_policy: ReceiveRetryPolicy,
     pub(super) limits: ReceiveLimits,
+    pub(super) expected: Option<ReceiveFileExpectation>,
     #[cfg(feature = "persistent-recovery")]
     pub(super) cache_lease: Option<ReceiveCacheLease>,
     pub(super) active_staging_dir: Option<PathBuf>,
@@ -48,6 +49,7 @@ impl ReceiveContext {
         ticket: BlobTicket,
         options: &ReceiveOptions,
         limits: ReceiveLimits,
+        expected: Option<ReceiveFileExpectation>,
         session_id: TransferSessionId,
     ) -> anyhow::Result<Self> {
         options.retry_policy.validate().map_err(|error| {
@@ -97,6 +99,7 @@ impl ReceiveContext {
             db,
             retry_policy: options.retry_policy,
             limits,
+            expected,
             #[cfg(feature = "persistent-recovery")]
             cache_lease: storage.cache_lease,
             active_staging_dir: None,

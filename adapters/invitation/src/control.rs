@@ -1,8 +1,8 @@
 //! Bounded manual-address TCP control for the independent invitation adapter.
 //!
 //! The caller owns scheduling and must use one service owner. No detached
-//! workers, implicit listener, default approval or Ticket handoff.
-//! Optional Core preparation has its own joined resource owner.
+//! workers, implicit listener or default approval.
+//! Optional Core composition owns preparation, one-shot delivery and receive.
 mod budget;
 #[cfg(feature = "core-transfer")]
 pub mod prepare;
@@ -352,7 +352,8 @@ impl<'a> ReceiverControl<'a> {
 }
 
 /// The original control connection and authorization remain owned together.
-/// No bearer Ticket or actual delivery is available in this slice.
+/// The lower-level reservation exposes no bearer Ticket. Only the prepared
+/// Core composition can execute the consuming handoff.
 pub struct SenderReservation<'a> {
     authorization: Authorized<'a>,
     wire: Wire<'a>,

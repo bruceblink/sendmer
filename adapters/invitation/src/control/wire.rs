@@ -27,6 +27,8 @@ pub(super) enum Kind {
     SenderApproval = 7,
     ReceiverApproval = 8,
     Summary = 9,
+    #[cfg(feature = "core-transfer")]
+    Receipt = 10,
     Offer = 13,
     Hello = 14,
 }
@@ -37,6 +39,8 @@ impl Kind {
             Self::ReceiverShare | Self::SenderShare => 129,
             Self::ReceiverMac | Self::SenderMac => 32,
             Self::Ready => 64,
+            #[cfg(feature = "core-transfer")]
+            Self::Receipt => 64,
             Self::SenderApproval | Self::ReceiverApproval => 65,
             Self::Summary => 12 + crate::admission::consent::SUMMARY_BYTES + crate::TAG_BYTES,
             Self::Offer => OFFER_BYTES,
@@ -192,6 +196,36 @@ impl<'a> Wire<'a> {
         let mut body = [0; N];
         self.read_exact(&mut body)?;
         Ok(body)
+    }
+
+    #[cfg(feature = "core-transfer")]
+    pub(super) fn read_envelope(&mut self) -> Result<Vec<u8>, ControlError> {
+        use crate::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
+        let mut header = [0; HEADER_BYTES];
+        self.read_exact(&mut header)?;
+        let len =
+            u32::from_be_bytes(header[5..].try_into().map_err(|_| ControlError::Frame)?) as usize;
+        if &header[..4] != MAGIC || header[4] != 6 || !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&len)
+        {
+            return Err(ControlError::Frame);
+        }
+        let mut body = vec![0; len];
+        self.read_exact(&mut body)?;
+        Ok(body)
+    }
+
+    #[cfg(feature = "core-transfer")]
+    pub(super) fn write_envelope(&mut self, body: &[u8]) -> Result<(), ControlError> {
+        use crate::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
+        if !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&body.len()) {
+            return Err(ControlError::Frame);
+        }
+        let mut header = [0; HEADER_BYTES];
+        header[..4].copy_from_slice(MAGIC);
+        header[4] = 6;
+        header[5..].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        self.write_all(&header)?;
+        self.write_all(body)
     }
 
     pub(super) fn write(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError> {

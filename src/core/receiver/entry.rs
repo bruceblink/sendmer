@@ -90,12 +90,63 @@ pub async fn receive_with_limits_and_cancellation(
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<ReceiveResult> {
+    receive_internal(&ticket_str, options, limits, None, app_handle, cancellation).await
+}
+
+/// Expectation for exactly one approved TM1 regular file.
+///
+/// Check the approved root and payload size before payload transfer and
+/// again before atomic export. No expectation is inferred from a remote
+/// receipt or a local file path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceiveFileExpectation {
+    pub root_hash: [u8; 32],
+    pub size: u64,
+}
+
+pub async fn receive_expected_file(
+    ticket_str: &str,
+    options: ReceiveOptions,
+    expected: ReceiveFileExpectation,
+    app_handle: AppHandle,
+    cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<ReceiveResult> {
+    let limits = ReceiveLimits {
+        max_files: std::num::NonZeroU64::new(1),
+        // ReceiveLimits uses nonzero caps; exact size below also covers zero.
+        max_total_size_bytes: std::num::NonZeroU64::new(expected.size.max(1)),
+    };
+    receive_internal(
+        ticket_str,
+        options,
+        limits,
+        Some(expected),
+        app_handle,
+        cancellation,
+    )
+    .await
+}
+
+async fn receive_internal(
+    ticket_str: &str,
+    options: ReceiveOptions,
+    limits: ReceiveLimits,
+    expected: Option<ReceiveFileExpectation>,
+    app_handle: AppHandle,
+    cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<ReceiveResult> {
     let event_emitter = TransferEventEmitter::new(app_handle, Role::Receiver);
     event_emitter.emit_started(TransferPhase::Preparing);
     let mut cancellation = cancellation;
-    let (mut context, output_dir) =
-        prepare_receive_context(&ticket_str, &options, limits, &cancellation, &event_emitter)
-            .await?;
+    let (mut context, output_dir) = prepare_receive_context(
+        ticket_str,
+        &options,
+        limits,
+        expected,
+        &cancellation,
+        &event_emitter,
+    )
+    .await?;
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
     if cancellation_requested(cancellation.as_ref()) || ctrl_c_requested(ctrl_c.as_mut()).await {
@@ -122,6 +173,7 @@ async fn prepare_receive_context(
     ticket_str: &str,
     options: &ReceiveOptions,
     limits: ReceiveLimits,
+    expected: Option<ReceiveFileExpectation>,
     cancellation: &Option<tokio::sync::watch::Receiver<bool>>,
     event_emitter: &TransferEventEmitter,
 ) -> anyhow::Result<(ReceiveContext, PathBuf)> {
@@ -158,6 +210,21 @@ async fn prepare_receive_context(
             return Err(error);
         }
     };
+    if let Some(expected) = expected
+        && (!cfg!(feature = "manifest")
+            || ticket.hash().as_bytes() != &expected.root_hash
+            || ticket.hash_and_format().format != iroh_blobs::BlobFormat::HashSeq)
+    {
+        let error = receive_failure(
+            anyhow::anyhow!("ticket does not match approved TM1 file"),
+            TransferErrorCode::RemoteRejected,
+            TransferPhase::Metadata,
+            false,
+            "ticket does not match approved TM1 file",
+        );
+        emit_receive_failed(event_emitter, &error);
+        return Err(error);
+    }
     info!(
         hash = %ticket.hash(),
         relay_addrs = ticket.addr().relay_urls().count(),
@@ -183,14 +250,21 @@ async fn prepare_receive_context(
         event_emitter.emit_cancelled();
         return Err(transfer_cancelled_error());
     }
-    let mut context =
-        match ReceiveContext::prepare(ticket, options, limits, event_emitter.session_id()).await {
-            Ok(context) => context,
-            Err(error) => {
-                emit_receive_failed(event_emitter, &error);
-                return Err(error);
-            }
-        };
+    let mut context = match ReceiveContext::prepare(
+        ticket,
+        options,
+        limits,
+        expected,
+        event_emitter.session_id(),
+    )
+    .await
+    {
+        Ok(context) => context,
+        Err(error) => {
+            emit_receive_failed(event_emitter, &error);
+            return Err(error);
+        }
+    };
     if cancellation_requested(cancellation.as_ref()) || ctrl_c_requested(ctrl_c.as_mut()).await {
         let error = finalize_failed_receive(
             transfer_cancelled_error(),

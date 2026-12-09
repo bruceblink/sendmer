@@ -303,6 +303,11 @@ impl ReceiverAttempt {
         Ok(sign_proof(&self.key, &self.context, 3, &[pa, pb, ca, cb]))
     }
 
+    #[cfg(feature = "core-transfer")]
+    pub(crate) fn sign_receipt(&self, parts: &[&[u8]]) -> [u8; 64] {
+        sign_proof(&self.key, &self.context, 6, parts)
+    }
+
     pub fn verify_sender_share(&self, pa: &[u8], pb: &[u8], signature: &[u8]) -> Result<(), Error> {
         validate_share(pa)?;
         validate_share(pb)?;

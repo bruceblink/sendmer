@@ -157,7 +157,8 @@ async fn classify_inner(
     let collection = Collection::load(context.ticket.hash(), &*store).await?;
     let ((hash, size), entries) = manifest_mapping(&collection, sizes)?;
     let bytes = bounded_blob(context, hash, size, MAX_MANIFEST_BYTES as u64).await?;
-    validate_mapping(entries, &bytes)?;
+    let manifest = validate_mapping(entries, &bytes)?;
+    validate_expected_file(context, &manifest)?;
     plan.total_files -= 1;
     plan.payload_size -= size;
     plan.manifest_children = 1;
@@ -198,7 +199,10 @@ fn manifest_mapping<'a>(
     Ok((reserved, entries))
 }
 
-fn validate_mapping(mut entries: PayloadSizes<'_>, bytes: &[u8]) -> anyhow::Result<()> {
+fn validate_mapping(
+    mut entries: PayloadSizes<'_>,
+    bytes: &[u8],
+) -> anyhow::Result<TransferManifest> {
     let manifest = TransferManifest::from_json_bytes(bytes)?;
     for payload in manifest
         .entries
@@ -211,6 +215,21 @@ fn validate_mapping(mut entries: PayloadSizes<'_>, bytes: &[u8]) -> anyhow::Resu
         );
     }
     anyhow::ensure!(entries.is_empty(), "unexpected collection payload");
+    Ok(manifest)
+}
+
+pub(super) fn validate_expected_file(
+    context: &ReceiveContext,
+    manifest: &TransferManifest,
+) -> anyhow::Result<()> {
+    if let Some(expected) = context.expected {
+        anyhow::ensure!(
+            manifest.root.kind == crate::core::manifest::ManifestEntryKind::File
+                && manifest.entries.len() == 1
+                && manifest.total_payload_size()? == expected.size,
+            "received manifest does not match the approved single file"
+        );
+    }
     Ok(())
 }
 

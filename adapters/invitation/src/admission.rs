@@ -271,7 +271,7 @@ impl<'a> AwaitingReady<'a> {
             publication: self.admitted.publication,
             context: context.clone(),
             session,
-            sender: self.sender,
+            sender: Some(self.sender),
             transcript: ApprovalTranscript {
                 pa: self.admitted.pa,
                 pb: self.pb,
@@ -288,7 +288,7 @@ pub struct Authenticated<'a> {
     publication: &'a PublishedInvitation<'a>,
     context: Context,
     session: Session,
-    sender: Sender,
+    sender: Option<Sender>,
     transcript: ApprovalTranscript,
 }
 

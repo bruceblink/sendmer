@@ -949,8 +949,29 @@ Sprite Core 定向回归 9/9、独立库 Core 组合 76/76 通过；
 lint-only 修订后根及独立默认/组合严格 Clippy、格式、157 文件规模、设计和 actionlint 通过。
 详见 [26-invitation-core-preparation.md](26-invitation-core-preparation.md)。
 本轮不等待远端 CI，仍须最新 head 原生 CI 与普通审查；
-下一步完成绑定原 share 的一次性加密交付、
-真实接收和结算，然后完成正式 CLI 与发行组合；遵守第 0 节发行范围。
+PR #41 第二个 head 1bc6b903773b29c9e417fc9f76742c8075a42c13 的扩展 PAKE CI
+48281992528 已通过；常规 CI 48281992460 在下一切片开始时仍在执行。
+继续在同一候选分支提交，不等待旧 CI，不放宽最新 head 合并条件。
+
+**E13.1-A3 v0.14.0 一次性交付、实际单文件接收与签名回执切片（候选，2026-12-09）**：
+仅原 PreparedReservation 可请求唯一 Core worker 序列化同一实际 SendHandle 的 Ticket，
+消耗原 PAKE 应用密钥并在原 TCP 连接发送一次加密 envelope；不暴露裸 Ticket，
+不接受宿主任意拼接的 Ticket，不提供第二次发放。帧种类 6 使用有界长度，
+解析头部后才分配最多 4124 字节；种类 10 为固定 64 字节回执。
+Core 新增 receive_expected_file 及 ReceiveFileExpectation，先校验批准的根 hash/HashSeq，
+在下载载荷前强制 TM1 有界认证元数据分类，核对实际单普通文件、恰好批准字节数
+（包括零字节），并在原子导出前对已缓存/下载 manifest 再验证。
+接收端共享每服务一个 Core 操作许可，监测原控制连接和期限，停止时请求 watch
+取消并等待实际 Core 结算。只有真实成功返回才签回执，绑定原 Context、
+摘要、双方签名决策和原 envelope SHA-256；发送方验证后消费原授权，再关闭并 join
+同一 provider。缺失/伪造回执消费而非重新授权；已成功导出的结果与回执状态分开返回，
+不删除已提交输出、不伪造取消。仍未接入新路径的签名恢复许可或正式 CLI。
+详见 [27-invitation-file-delivery.md](27-invitation-file-delivery.md)。
+Sprite 最终组合 80 项通过、0 失败、1 项子进程专用忽略入口，默认独立库 71/71；
+真实独立进程正常/空文件、错根/错大小、伪造/未送达回执及超长 envelope 回归通过。
+根/独立库严格 Clippy、根无默认特性、格式、160 文件规模及设计门禁通过。
+最新 head 完整常规及扩展原生 CI 仍需验收。本轮推送后不等待远端 CI；
+下一步收敛新路径恢复许可与实际 CLI/发行集成，遵守第 0 节 v0.14.0 发行范围。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

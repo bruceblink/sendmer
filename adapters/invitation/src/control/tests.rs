@@ -350,3 +350,20 @@ fn receiver_ksf_is_held_through_real_request_until_owner_stops() {
     });
     assert_eq!(receiver.budget.usage(), (0, 0));
 }
+
+#[cfg(feature = "core-transfer")]
+#[test]
+fn oversized_ticket_envelope_is_rejected_before_body_read() {
+    let owner = ControlOwner::new().unwrap();
+    let published = listen(&owner);
+    let mut peer = TcpStream::connect(published.local_addr()).unwrap();
+    let mut incoming = accept(&published);
+    let mut header = Kind::Hello.header();
+    header[4] = 6;
+    header[5..].copy_from_slice(&u32::MAX.to_be_bytes());
+    peer.write_all(&header).unwrap();
+    assert!(matches!(
+        incoming.wire.read_envelope(),
+        Err(ControlError::Frame)
+    ));
+}
