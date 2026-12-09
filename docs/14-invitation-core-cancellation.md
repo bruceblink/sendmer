@@ -1,0 +1,85 @@
+# E13.1-A 已授权真实 Core 会话取消联动候选契约
+
+状态：隔离测试候选，尚待当前提交的跨平台 CI 与普通审查。
+基线为 PR #29 Rebase 合并后的主线 82e321b58db0f5fc14d0fe93daa37328212cc28f，
+合并后常规 CI 48206397366 20/20、PAKE CI 48206397358 4/4 均通过。
+
+## 1. 适用范围
+
+复用已有 ListenerOwner、SenderOwner、Registry、Gate、SMI3 及 Core 公开 API。
+可信本地测试配置可为预配路由关联真实合成文件分享；接收者仍需通过密码认证、
+双方确认及一次性授权，解密真实 Ticket 并校验摘要中的根 hash、文件数和精确载荷大小，
+才能调用 receive_with_limits_and_cancellation。不得从网络输入选择本地文件或取消策略。
+
+正常真实 Ticket fixture 仍使用 131,085 字节，精确配额不变。
+取消场景另用固定合成文件 2,097,165 字节、128 KiB/s 上传速率和独立有界重试配置，
+文件配额仍为 1，字节配额严格等于此合成文件长度；不扩大任何生产资源限制。
+不修改生产 Core、公开 API、根项目依赖、锁文件、PAKE 算法或 SMI3 帧。
+
+## 2. 取消与资源所有权
+
+接收端持有本地 watch 取消发送端，并向现有 Core 公开接口传入接收端。
+本地截止时间到达时请求协作取消并等待 Core 返回，不直接丢弃 receive future。
+若 Core 已赢得完成竞争并成功导出，则保留其真实成功结果；不宣称固定的硬关闭时限。
+本切片的动态测试覆盖实际部分传输后的主动取消，不独立宣称截止时间竞争已经穷尽验证。
+
+发送方关闭 ListenerOwner 时先停止监听、关闭 Registry、shutdown 控制 socket 并 join。
+在实际交付后、等待签名回执的发送工作收到关闭错误，调用既有 Share.finish(false)，
+实际执行 SendHandle.cancel。发送方不能以控制 TCP 关闭代替 Core 资源回收。
+接收方主动取消通过现有 Core cleanup 返回错误，不产生成功回执；发送工作随后取消分享。
+发送方关闭时不替独立接收进程伪造主动取消，接收者必须观察真实传输失败。
+没有新增网络取消帧，不宣称已经交付的 bearer Ticket 可被从远端回收。
+单邀请定向撤销、独立接收进程主动取消信号的生产传播、KSF 抢占及发送准备阶段取消
+仍须独立设计。当前仅验证受控接收方取消、发送方整体关闭以及被拒绝的再次交付。
+
+## 3. 真实验证设计与初次失败
+
+最初将发送方和接收方置于同一进程的两个线程，实际出现 ConnectionFailed / Connecting，
+两项测试均未达到部分进度并失败。源码 src/core/transport/identity.rs 说明默认 Core
+端点身份在一个进程中复用。该失败没有通过扩大超时、放宽断言或改变生产身份机制掩盖。
+修正后沿用既有子进程 fixture 入口，接收进程通过私有 stdin 获取预固定的测试上下文与
+合成签名密钥，不接收 Ticket 或生产秘密，并清除 IROH_SECRET 环境覆盖。
+发送所有者仍由父进程独占管理。受控本地目录的 progress/terminal 文件只记录测试证据，
+不传递 bearer Ticket，不作为生产控制或安全凭证。
+
+每种 Legacy/TM1 模式分别验证：
+
+- 接收端在观察到 processed >= 256 KiB 且未完成时发起本地 watch 取消，
+  真实接收结果为 Cancelled；发送方关闭实际分享，且同一邀请重新连接被拒绝。
+- 发送方在接收端达到实际部分进度后关闭所有者并 join，
+  实际发送方终态为 Cancelled；独立接收方观察到可重试的传输失败，
+  不请求接收方主动取消。Sprite 本次失败类别为 TransferInterrupted / Transferring。
+
+每个场景检查发送/接收终态数量与类别，输出目录为空，持久缓存 manifest.json、
+blobs.db 保留，prune 观察到 1 个保留条目、0 个活动条目，并按实际发送根 hash 重开 FsStore。
+断言数据未完整、已下载字节至少 128 KiB、缺失请求不同于全量请求，再显式关闭重开的 Store。
+这里的持久范围检查不是恢复后完整导出测试，也不声称物理断电持久性或独立发送目录删除实测。
+
+## 4. Sprite 实测证据
+
+2026-12-09，sendmer-shutdown-20261126，Linux x86_64 / Rust 1.99.1：
+
+- 修正后新增测试 2/2，共四个真实场景。
+- 新增测试连续三轮复验，各轮 2/2，共 12/12 场景通过。
+- 完整隔离 PAKE 专项 56 项通过、0 失败、1 项原有子进程入口 ignored。
+- 专项严格 Clippy、主项目及专项 Rustfmt、Rust 1.91.0 专项 Rustfmt、代码规模门禁
+  （130 文件，600/120 限制）、5 项门禁自测、4 个邀请样本与 1 个指纹向量、diff --check 通过。
+
+日志 SHA-256：
+
+- 首次修正后成功：ef023cdcbe630c376fa25fea5b8d7b32f6755167f55fb0196724590d38aa91ab
+- 复验 1：c07baef086fc19c5897d11071d04f9984036a4b27213af1ebae375631729641e
+- 复验 2：7b432d6675106714c2e9abe065994104f9fca86fb6f7eee20799398ca31fdfe7
+- 复验 3：c6bcfe82fdf784c417b65495d4b25632c9ad8d68e73a1a71320afafdf703eaa6
+- 完整专项：cd3f18ffda615ab233e9a12804b63b03c958d61e5c17fae1422b0ed2304b30ef
+- 专项 Clippy：80bcc134396ce914d20d4d59a1839f9363780526fa7cf92ff9cf7572d4eaa8d1
+
+复验命令：
+
+    cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange listener_live_core_ -- --nocapture
+    cargo test --locked --manifest-path tests/pake-prototype/Cargo.toml --test exchange -- --nocapture
+    cargo clippy --locked --manifest-path tests/pake-prototype/Cargo.toml --all-targets -- -D warnings
+
+根项目源码、测试、依赖与锁文件不变，未将旧主线的完整工作区本机测试冒称为本候选重跑。
+Rust 1.91 原生测试及其他平台、当前候选常规/专项 CI 与普通审查仍为合并门禁。
+不引入生产监听器、网络洪泛实验、资源基准或发行版本；不得跳过测试。

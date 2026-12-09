@@ -38,7 +38,7 @@ impl Drop for Process {
 
 impl Process {
     fn spawn(
-        listener: &TcpListener,
+        address: std::net::SocketAddr,
         role: Role,
         context: &Context,
         seed: &[u8; 32],
@@ -55,10 +55,7 @@ impl Process {
                 "--test-threads=1",
             ])
             .env("SENDMER_PAKE_TEST_PEER", role.name())
-            .env(
-                "SENDMER_PAKE_TEST_ADDRESS",
-                listener.local_addr().unwrap().to_string(),
-            )
+            .env("SENDMER_PAKE_TEST_ADDRESS", address.to_string())
             .env(
                 "SENDMER_PAKE_TEST_WRONG_PASSWORD",
                 if wrong_password { "1" } else { "0" },
@@ -66,7 +63,7 @@ impl Process {
             .env("SENDMER_PAKE_TEST_LOCAL_POLICY", policy.name())
             .env(
                 "SENDMER_PAKE_TEST_TRANSFER",
-                fixture.map_or("fixture", |f| if f.manifest { "tm1" } else { "legacy" }),
+                fixture.map_or("fixture", live::Fixture::transfer_mode),
             )
             .env(
                 "SENDMER_PAKE_TEST_ROOT",
@@ -434,7 +431,7 @@ fn run_case(
         Policy::Allow
     };
     let mut sender = Process::spawn(
-        &sender_listener,
+        sender_listener.local_addr().unwrap(),
         Role::Sender,
         &context,
         &b_seed,
@@ -443,7 +440,7 @@ fn run_case(
         fixture,
     );
     let mut receiver = Process::spawn(
-        &receiver_listener,
+        receiver_listener.local_addr().unwrap(),
         Role::Receiver,
         &receiver_context,
         &a_seed,

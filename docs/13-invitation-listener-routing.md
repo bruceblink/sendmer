@@ -1,6 +1,6 @@
 # E13.1-A 有界本地监听与可信邀请路由候选契约
 
-状态：隔离测试候选。基线为 PR #28 Rebase 合并后的主线
+状态：PR #29 隔离测试候选已完成验收并 Rebase 合并；生产监听器仍未完成。原基线为 PR #28 Rebase 合并后的主线
 f9d580ced3ff7888e86b1276de9b65352bd65389。基线验收见
 [12-invitation-sender-workers.md](12-invitation-sender-workers.md)。
 
@@ -65,5 +65,12 @@ Git diff --check 均通过。日志 SHA-256：
 
 计时为测试框架本次报告的运行时间，不是性能基准。根项目源码、测试、依赖和锁文件不变；
 根工作区 313 项通过属于 PR #28 基线实测，不冒称本候选重新执行。
-本候选 Rust 1.91 原生编译及非 Linux 平台验收以当前准确提交的 GitHub CI 为准。
-合并前核验基线主线两套 CI、当前候选常规 CI 和 PAKE CI 以及普通代码审查。
+原候选 head 8ca6b9099e047e93a4b7ceb19ad7ba83bffb3d34 的
+[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48204816314) 20/20、
+[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/48204816082) 4/4 通过，
+普通代码审查完成。[PR #29](https://github.com/bruceblink/sendmer/pull/29) 已 Rebase 合并至
+82e321b58db0f5fc14d0fe93daa37328212cc28f，主线代码树与 Sprite 实测树相同。
+合并后[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48206397366) 20/20、
+[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/48206397358) 4/4 通过。
+后续已授权真实 Core 会话取消联动见
+[14-invitation-core-cancellation.md](14-invitation-core-cancellation.md)。
