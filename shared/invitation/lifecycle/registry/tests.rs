@@ -264,6 +264,10 @@ fn registry_accept_is_atomic_and_retry_never_reopens_handoff() {
     let registry = registry(now);
     register(&registry, 1, now);
     let session = confirmed(&registry, 1, now);
+    assert_eq!(
+        registry.check_accepted(&session, now),
+        Err(Error::Lifecycle(LifecycleError::WrongSession))
+    );
     std::thread::scope(|scope| {
         let a = scope.spawn(|| registry.accept(&session, now));
         let b = scope.spawn(|| registry.accept(&session, now));
@@ -271,15 +275,25 @@ fn registry_accept_is_atomic_and_retry_never_reopens_handoff() {
         assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
         assert!(results.contains(&Err(Error::Lifecycle(LifecycleError::Used))));
     });
+    assert_eq!(registry.check_accepted(&session, now), Ok(()));
     registry
         .finish_core(&session, now, CoreOutcome::RetryableFailure)
         .unwrap();
+    assert_eq!(
+        registry.check_accepted(&session, now),
+        Err(Error::Lifecycle(LifecycleError::WrongSession))
+    );
     registry.retry(&session, now).unwrap();
+    assert_eq!(registry.check_accepted(&session, now), Ok(()));
     assert_eq!(
         registry.accept(&session, now),
         Err(Error::Lifecycle(LifecycleError::Used))
     );
     registry.complete_delivery(&session, now).unwrap();
+    assert_eq!(
+        registry.check_accepted(&session, now),
+        Err(Error::Lifecycle(LifecycleError::Used))
+    );
     assert_eq!(
         registry.complete_delivery(&session, now),
         Err(Error::Lifecycle(LifecycleError::Used))

@@ -176,30 +176,21 @@ impl<'a> Consent<'a> {
         }
     }
 
-    fn parts<'b>(&'b self, decision: &'b [u8], previous: &'b [u8]) -> [&'b [u8]; 7] {
+    fn proof_transcript(&self) -> sendmer_invitation::ApprovalTranscript {
         let t = &self.transcript;
-        [
-            &t.pa,
-            &t.pb,
-            &t.ca,
-            &t.cb,
-            &self.summary,
-            decision,
-            previous,
-        ]
+        sendmer_invitation::ApprovalTranscript::from_parts(&t.pa, &t.pb, &t.ca, &t.cb)
+            .expect("bounded fixture transcript")
     }
 
     fn signed(&self, key: &SigningKey, purpose: u8, allow: bool, previous: &[u8]) -> [u8; 65] {
-        let mut frame = [0; 65];
-        frame[0] = u8::from(allow);
-        let signature = sign(
+        self.proof_transcript().sign_approval(
             key,
             self.context,
             purpose,
-            &self.parts(&frame[..1], previous),
-        );
-        frame[1..].copy_from_slice(&signature);
-        frame
+            self.summary.as_slice().try_into().unwrap(),
+            allow,
+            previous,
+        )
     }
 
     fn verify(
@@ -209,17 +200,29 @@ impl<'a> Consent<'a> {
         frame: &[u8],
         previous: &[u8],
     ) -> Result<bool, Fault> {
-        if frame.len() != 65 || frame[0] > 1 {
-            return Err(Fault::Frame);
+        let expected = match purpose {
+            4 => &self.context.sender_id,
+            5 => &self.context.receiver_id,
+            _ => return Err(Fault::Identity),
+        };
+        if public != expected {
+            return Err(Fault::Identity);
         }
-        verify(
-            public,
-            self.context,
-            purpose,
-            &self.parts(&frame[..1], previous),
-            &frame[1..],
-        )?;
-        Ok(frame[0] == 1)
+        self.proof_transcript()
+            .verify_approval(
+                self.context,
+                purpose,
+                self.summary.as_slice().try_into().unwrap(),
+                frame,
+                previous,
+            )
+            .map_err(|error| {
+                if error == sendmer_invitation::Error::ApprovalFrame {
+                    Fault::Frame
+                } else {
+                    Fault::Identity
+                }
+            })
     }
 }
 

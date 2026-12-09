@@ -2,9 +2,10 @@
 //!
 //! A permit reserves capacity until its worker finishes or drops it, not
 //! merely until the corresponding invitation expires or is revoked.
-use super::{Attempt, Authentication, Error as LifecycleError, Invitation, State, WINDOW};
 #[cfg(test)]
-use super::{CoreOutcome, Party};
+use super::CoreOutcome;
+use super::Party;
+use super::{Attempt, Authentication, Error as LifecycleError, Invitation, State, WINDOW};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -315,7 +316,6 @@ impl Registry {
         result.map_err(Into::into)
     }
 
-    #[cfg(test)]
     pub fn confirm(
         &self,
         session: &Session,
@@ -328,12 +328,10 @@ impl Registry {
         })
     }
 
-    #[cfg(test)]
     pub fn accept(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.with_session(session, now, Lifecycle::accept)
     }
 
-    #[cfg(test)]
     pub fn fail_handoff(&self, session: &Session, now: Instant) -> Result<(), Error> {
         self.with_session(session, now, Lifecycle::fail_handoff)
     }
@@ -422,6 +420,19 @@ impl Registry {
         let result = entry.invitation.revoke(now);
         drop(inner);
         result.map_err(Into::into)
+    }
+
+    pub fn check_accepted(&self, session: &Session, now: Instant) -> Result<(), Error> {
+        self.with_session(session, now, |invite, now, attempt| {
+            invite.check(now)?;
+            match invite.state {
+                State::Accepted {
+                    session,
+                    active: true,
+                } if session == attempt => Ok(()),
+                _ => Err(LifecycleError::WrongSession),
+            }
+        })
     }
 
     pub fn check_authenticated(&self, session: &Session, now: Instant) -> Result<(), Error> {

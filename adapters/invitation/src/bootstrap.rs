@@ -6,8 +6,8 @@
 //! self-reported fingerprint alone is never a trusted pin.
 use crate::short_code::{ShortCode, profile_bytes};
 use crate::{
-    Context, Error, Receiver, ReceiverStart, SenderStart, entropy, sign_proof, validate_share,
-    verify_proof,
+    ApprovalTranscript, Context, Error, Receiver, ReceiverStart, SenderStart, entropy, sign_proof,
+    validate_share, verify_proof,
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use pakery_core::crypto::Hash;
@@ -140,6 +140,16 @@ pub struct PublishedOffer {
 }
 
 impl PublishedOffer {
+    pub(crate) fn approval(
+        &self,
+        context: &Context,
+        transcript: &ApprovalTranscript,
+        summary: &[u8; 32],
+        allow: bool,
+    ) -> [u8; 65] {
+        transcript.sign_approval(&self.key, context, 4, summary, allow, &[])
+    }
+
     pub fn new(now_ms: u64, ttl_ms: u64, port: u16) -> Result<Self, Error> {
         Self::new_with(now_ms, ttl_ms, port, entropy::os_fill)
     }
@@ -244,6 +254,16 @@ pub struct ReceiverAttempt {
 }
 
 impl ReceiverAttempt {
+    pub(crate) fn approval(
+        &self,
+        transcript: &ApprovalTranscript,
+        summary: &[u8; 32],
+        allow: bool,
+        previous: &[u8; 65],
+    ) -> [u8; 65] {
+        transcript.sign_approval(&self.key, &self.context, 5, summary, allow, previous)
+    }
+
     /// Caller must hold the KSF admission permit; this is not authorization.
     pub fn start_pake(&self, code: &ShortCode) -> Result<(Vec<u8>, ReceiverStart), Error> {
         let w = code.scalar(&self.context)?;

@@ -1,9 +1,9 @@
 //! Local publication and authentication ownership candidate.
 //!
-//! No listener, user-confirmation action, Ticket handoff, or Core access.
+//! No listener, Ticket handoff or Core access.
 //! A KSF permit stays in the actual authentication state until settlement.
 use crate::{
-    Context, Error, Sender, SenderPending,
+    ApprovalTranscript, Context, Error, Sender, SenderPending,
     bootstrap::{Offer, PublishedOffer, SenderAttempt},
     lifecycle::{
         Authentication, DEFAULT_TTL, Error as LifecycleError,
@@ -21,6 +21,8 @@ pub enum AdmissionError {
     RateLimited,
     Expired,
     Revoked,
+    Rejected,
+    Used,
     Closed,
     State,
 }
@@ -41,6 +43,8 @@ impl From<RegistryError> for AdmissionError {
             | RegistryError::Lifecycle(LifecycleError::RateLimited) => Self::RateLimited,
             RegistryError::Lifecycle(LifecycleError::Expired) => Self::Expired,
             RegistryError::Lifecycle(LifecycleError::Revoked) => Self::Revoked,
+            RegistryError::Lifecycle(LifecycleError::UserRejected) => Self::Rejected,
+            RegistryError::Lifecycle(LifecycleError::Used) => Self::Used,
             RegistryError::Closed => Self::Closed,
             _ => Self::State,
         }
@@ -258,7 +262,13 @@ impl<'a> AwaitingReady<'a> {
             publication: self.admitted.publication,
             context: context.clone(),
             session,
-            _sender: self.sender,
+            sender: self.sender,
+            transcript: ApprovalTranscript {
+                pa: self.admitted.pa,
+                pb: self.pb,
+                ca: self.ca,
+                cb: self.cb,
+            },
         })
     }
 }
@@ -269,7 +279,8 @@ pub struct Authenticated<'a> {
     publication: &'a PublishedInvitation<'a>,
     context: Context,
     session: Session,
-    _sender: Sender,
+    sender: Sender,
+    transcript: ApprovalTranscript,
 }
 
 impl Authenticated<'_> {
@@ -287,6 +298,8 @@ impl Drop for Authenticated<'_> {
         let _ = self.publication.revoke();
     }
 }
+
+pub mod consent;
 
 #[cfg(test)]
 mod tests;
