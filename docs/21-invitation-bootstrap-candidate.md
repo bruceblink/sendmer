@@ -1,6 +1,6 @@
 # E13.1-A1 独立密码协商与邀请 bootstrap 候选契约
 
-状态：未冻结独立库候选；待当前准确提交的完整 CI、普通设计/代码审查。
+状态：PR #37 未冻结独立库候选已完成验收并 Rebase 合并；未结束 A1。
 不代表生产适配器、生产密码参数冻结或 E13.1-A1 全部结束。
 基线 PR #36 已完成合并前 20/20 常规 CI、4/4 PAKE CI 和普通审查，
 Rebase 合并至 24e34a0bf32ce1abfa056cbbd2e8f1f4c717606e。
@@ -167,3 +167,17 @@ same_session_resume_reuses_original_ticket_and_persisted_cache
 后续 A1 继续完成真实 eff_large_v1 词表、无偏生成及规范化、绑定参数版本；
 再按迁移方案评审 Registry 单调 deadline、可信确认及资源所有者。
 不得仅凭本库通过启用生产邀请、开放端口、接受真实 Ticket、发布版本或结束 E13.1。
+
+
+## 7. 合并验收（2026-12-09）
+
+最终候选 head 888ff7573de39eed23d84a399568067ef0888f0e 的常规 CI
+48248893540 20/20、扩展 PAKE CI 48248893637 4/4 均通过。
+macOS job 148114103892 独立库 8/8、完整 PAKE 80 项通过、0 失败、2 项既有忽略，
+原两处重放检查均通过。普通设计/代码审查完成，
+[PR #37](https://github.com/bruceblink/sendmer/pull/37) 已 Rebase 合并至
+0627d42dabb30a950f8cf831aa38aafd94eaa962。
+远端主线树 363eee30d557c24f8ddab20b4f88ec558dda4927 与 Sprite 实测树一致。
+合并后常规 CI 48251790231 20/20、PAKE CI 48251790220 4/4 均通过。
+下一切片固定 EFF 词表、生成及规范化，将未冻结 91 字节 offer 迁移为
+含版本描述符的 128 字节候选，见 [22-invitation-short-code.md](22-invitation-short-code.md)。

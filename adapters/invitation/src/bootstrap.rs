@@ -4,16 +4,19 @@
 //! No discovery, user-consent or admission policy.
 //! The explicit pin must come from a trusted local source; the network's
 //! self-reported fingerprint alone is never a trusted pin.
-use crate::{Context, Error, entropy, sign_proof, validate_share, verify_proof};
+use crate::short_code::{ShortCode, profile_bytes};
+use crate::{
+    Context, Error, ReceiverStart, SenderStart, entropy, sign_proof, validate_share, verify_proof,
+};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
 
 const OFFER_DOMAIN: &[u8] = b"sendmer/invitation-offer/v1\0";
 const FINGERPRINT_DOMAIN: &[u8] = b"sendmer/invitation-fingerprint/v1";
-const PROFILE: [u8; 5] = [0, 1, 0, 1, 1]; // schema, P256 suite, short-code mode
+const PROFILE: [u8; 5] = [0, 2, 0, 1, 1]; // offer schema, P256 suite, short-code mode
 const MAX_TTL_MS: u64 = 1_800_000;
-pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2;
+pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2 + 37;
 pub const HELLO_BYTES: usize = 16 + 32 + 32;
 
 const fn uuid_v4(mut id: [u8; 16]) -> [u8; 16] {
@@ -60,7 +63,7 @@ impl Offer {
             return Err(Error::Offer);
         }
         let fields = bytes.strip_prefix(OFFER_DOMAIN).ok_or(Error::Offer)?;
-        if fields[..5] != PROFILE {
+        if fields[..5] != PROFILE || fields[63..] != profile_bytes() {
             return Err(Error::Offer);
         }
         let offer = Self {
@@ -85,6 +88,7 @@ impl Offer {
         out.extend_from_slice(&self.expires_at_ms.to_be_bytes());
         out.extend_from_slice(&self.sender_id);
         out.extend_from_slice(&self.control_port.to_be_bytes());
+        out.extend_from_slice(&profile_bytes());
         out
     }
 
@@ -233,6 +237,12 @@ pub struct ReceiverAttempt {
 }
 
 impl ReceiverAttempt {
+    /// Caller must hold the KSF admission permit; this is not authorization.
+    pub fn start_pake(&self, code: &ShortCode) -> Result<(Vec<u8>, ReceiverStart), Error> {
+        let w = code.scalar(&self.context)?;
+        crate::start_receiver(&self.context, &w)
+    }
+
     pub const fn context(&self) -> &Context {
         &self.context
     }
@@ -269,6 +279,12 @@ pub struct SenderAttempt<'a> {
 }
 
 impl SenderAttempt<'_> {
+    /// Caller must hold the KSF admission permit; this is not authorization.
+    pub fn start_pake(&self, code: &ShortCode) -> Result<(Vec<u8>, SenderStart), Error> {
+        let w = code.scalar(&self.context)?;
+        crate::start_sender(&self.context, &w)
+    }
+
     pub const fn context(&self) -> &Context {
         &self.context
     }

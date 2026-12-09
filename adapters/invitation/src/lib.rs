@@ -10,6 +10,7 @@ mod entropy;
 #[path = "../../../shared/invitation/parameters.rs"]
 mod parameters;
 mod proof;
+pub mod short_code;
 
 pub use crypto::{
     CONTEXT_DOMAIN, Context, Error, MAX_SUMMARY_PAYLOAD, MAX_TICKET_PAYLOAD, Receiver,

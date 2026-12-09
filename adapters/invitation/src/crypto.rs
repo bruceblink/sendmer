@@ -70,8 +70,9 @@ pub enum Error {
 }
 
 // Candidate KSF parameters, not a finalized production profile. The input
-// represents already-normalized synthetic test words; wordlist and normalization
-// are not implemented. Use the library's reduction, not custom curve math.
+// represents already-normalized bytes. Use ShortCode with the typed bootstrap
+// entry for the wordlist-bound candidate; this primitive preserves old fixture
+// vectors. Use the library's reduction, not custom curve math.
 pub fn password_scalar(password: &[u8], context: &Context) -> Result<Zeroizing<Scalar>, Error> {
     if password.is_empty() || password.len() > 256 {
         return Err(Error::Password);
