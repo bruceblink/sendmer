@@ -1,6 +1,6 @@
 # E13.1-A2 本地发布所有者、单调期限与认证准入候选契约
 
-状态：未冻结的独立库本地所有者候选，待准确提交的完整跨平台 CI 与普通设计/代码审查。
+状态：PR #39 未冻结独立库本地所有者候选已验收并 Rebase 合并。
 基线 PR #38 已验收并 Rebase 合并至 fdffa3884a7af904485ee25150340dd91d114ab4；
 合并前常规 CI 48254717292 20/20、PAKE CI 48254717320 4/4，
 合并后常规 CI 48258750274 20/20、PAKE CI 48258750335 4/4 均通过。
@@ -133,3 +133,20 @@ close 阻止后续登记和准入并撤销活跃记录，不是 worker join。
 
 当前准确提交全部普通 CI、扩展原生 PAKE CI 及普通审查为合并条件。
 不放宽门禁，不发布版本。
+
+
+## 6. 合并验收（2026-12-09）
+
+最终候选 head fb15d207bb3d961c7f7351ae9b8a3893b5c8b583 的常规 CI
+48264008401 20/20、扩展 PAKE CI 48264008541 4/4 均通过。
+macOS job 148164692825、Windows job 148164692757 均通过独立库 51 项、
+完整 PAKE 83 项、0 失败、2 项原有忽略。普通代码审查完成，
+[PR #39](https://github.com/bruceblink/sendmer/pull/39) 已 Rebase 合并至
+9be4ece01aef411e037380f8aa098591b756d1ef，主线树
+9777f9e7de564cd67c35135c6300dc348cd8e66e 与 Sprite 实测树一致。
+合并后常规 CI 48265645553 20/20、PAKE CI 48265645448 4/4 均通过。
+
+另在相同候选树执行完整根工作区 cargo test --locked --workspace --all-features：
+319 项通过、0 失败、3 项既有 ignored，包含文档测试。日志 SHA-256：
+d7eec64fc4a5e3e640019416dfa7fcade2163d788e7499328f62791314e5fac5。
+下一切片见 [24-invitation-local-consent.md](24-invitation-local-consent.md)。

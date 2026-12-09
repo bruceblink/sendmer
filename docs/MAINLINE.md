@@ -851,10 +851,32 @@ Publication 绑定原 Registry/ID/generation；旧 token 不能准入或撤销�
 撤销/关闭不提前释放活动许可，不是 worker join 或已交付 Ticket recall。
 Sprite 两套 Rust 工具链独立库 51/51（含共享契约 32 项），根生命周期 32/32、
 完整 PAKE 83 项通过、0 失败、2 项原有忽略；根/独立库/专项严格 Clippy、
-根无默认特性检查、格式、149 文件规模及设计门禁通过；跨平台验收仍待当前 CI。
+根无默认特性检查、格式、149 文件规模及设计门禁通过。
 详见 [23-invitation-monotonic-admission.md](23-invitation-monotonic-admission.md)。
-尚待准确提交完整 CI 与普通审查；真实本地用户确认、网络所有权、准备资源及 Core 接入
-仍待后续切片，不开启生产 CLI 或冻结协议。
+[PR #39](https://github.com/bruceblink/sendmer/pull/39) 常规 CI 48264008401 20/20、
+PAKE CI 48264008541 4/4 通过，普通审查完成，Rebase 合并至
+9be4ece01aef411e037380f8aa098591b756d1ef；
+Sprite 同树补充完整根工作区 319 项通过、0 失败、3 项既有忽略；
+合并后常规 CI 48265645553 20/20、PAKE CI 48265645448 4/4 均通过。
+
+**E13.1-A2 可信本地决策与一次性授权预留切片（候选，2026-12-09）**：
+独立库增加接收者消耗式认证状态与本地单调期限检查，保存实际双方 share/MAC transcript；
+共享原 purpose 4/5 签名编码及固定 65 字节决策帧，原 PAKE 原型直接复用。
+发送端 Authenticated 仅接受可信本地准备的固定 50 字节单文件摘要，
+用既有一次性 summary key 加密；接收端严格解密解析、根类型/文件数和本地字节上限检查。
+双方明确本地回调接收已绑定邀请/attempt、对端临时指纹与相同摘要；
+发送端先决策，接收端须验证原发送者允许签名后才调用本地决策，
+拒绝或迟到/错误签名不会进入授权。Registry 确认/接受与失败结算复用原唯一状态机；
+回调和密码运算不持 Registry 锁，决策后重新检查权威期限和撤销。
+仅生成不可克隆 Authorized 预留及接收端本地 ReceiverAuthorized，
+没有生产 Ticket 读取、加密交付、解密或 Core 访问；放弃未履行的预留消费为 Used，
+已撤销/过期记录不被复活。待绑定实际 SendHandle 和快照摘要才开放交付。
+Sprite 两套工具链独立库各 60 项通过（含共享生命周期 32 项）、根生命周期 32/32、
+完整 PAKE 83 项通过、0 失败、2 项原有忽略；根/独立库/专项严格 Clippy、
+无默认特性、格式、151 文件规模及设计门禁通过。日志见
+[24-invitation-local-consent.md](24-invitation-local-consent.md)。
+当前候选尚待完整跨平台 CI 和普通审查；可信 UI 实际人机操作、接收端/连接资源预算、
+Core 准备与交付绑定仍未验收，不开放生产 CLI 或冻结协议。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

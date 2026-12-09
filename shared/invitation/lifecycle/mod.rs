@@ -1,7 +1,7 @@
 //! Shared internal invitation lifecycle and executable contract.
 //!
-//! Normal candidate uses publication and verified authentication only.
-//! Post-authentication handoff/receipt/retry transitions remain test-only.
+//! Normal candidate uses publication, authentication and consent reservation.
+//! Core receipt/retry transitions remain test-only.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -28,12 +28,10 @@ enum State<I, P> {
         sender_confirmed: bool,
         receiver_confirmed: bool,
     },
-    #[cfg(test)]
     Accepted {
         session: Attempt<I, P>,
         active: bool,
     },
-    #[cfg(test)]
     Used,
     Expired,
     Revoked,
@@ -47,15 +45,12 @@ pub enum Error {
     Busy,
     RateLimited,
     AuthenticationFailed,
-    #[cfg(test)]
     UserRejected,
-    #[cfg(test)]
     Used,
     Expired,
     Revoked,
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy)]
 pub enum Party {
     Sender,
@@ -109,7 +104,6 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     // tolerance can never extend this deadline.
     fn check(&mut self, now: Instant) -> Result<(), Error> {
         match self.state {
-            #[cfg(test)]
             State::Used => return Err(Error::Used),
             State::Expired => return Err(Error::Expired),
             State::Revoked => return Err(Error::Revoked),
@@ -135,7 +129,6 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     pub fn begin_auth(&mut self, now: Instant, peer: P) -> Result<Attempt<I, P>, Error> {
         self.check(now)?;
         match self.state {
-            #[cfg(test)]
             State::Accepted { .. } => return Err(Error::Used),
             State::Published => {}
             _ => return Err(Error::OutOfOrder),
@@ -196,7 +189,6 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         }
     }
 
-    #[cfg(test)]
     pub fn confirm(
         &mut self,
         now: Instant,
@@ -236,7 +228,6 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
     // Models the one-time authorization to hand off a Ticket. Caller must hold
     // the sender's state lock for this whole transition. No actual Ticket is
     // produced, and a real implementation must also protect delivery failure.
-    #[cfg(test)]
     pub fn accept(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
         self.check(now)?;
         let State::Authenticated {
@@ -264,7 +255,6 @@ impl<I: Copy + Eq, P: Copy + Eq> Invitation<I, P> {
         Ok(())
     }
 
-    #[cfg(test)]
     pub fn fail_handoff(&mut self, now: Instant, session: Attempt<I, P>) -> Result<(), Error> {
         self.check(now)?;
         let State::Accepted {

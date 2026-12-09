@@ -67,6 +67,8 @@ pub enum Error {
     Offer,
     Identity,
     Expired,
+    ApprovalFrame,
+    Summary,
 }
 
 // Candidate KSF parameters, not a finalized production profile. The input

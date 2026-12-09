@@ -1,5 +1,5 @@
 //! Unfrozen invitation candidate. Cryptographic primitives and local
-//! bootstrap only; no network authorization, user consent, or Core access.
+//! bootstrap and local consent reservation; no network or Core access.
 //! Not part of the default sendmer build and not a stable public API.
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
@@ -19,4 +19,4 @@ pub use crypto::{
     password_scalar, start_receiver, start_sender, validate_share,
 };
 pub use lifecycle::registry::KSF_MEMORY_KIB;
-pub use proof::{sign_proof, verify_proof};
+pub use proof::{ApprovalTranscript, sign_proof, verify_proof};
