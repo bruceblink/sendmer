@@ -1,5 +1,5 @@
 //! Existing candidate identity-proof encoding. Callers must enforce role and phase.
-use crate::{Context, Error};
+use crate::invitation::{Context, Error};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 const PROOF_DOMAIN: &[u8] = b"sendmer/invitation-identity-proof/v1\0";
 

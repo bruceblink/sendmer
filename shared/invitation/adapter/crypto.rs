@@ -1,5 +1,5 @@
 //! Shared candidate crypto; no user approval or transport authorization.
-use crate::{KSF_MEMORY_KIB, entropy};
+use crate::invitation::{KSF_MEMORY_KIB, entropy};
 use aes_gcm::{
     Aes128Gcm, KeyInit, Nonce,
     aead::{Aead, Payload},

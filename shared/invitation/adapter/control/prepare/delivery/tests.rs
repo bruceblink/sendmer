@@ -1,7 +1,7 @@
 use super::*;
-use crate::control::prepare::{Decision, FileSummary};
-use crate::control::{ControlOwner, PublishedControl, SenderControl};
-use crate::short_code::ShortCode;
+use crate::invitation::control::prepare::{Decision, FileSummary};
+use crate::invitation::control::{ControlOwner, PublishedControl, SenderControl};
+use crate::invitation::short_code::ShortCode;
 use sendmer::{
     AddrInfoOptions, EventEmitter, ReceiveCacheOptions, RelayModeOption, SendOptions,
     TransferEventData, TransferEventEnvelope,
@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 const WINDOW: Duration = Duration::from_secs(45);
 const CONTENT: &[u8] = b"sendmer actual invitation handoff fixture";
-const WORKER: &str = "control::prepare::delivery::tests::receiver_worker";
+const WORKER: &str = concat!(module_path!(), "::receiver_worker");
 
 fn listen(owner: &ControlOwner) -> PublishedControl<'_> {
     owner
@@ -208,7 +208,8 @@ impl Process {
             Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    WORKER,
+                    // libtest omits the crate-name prefix from module_path!().
+                    WORKER.split_once("::").unwrap().1,
                     "--ignored",
                     "--test-threads=1",
                     "--quiet",
@@ -282,7 +283,9 @@ fn scenario(mode: &str) {
         assert_eq!(
             result,
             Err(ControlError::Admission(
-                crate::admission::AdmissionError::Crypto(crate::Error::Identity)
+                crate::invitation::admission::AdmissionError::Crypto(
+                    crate::invitation::Error::Identity
+                )
             ))
         );
     } else {
@@ -294,7 +297,7 @@ fn scenario(mode: &str) {
     assert_eq!(
         published.revoke(),
         Err(ControlError::Admission(
-            crate::admission::AdmissionError::Used
+            crate::invitation::admission::AdmissionError::Used
         ))
     );
     if matches!(mode, "success" | "empty" | "late-close" | "bad-receipt") {

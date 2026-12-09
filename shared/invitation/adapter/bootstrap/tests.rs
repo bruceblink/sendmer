@@ -1,5 +1,5 @@
 use super::*;
-use crate::{password_scalar, start_receiver};
+use crate::invitation::{password_scalar, start_receiver};
 
 const NOW: u64 = 1_790_000_000_000;
 const PASSWORD: &[u8] = b"synthetic test words";

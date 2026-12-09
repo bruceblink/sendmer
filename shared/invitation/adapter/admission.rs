@@ -2,7 +2,7 @@
 //!
 //! No listener, Ticket handoff or Core access.
 //! A KSF permit stays in the actual authentication state until settlement.
-use crate::{
+use crate::invitation::{
     ApprovalTranscript, Context, Error, Sender, SenderPending,
     bootstrap::{Offer, PublishedOffer, SenderAttempt},
     lifecycle::{

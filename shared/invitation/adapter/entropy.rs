@@ -1,6 +1,6 @@
 //! All public entry points use fallible OS entropy. The private injection
 //! seam exists solely for checking failure before emitting any material.
-use crate::Error;
+use crate::invitation::Error;
 use chacha20::ChaCha20Rng;
 use rand_core::SeedableRng;
 use zeroize::Zeroizing;

@@ -1,7 +1,7 @@
 //! Terminal-only bounded local input. Never echo the short code or approval.
+use crate::invitation::admission::consent::{ConfirmationView, Decision};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use sendmer_invitation::admission::consent::{ConfirmationView, Decision};
 use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -120,13 +120,13 @@ fn input(prompt: &str, limit: usize, stopped: &AtomicBool) -> Option<Zeroizing<S
     result
 }
 
-pub fn code(stopped: &AtomicBool) -> Option<sendmer_invitation::short_code::ShortCode> {
+pub fn code(stopped: &AtomicBool) -> Option<crate::invitation::short_code::ShortCode> {
     let text = input(
         "Enter the six-word code locally (hidden), then Enter:",
         INPUT_LIMIT,
         stopped,
     )?;
-    sendmer_invitation::short_code::ShortCode::parse(&text).ok()
+    crate::invitation::short_code::ShortCode::parse(&text).ok()
 }
 
 pub fn decide(view: &ConfirmationView, stopped: &AtomicBool) -> Decision {

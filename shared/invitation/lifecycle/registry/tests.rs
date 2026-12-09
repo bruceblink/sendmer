@@ -1,5 +1,5 @@
+use super::super::DEFAULT_TTL;
 use super::*;
-use crate::lifecycle::DEFAULT_TTL;
 use std::sync::Barrier;
 
 fn id(n: u8) -> Id {

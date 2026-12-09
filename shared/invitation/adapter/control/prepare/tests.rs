@@ -1,5 +1,5 @@
 use super::*;
-use crate::control::{ControlOwner, Incoming, PublishedControl, ReceiverControl};
+use crate::invitation::control::{ControlOwner, Incoming, PublishedControl, ReceiverControl};
 use sendmer::{
     AddrInfoOptions, EventEmitter, RelayModeOption, TransferEventData, TransferEventEnvelope,
 };

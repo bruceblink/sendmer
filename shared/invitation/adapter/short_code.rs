@@ -2,7 +2,7 @@
 //!
 //! Canonical text is secret. No Debug, Display, Clone, or serialization
 //! implementation is provided.
-use crate::{Context, Error, Scalar, entropy, password_scalar};
+use crate::invitation::{Context, Error, Scalar, entropy, password_scalar};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
 use std::sync::OnceLock;
