@@ -803,9 +803,33 @@ Sprite 独立库 Rust 1.91.0/1.99.1 各 8/8 与严格 Clippy 通过，
 Rust 1.91 独立生命周期 29/29，根/专项严格 Clippy、格式、144 文件规模、
 设计门禁和 KSF 手工采样烟测 3/3 通过。
 详见 [21-invitation-bootstrap-candidate.md](21-invitation-bootstrap-candidate.md)。
-本候选不是生产协议冻结或完整 A1 结束；尚需真实词表/规范化、单调有效期与准入、
-真实用户确认、网络传输和 Core 接入，密码参数仍待普通审查。
-根生产源码、Cargo.toml/Cargo.lock、现有直接 Ticket 路径及配额不变。
+[PR #37](https://github.com/bruceblink/sendmer/pull/37) 常规 CI 48248893540 20/20、
+扩展 PAKE CI 48248893637 4/4 通过；macOS 原两处重放观察回归均通过。
+普通审查完成，Rebase 合并至 0627d42dabb30a950f8cf831aa38aafd94eaa962；
+合并后常规 CI 48251790231 20/20、PAKE CI 48251790220 4/4 均通过。
+本切片不是生产协议冻结或完整 A1 结束；根生产源码、Cargo.toml/Cargo.lock、
+现有直接 Ticket 路径及配额不变。
+
+**E13.1-A1 固定词表、六词生成与规范化切片（候选，2026-12-09）**：
+引入 EFF 2016 年原始 Large Wordlist 数据，固定 7,776 个唯一词及 SHA-256，
+保留四个原带连字符词和作者/来源/许可说明；Windows checkout 保持原始字节。
+以现有可失败 OS 随机源独立有放回抽取六词，u16 拒绝采样仅接受 0..62208，
+每词恰好对应八个接受值，单词最多 128 次随机抽取，失败不返回部分口令。
+规范化 v1：最大 256 字节，仅 ASCII 字母、空格、连字符；统一小写，
+空格为明确边界，连字符可为词内字符或分隔符，要求唯一六词字典解释，
+规范化为单空格连接的六个原词；拒绝歧义、非法字词、控制字符及非 ASCII。
+ShortCode 无 Debug/Display/Clone/序列化，使用 Zeroizing 存储，
+仅显式本地 expose；真实 bootstrap 两端 typed start_pake 复用原 KSF 与 PAKE。
+未冻结 offer schema 2 固定 128 字节，原 91 字节字段后追加词表版本 u16、
+规范化版本 u16、词数 u8 和 32 字节原文件 digest；拒绝旧长度/未知 profile。
+现有 171 字节 Context 通过完整 offer digest 绑定这些字段，原 v1 指纹、hello、
+KSF 参数、原低层测试向量及一次性交付不变，不开放生产端口。
+Sprite 独立库 Rust 1.91.0/1.99.1 各 14/14、两套严格 Clippy 通过；
+完整 PAKE 80 项通过、0 失败、2 项既有忽略，专项严格 Clippy、格式、
+146 文件规模及设计门禁通过；独立正常依赖图仍无 test-utils，根发行范围不变。
+当前提交完整跨平台 CI 与普通审查待验收。
+详见 [22-invitation-short-code.md](22-invitation-short-code.md)。
+A1 尚未完成生产参数确认；单调期限/准入、真实确认、网络传输及 Core 接入仍待后续切片。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
