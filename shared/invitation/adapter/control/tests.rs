@@ -76,6 +76,50 @@ fn real_tcp_authentication_and_consent_retain_original_connections() {
 }
 
 #[test]
+fn late_revoke_of_consumed_authorization_does_not_signal_worker_stop() {
+    let sender = ControlOwner::new().unwrap();
+    let receiver = ControlOwner::new().unwrap();
+    let published = listen(&sender);
+    thread::scope(|scope| {
+        let peer = scope.spawn(|| {
+            receiver
+                .connect(
+                    published.local_addr(),
+                    &published.offer().fingerprint(),
+                    published.short_code(),
+                )
+                .unwrap()
+                .confirm(SUMMARY.size, allow)
+                .unwrap()
+        });
+        let reservation = accept(&published)
+            .authenticate()
+            .unwrap()
+            .confirm(SUMMARY, allow)
+            .unwrap();
+        let receiver_reservation = peer.join().unwrap();
+        // Consume the accepted reservation with the actual Registry transition.
+        // Keep the wire alive to observe whether a late revoke signals it.
+        let SenderReservation {
+            authorization,
+            wire,
+        } = reservation;
+        authorization.abandon().unwrap();
+        assert_eq!(
+            published.revoke(),
+            Err(ControlError::Admission(AdmissionError::Used))
+        );
+        assert!(!published.stopped.load(Ordering::Acquire));
+        assert_eq!(wire.check(), Ok(()));
+        assert_eq!(sender.budget.usage(), (1, 0));
+        drop(wire);
+        drop(receiver_reservation);
+    });
+    assert_eq!(sender.budget.usage(), (0, 0));
+    assert_eq!(receiver.budget.usage(), (0, 0));
+}
+
+#[test]
 fn wrong_pin_never_starts_receiver_ksf_or_authenticates_sender() {
     let sender = ControlOwner::new().unwrap();
     let receiver = ControlOwner::new().unwrap();
