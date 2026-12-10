@@ -36,8 +36,13 @@ impl PreparedReservation<'_> {
             let ticket = worker.issue_ticket(&reservation)?;
             // Retain the verified control connection until the worker has
             // actually settled, as in the original delivery path.
-            let _wire =
-                exchange_delivery(reservation, ticket, allow_resume, || worker.check_live())?;
+            let _wire = exchange_delivery(
+                reservation,
+                ticket,
+                allow_resume,
+                || worker.check_live(),
+                |wire| worker.await_resume_slot(wire),
+            )?;
             worker.finish_success()
         })();
         if result.is_err() {
@@ -54,6 +59,7 @@ fn exchange_delivery<'a>(
     ticket: Zeroizing<Vec<u8>>,
     allow_resume: bool,
     check_provider: impl Fn() -> Outcome,
+    await_resume_slot: impl FnOnce(&Wire<'_>) -> Outcome,
 ) -> Result<Wire<'a>, ControlError> {
     let mut wire = reservation.wire;
     let (envelope, delivery) = reservation.authorization.seal_ticket(&ticket)?;
@@ -70,8 +76,13 @@ fn exchange_delivery<'a>(
             // granting. A half-closed socket may still be writable.
             wire.boundary()?;
             let grant = delivery.grant_resume(&request)?;
+            // A valid signed request is not proof that the old QUIC
+            // connection closed remotely. Never exceed the original
+            // provider cap or reissue a grant if this wait fails.
+            await_resume_slot(&wire)?;
             check_provider()?;
             wire.boundary()?;
+            delivery.check_live()?;
             wire.write(Kind::ResumeGrant, &grant)?;
             // The second message must be the receipt, never another
             // request. Registry independently guards one grant.
@@ -91,7 +102,7 @@ impl SenderReservation<'_> {
         ticket: Zeroizing<Vec<u8>>,
         check_provider: impl Fn() -> Outcome,
     ) -> Outcome {
-        exchange_delivery(self, ticket, true, check_provider).map(drop)
+        exchange_delivery(self, ticket, true, check_provider, |_| Ok(())).map(drop)
     }
 }
 

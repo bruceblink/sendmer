@@ -27,6 +27,7 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
     let ProviderProgressControl {
         max_upload_rate_bytes_per_sec,
         max_receivers,
+        receiver_slot_tx,
         mut shutdown_signal_rx,
     } = control;
     let reporter = SenderProgressReporter::new(event_emitter, entry_type, transfer_status_tx);
@@ -53,11 +54,15 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
                 } else {
                     Err(iroh_blobs::provider::events::AbortReason::RateLimited)
                 };
+                // Publish the actual admission state before replying. A
+                // recovery request never releases a provider connection.
+                receiver_slot_tx.send_replace(receiver_admission.has_capacity());
                 let _ = msg.tx.send(result).await;
             }
             iroh_blobs::provider::events::ProviderMessage::ClientConnectedNotify(_msg) => {}
             iroh_blobs::provider::events::ProviderMessage::ConnectionClosed(msg) => {
                 receiver_admission.release(msg.connection_id);
+                receiver_slot_tx.send_replace(receiver_admission.has_capacity());
             }
             iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
                 let transfer_id = TransferId::new(msg.connection_id, msg.request_id);
@@ -150,15 +155,17 @@ impl ReceiverAdmission {
         if self.active_connections.contains(&connection_id) {
             return true;
         }
-        if let Some(max_receivers) = self.max_receivers {
-            let active_connections =
-                u64::try_from(self.active_connections.len()).expect("usize fits into u64");
-            if active_connections >= max_receivers.get() {
-                return false;
-            }
+        if !self.has_capacity() {
+            return false;
         }
         self.active_connections.insert(connection_id);
         true
+    }
+
+    fn has_capacity(&self) -> bool {
+        self.max_receivers.is_none_or(|limit| {
+            u64::try_from(self.active_connections.len()).expect("usize fits into u64") < limit.get()
+        })
     }
 
     /// Release a connection slot after the provider reports that it closed.
@@ -281,6 +288,7 @@ pub(super) fn spawn_provider_progress_task(
 pub(super) struct ProviderProgressControl {
     pub(super) max_upload_rate_bytes_per_sec: Option<NonZeroU64>,
     pub(super) max_receivers: Option<NonZeroU64>,
+    pub(super) receiver_slot_tx: watch::Sender<bool>,
     pub(super) shutdown_signal_rx: watch::Receiver<bool>,
 }
 

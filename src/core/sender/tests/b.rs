@@ -333,3 +333,57 @@ async fn send_handle_counts_actual_tm1_payload_files_not_manifest_entries() {
     assert_eq!(handle.size(), 6);
     handle.cancel().await.unwrap();
 }
+
+#[tokio::test]
+async fn actual_quic_connection_owns_provider_slot_until_remote_close() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("payload.bin");
+    std::fs::write(&source, b"provider admission fixture").unwrap();
+    let handle = send(
+        source,
+        SendOptions {
+            relay_mode: RelayModeOption::Disabled,
+            ticket_type: AddrInfoOptions::Addresses,
+            magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
+            max_receivers: NonZeroU64::new(1),
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap()
+    .into_handle();
+    assert!(handle.receiver_slot_available().unwrap());
+    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .relay_mode(iroh::RelayMode::Disabled)
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let conn = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        endpoint.connect(handle.ticket().addr().clone(), iroh_blobs::protocol::ALPN),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    wait_for_provider_capacity(&handle, false).await;
+    // Reading the status cannot consume or release the original connection.
+    assert!(!handle.receiver_slot_available().unwrap());
+    conn.close(0_u32.into(), b"fixture settled");
+    drop(conn);
+    endpoint.close().await;
+    wait_for_provider_capacity(&handle, true).await;
+    handle.cancel().await.unwrap();
+}
+
+async fn wait_for_provider_capacity(handle: &crate::core::results::SendHandle, expected: bool) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while handle.receiver_slot_available().unwrap() != expected {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("actual remote provider admission did not settle");
+}

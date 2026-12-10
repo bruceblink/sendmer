@@ -33,6 +33,9 @@ pub(super) async fn setup_data_sharing(
     let (progress_tx, progress_rx) = mpsc::channel(32);
     let (transfer_status_tx, transfer_status_rx) = watch::channel(SenderTransferStatus::Idle);
     let (shutdown_signal_tx, shutdown_signal_rx) = watch::channel(false);
+    // The provider task is the only publisher. The observer cannot release
+    // an active connection or reserve a new one.
+    let (receiver_slot_tx, receiver_slot_rx) = watch::channel(true);
 
     let setup_future = async move {
         let ShareRequest {
@@ -111,6 +114,7 @@ pub(super) async fn setup_data_sharing(
             ProviderProgressControl {
                 max_upload_rate_bytes_per_sec,
                 max_receivers,
+                receiver_slot_tx,
                 shutdown_signal_rx,
             },
         );
@@ -127,6 +131,7 @@ pub(super) async fn setup_data_sharing(
             progress_handle,
             transfer_status_tx,
             transfer_status_rx,
+            receiver_slot_rx,
             shutdown_signal_tx,
         })
     };
@@ -205,6 +210,7 @@ pub(super) struct SharingSetup {
     progress_handle: AbortOnDropHandle<anyhow::Result<()>>,
     transfer_status_tx: watch::Sender<SenderTransferStatus>,
     transfer_status_rx: watch::Receiver<SenderTransferStatus>,
+    receiver_slot_rx: watch::Receiver<bool>,
     shutdown_signal_tx: watch::Sender<bool>,
 }
 
@@ -261,6 +267,7 @@ impl SharingSetup {
             progress_handle,
             transfer_status_tx,
             transfer_status_rx,
+            receiver_slot_rx,
             shutdown_signal_tx,
         } = self;
         let ImportedCollection {
@@ -289,6 +296,7 @@ impl SharingSetup {
             _store: store,
             transfer_status_tx,
             transfer_status_rx,
+            receiver_slot_rx,
             event_emitter,
             shutdown_signal_tx,
             session_expiry_task: None,

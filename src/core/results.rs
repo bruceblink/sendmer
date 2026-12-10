@@ -41,6 +41,7 @@ pub struct SendResult {
     pub(crate) _store: iroh_blobs::store::fs::FsStore, // Keeps the blob storage alive
     pub(crate) transfer_status_rx: watch::Receiver<SenderTransferStatus>,
     pub(crate) transfer_status_tx: watch::Sender<SenderTransferStatus>,
+    pub(crate) receiver_slot_rx: watch::Receiver<bool>,
     pub(crate) event_emitter: TransferEventEmitter,
     pub(crate) shutdown_signal_tx: watch::Sender<bool>,
     pub(crate) session_expiry_task: Option<n0_future::task::AbortOnDropHandle<()>>,
@@ -234,6 +235,20 @@ impl SendHandle {
     /// Subscribe to aggregate sender status changes without exposing internals.
     pub fn subscribe_transfer_status(&self) -> watch::Receiver<SenderTransferStatus> {
         self.inner.subscribe_transfer_status()
+    }
+
+    /// Observe the actual provider admission capacity for a signed retry.
+    ///
+    /// This is not a reservation, a release, or network authorization.
+    /// A stopped provider must never report an available slot.
+    #[doc(hidden)]
+    pub fn receiver_slot_available(&self) -> anyhow::Result<bool> {
+        anyhow::ensure!(
+            !*self.inner.shutdown_signal_tx.borrow()
+                && self.inner.receiver_slot_rx.has_changed().is_ok(),
+            "receiver admission unavailable"
+        );
+        Ok(*self.inner.receiver_slot_rx.borrow())
     }
 
     /// Gracefully close the share and remove its temporary data.

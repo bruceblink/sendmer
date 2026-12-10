@@ -6,6 +6,7 @@
 use super::{
     ConfirmationView, ControlError, Decision, FileSummary, SenderControl, SenderReservation,
     budget::{Budget, Lease, Resource},
+    wire::Wire,
 };
 use sendmer::{AppHandle, EntryType, SendHandle, SendOptions};
 use std::num::NonZeroU64;
@@ -26,6 +27,7 @@ type Ticket = Result<Zeroizing<Vec<u8>>, ControlError>;
 type Settled = Result<bool, ControlError>; // true only for verified-receipt close
 enum Command {
     Issue(SyncSender<Ticket>),
+    ResumeReady(SyncSender<Outcome>),
     Complete,
 }
 
@@ -122,6 +124,22 @@ async fn settle_handle(handle: SendHandle, complete: bool) -> Settled {
     Ok(complete)
 }
 
+// A receiver can finish its local endpoint shutdown without the sender
+// receiving QUIC CONNECTION_CLOSE (for example during packet loss). Only the
+// original provider actor can release the connection admission slot.
+async fn wait_resume_slot(handle: &SendHandle, stop: &Stop) -> Outcome {
+    loop {
+        stop.check()?;
+        if handle
+            .receiver_slot_available()
+            .map_err(|_| ControlError::Core)?
+        {
+            return stop.check();
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 async fn serve_handle(handle: &SendHandle, stop: &Stop, commands: Receiver<Command>) -> bool {
     let mut issued = false;
     while stop.check().is_ok() {
@@ -135,6 +153,16 @@ async fn serve_handle(handle: &SendHandle, stop: &Stop, commands: Receiver<Comma
                         .map(|()| Zeroizing::new(handle.ticket().to_string().into_bytes()))
                 };
                 if response.send(ticket).is_err() {
+                    return false;
+                }
+            }
+            Ok(Command::ResumeReady(response)) => {
+                let ready = if issued {
+                    wait_resume_slot(handle, stop).await
+                } else {
+                    Err(ControlError::State)
+                };
+                if response.send(ready).is_err() || ready.is_err() {
                     return false;
                 }
             }
@@ -278,6 +306,27 @@ impl<'a> Worker<'a> {
             self.check_live()?;
             match rx.recv_timeout(POLL) {
                 Ok(ticket) => return ticket,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(ControlError::Core),
+            }
+        }
+    }
+
+    // The signed request has already been verified and consumed. Wait only
+    // for actual provider capacity, while still observing the same control
+    // connection, owner stop, revocation and original absolute deadline.
+    fn await_resume_slot(&self, wire: &Wire<'_>) -> Outcome {
+        wire.boundary()?;
+        self.check_live()?;
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.commands
+            .try_send(Command::ResumeReady(tx))
+            .map_err(|_| ControlError::Core)?;
+        loop {
+            wire.boundary()?;
+            self.check_live()?;
+            match rx.recv_timeout(POLL) {
+                Ok(result) => return result,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(ControlError::Core),
             }

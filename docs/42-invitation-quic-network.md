@@ -106,3 +106,49 @@ receiver 1646 packets / 165682 bytes / 75 drops。
 未改生产代码、依赖、锁文件、协议及版本。下一步完成本切片真实
 运行验收，再继续生产剩余安全审查、Windows 原生终端交互及跨平台
 发行演练。不提前冻结协议、创建 Tag 或 Release。
+
+## 4. 首次准确 head 失败与 provider admission 修复（2026-12-10）
+
+准确 head 6a9f17a9e08c5174ed8e3c99a1181f63a779722c：
+普通 CI 48483156286 19/20、PAKE CI 48483156161 4/4。
+唯一失败为 Linux GNU stable job 148935466324 的独立 QUIC 数据平面步骤。
+当前正式 CLI 25 ms/5% loss 场景已实际成功：
+sender 3029 packets / 4460856 bytes / 112 drops；
+receiver 1553 packets / 153882 bytes / 65 drops。
+4 秒 100% loss 后恢复场景在 receiver.finish({0}) 返回实际退出码 4。
+原日志只有退出码，不能据此确认失败阶段、是否签发 Grant 或根因。
+
+代码审查发现原接收端本地 endpoint.close() 与发送端真实 ConnectionClosed
+不是同一事件。QUIC CONNECTION_CLOSE 在数据断网时可能未达发送方；
+原 provider 的唯一连接槽仍由旧连接持有，若立即开始第二次 checked Core，
+新的 metadata/data 连接可能被原 max_receivers=1 正确拒绝。
+这是有具体代码依据的待验证故障解释，不是原日志已证明的唯一根因。
+修复保持 max_receivers=1，不更改 QUIC、Core watchdog 或邀请期限：
+
+- 由实际 provider 事件 actor 维护可观察 receiver admission capacity，
+  仅在原 ClientConnected/ConnectionClosed 处理后更新；未知关闭或被拒绝
+  的连接不能释放已占用槽。观察 API 只读，不是保留、放行或授权。
+  已停止的 provider 不可作为有效恢复依据。
+- 原 sender Worker 收到已验证且一次性消费的 ResumeRequest 后，
+  保留原 SendHandle、share lease、TCP、Registry、Ticket 和绝对 deadline，
+  等待实际 provider 槽可用后才发出原签名 Grant。等待中持续检查原
+  control boundary、worker stop、owner close、publication revoke 和原期限；
+  发出 Grant 前复核实际状态。失败不恢复已消费许可、不提前释放旧连接，
+  不提高并发上限，不新增 Ticket/PAKE/协议帧。槽状态只是瞬时观测，
+  其他 bearer 持有者的竞争仍由原 provider cap 拒绝。
+- 新增真实 QUIC 连接与 provider capacity 观察回归；原事件通道测试
+  加入未知关闭、容量拒绝、真实关闭事件、actor 停止的观察断言。
+  原已验收恢复、撤销、独立控制及直接 Ticket 回归必须保留。
+- 恢复 CLI 错误增加稳定 enum code/phase/retryable 诊断，不输出原始
+  error message/chain、路径、Ticket、口令或签名。独立 QUIC fixture
+  在失败时输出固定终态计数、类别、实际 cache verified byte 摘要、
+  control byte counts 与 qdisc counters，不打印 PTY transcript。
+  成功断网恢复须在原控制流实际观察 146/73 字节增量
+  （一次 73 字节 Request、一次 73 字节 Grant、一次 73 字节 Receipt），
+  原真实超时、两次 Core、文件、缓存及资源断言不放宽。
+
+本地根/候选/原型 Rustfmt、180 文件规模门禁、协议向量、5 项门禁自测、
+Python AST、真实隔离 UDP/TCP fixture 自检通过。完整 Cargo Clippy
+仍受 Sprite 共享依赖 I/O 限制，超时退出 124；新 Rust 与实际断网恢复
+尚待最新 CI。必须取得该准确 head 两套完整 CI 及真实故障场景证据
+后合并。未修改依赖、锁文件、密码参数或正式版本。

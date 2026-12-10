@@ -33,6 +33,14 @@ impl EventEmitter for RecoveryStatus {
             // Output failure must not change actual Core settlement.
             let _ = terminal::message(text);
         }
+        if let TransferEventData::Failed { error } = &event.event {
+            // Only stable enum categories, never the error's message or
+            // underlying chain. The first actual terminal stays authoritative.
+            let _ = terminal::message(&format!(
+                "Receive failure category: {:?}/{:?}/retryable={}.",
+                error.code, error.phase, error.retryable
+            ));
+        }
     }
 }
 
