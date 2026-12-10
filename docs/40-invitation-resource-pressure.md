@@ -78,3 +78,15 @@ git diff --check 通过。
 实际资源回收。先核查已有弱网测试并复用确定性 fixture，明确
 数据平面与控制平面故障覆盖，不将回环测试当成真实跨设备网络证据。
 随后 Windows 原生终端交互与发行演练；不提前冻结协议或发布。
+
+
+## 5. 最终 A9.2 验收与合并（2026-12-10）
+
+PR #44 准确 head e062189a9c66d2ac0a5d2832696b7f89c3bd18f4
+的常规 CI 48479352008 20/20、PAKE CI 48479352024 4/4 全部通过。
+Linux GNU stable job 148922760194、macOS ARM64 stable job 148922760038
+实际四项资源压力回归均通过；完整 Windows MSVC/GNU 矩阵亦通过。
+Rebase 合并 main 9a45dde88eb032d38a2e8d0cfbfaa5a2e969a4a4，
+Git Tree e239945843bd244852651df2560691091ac4135a 完全一致。
+A9.2 已验收并合并；继续独立控制 TCP 与数据 QUIC 弱网验收，
+不宣称完整系统级 DoS 防护或实测 RSS 上限。

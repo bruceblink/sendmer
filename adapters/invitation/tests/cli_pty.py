@@ -14,6 +14,8 @@ import termios
 import time
 from pathlib import Path
 
+from control_link import ControlLink, self_test as control_link_self_test
+
 WINDOW = 60
 CONFIRM = b"Type ALLOW then Enter to authorize; any other input rejects:"
 CODE = b"Enter the six-word code locally (hidden), then Enter:"
@@ -102,7 +104,7 @@ class Terminal:
 def fields(sender):
     sender.expect(WAIT)
     transcript = sender.transcript
-    address = re.search(rb"Control address: (127\.0\.0\.1:[0-9]+)\r?\n", transcript)
+    address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)\r?\n", transcript)
     pin = re.search(rb"Trusted pin: ([0-9a-f]{64})\r?\n", transcript)
     code = re.search(rb"Six-word code \(secret; do not log\): ([a-z -]+)\r?\n", transcript)
     if address is None or pin is None or code is None:
@@ -312,6 +314,87 @@ def fault_recovery(binary, allow_resume):
                 verify_fault_outcome(root, sender, receiver, first, content, allow_resume)
 
 
+def control_network(binary, cut_connection):
+    """Actual control TCP only; the original encrypted QUIC Ticket is untouched."""
+    with tempfile.TemporaryDirectory(prefix="sendmer-control-link-") as tmp:
+        root = Path(tmp).resolve()
+        content = b"c" * FAULT_BYTES
+        (root / "payload.bin").write_bytes(content)
+        (root / "output").mkdir()
+        (root / "sender-tmp").mkdir()
+        sender_env, receiver_env = fault_environment(root)
+        limit = str(FAULT_BYTES)
+        with ControlLink() as link:
+            # Matching numeric ports preserve the signed Offer's port field.
+            # The proxy sees only control bytes, never redirects data packets.
+            args = [*binary, "send", f"[::1]:{link.port}", str(root / "payload.bin"),
+                    limit, limit, "120", "--direct", "--allow-resume",
+                    "--max-upload-rate", str(FAULT_RATE)]
+            with Terminal(args, env=sender_env) as sender:
+                address, pin, code = fields(sender)
+                assert address == f"[::1]:{link.port}"
+                args = [*binary, "receive", f"127.0.0.1:{link.port}", pin,
+                        str(root / "output"), limit, "--direct", "--resume",
+                        "--cache-dir", str(root / "cache"),
+                        "--download-idle-timeout-ms", "10000"]
+                with Terminal(args, env=receiver_env) as receiver:
+                    receiver.expect(CODE)
+                    receiver.type(code + b"\r")
+                    sender.expect(CONFIRM)
+                    assert SENDER_RECOVERY in sender.transcript
+                    sender.type(b"ALLOW\r")
+                    receiver.expect(CONFIRM)
+                    assert RECEIVER_RECOVERY in receiver.transcript
+                    assert not (root / "cache").exists()
+                    receiver.type(b"ALLOW\r")
+                    receiver.expect(ATTEMPT_STARTED)
+                    first = wait_partial_cache(root, sender, receiver)
+                    assert not list((root / "output").iterdir())
+                    link.pause_client()
+                    if cut_connection:
+                        link.stop()
+                        link.check()
+                        receiver.finish({4})
+                        sender.finish({4})
+                        assert receiver.transcript.count(ATTEMPT_STARTED) == 1
+                        assert ATTEMPT_TIMEOUT not in receiver.transcript
+                        assert ATTEMPT_COMPLETED not in receiver.transcript
+                        assert (b"Receive attempt cancelled." in receiver.transcript
+                                or b"Receive attempt failed." in receiver.transcript)
+                        assert b"Verified signed receipt; sender completed." not in sender.transcript
+                        assert not list((root / "output").iterdir())
+                        retained = snapshot_record(root / "cache")
+                        assert retained is not None
+                        assert retained["snapshot"]["last_terminal_state"] in {"cancelled", "failed"}
+                        assert retained["snapshot"]["session_id"] == first["snapshot"]["session_id"]
+                        assert snapshot_verified(retained) >= snapshot_verified(first)
+                        assert snapshot_verified(retained) < retained["transfer_total"]
+                    else:
+                        # The receiver completes over QUIC and sends its
+                        # receipt locally while the TCP uplink is blocked.
+                        # Local write success is not remote receipt verification.
+                        receiver.finish({0})
+                        assert receiver.transcript.count(ATTEMPT_STARTED) == 1
+                        assert receiver.transcript.count(ATTEMPT_COMPLETED) == 1
+                        assert ATTEMPT_TIMEOUT not in receiver.transcript
+                        assert sender.process.poll() is None, "sender completed before receipt forwarding"
+                        assert (root / "output" / "payload.bin").read_bytes() == content
+                        assert not list((root / "cache" / "v1").iterdir())
+                        sender.read(0)
+                        assert b"Verified signed receipt; sender completed." not in sender.transcript
+                        before = link.forwarded[0]
+                        link.resume_client()
+                        sender.finish({0})
+                        assert b"Verified signed receipt; sender completed." in sender.transcript
+                        link.stop()
+                        link.check()
+                        assert link.forwarded[0] > before, "held receipt was never forwarded"
+                    assert code not in receiver.transcript
+                    assert not list((root / "sender-tmp").iterdir())
+            assert all(count > 0 for count in link.forwarded)
+            assert all(a > b for a, b in zip(link.fragments, link.reads))
+
+
 def invalid_recovery_cache(binary):
     with tempfile.TemporaryDirectory(prefix="sendmer-invalid-recovery-cache-") as tmp:
         root = Path(tmp).resolve()
@@ -364,6 +447,7 @@ def cancelled_and_expired(binary):
 
 def main():
     binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
+    control_link_self_test()
     for mode in ["success", "empty", "sender-deny", "receiver-deny", "wrong-pin", "wrong-code"]:
         exchange(binary, mode)
         print(f"PASS {mode}", flush=True)
@@ -384,6 +468,9 @@ def main():
     for allow_resume in (True, False):
         fault_recovery(binary, allow_resume)
         print(f"PASS real CLI idle fault recovery allowed={allow_resume}", flush=True)
+    for cut in (False, True):
+        control_network(binary, cut)
+        print(f"PASS independent control TCP network cut={cut}", flush=True)
     cancelled_and_expired(binary)
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-input-") as tmp:
         with Terminal([*binary, "receive", "127.0.0.1:1", "12" * 32,

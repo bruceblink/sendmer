@@ -1184,6 +1184,25 @@ Sprite Rust 1.91/1.99.1 生命周期各 32/32、177 文件/格式/向量通过�
 下一切片 A9.3 为生产弱网压力及协议剩余边界，之后 Windows 原生控制台
 和跨平台发行演练；不提前冻结协议、修改版本或发布。
 
+**E13.1-A9.3a v0.14.0 生产邀请独立控制 TCP 弱网与断连（候选，2026-12-10）**：
+A9.2 的 PR #44 准确 head e062189a9c66d2ac0a5d2832696b7f89c3bd18f4
+普通 CI 20/20、PAKE CI 4/4、Linux/macOS 真实四项资源压力均通过，
+经 Rebase 合并 main 9a45dde88eb032d38a2e8d0cfbfaa5a2e969a4a4，Git Tree 一致。
+已有直接 Ticket UDP opt-in fixture 和全进程暂停测试不能替代
+独立控制/数据平面故障证据。
+新增 stdlib 回环 TCP fixture，IPv4 监听与原 IPv6 sender 同一数值端口，
+保持 Offer/可信 pin/加密 Envelope/Ticket 原字节，不转发或改写 QUIC 数据。
+小块写入延迟、可观测 receiver→sender 暂停和真实 TCP EOF；
+根正式及独立候选 POSIX 双终端新增两场景：原 QUIC 完成时延迟签名 Receipt，
+发送端保持等待直至真实回执验证；实际部分接收时断开控制 TCP，
+双方失败、一次 Core、无成功回执/导出、保留部分缓存及发送资源清理。
+本地实际 TCP 自检 5/5、历史 A6 二进制真实认证及文件交付兼容性、
+178 文件/协议向量/语法检查通过；新准确 head 两个场景仍待完整 CI。
+仅测试与文档，不改生产协议、限额、密码参数、依赖、锁文件或版本。
+详见 [41-invitation-control-network.md](41-invitation-control-network.md)。
+下一切片 A9.3b 为独立数据 QUIC 故障，后续 Windows 原生控制台与发行验收；
+不提前冻结或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
