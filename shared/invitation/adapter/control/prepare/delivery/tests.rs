@@ -371,7 +371,9 @@ fn scenario(mode: &str) {
                 )
             ))
         );
-    } else if matches!(mode, "grant-replay" | "grant-disabled") {
+    } else if mode == "grant-disabled" {
+        assert_eq!(result, Err(ControlError::ResumeDisabled));
+    } else if mode == "grant-replay" {
         assert_eq!(result, Err(ControlError::Frame));
     } else {
         assert_eq!(result, Err(ControlError::Closed));

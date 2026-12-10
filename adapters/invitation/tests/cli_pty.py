@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real two-process terminal smoke. Never emit the synthetic secret/transcript."""
 import errno
+import json
 import os
 import pty
 import re
@@ -21,17 +22,24 @@ PAYLOAD = b"sendmer interactive candidate terminal smoke"
 RECOVERY_DISABLED = b"Local policy: signed recovery disabled."
 SENDER_RECOVERY = b"Local policy: allow one signed recovery request"
 RECEIVER_RECOVERY = b"Local policy: request at most one signed recovery."
+ATTEMPT_STARTED = b"Receive attempt started."
+ATTEMPT_TIMEOUT = b"Receive attempt failed: transfer idle timeout."
+ATTEMPT_COMPLETED = b"Receive attempt completed."
+RESUME_REFUSED = b"Signed recovery request refused by local policy; completion not verified."
+FAULT_BYTES = 4 * 1024 * 1024 + 13
+FAULT_RATE = 512 * 1024
+FAULT_IDLE_MS = 2000
 
 
 class Terminal:
-    def __init__(self, argv):
+    def __init__(self, argv, env=None):
         self.master, self.slave = pty.openpty()
         self.initial = termios.tcgetattr(self.slave)
         self.transcript = bytearray()
         try:
             self.process = subprocess.Popen(
                 argv, stdin=self.slave, stdout=self.slave, stderr=self.slave,
-                start_new_session=True,
+                start_new_session=True, env=env,
             )
         except BaseException:
             os.close(self.master)
@@ -182,6 +190,128 @@ def exchange(binary, mode, sender_resume=False, receiver_resume=False):
                     assert not (root / "cache").exists(), "unexpected cache creation"
 
 
+
+def snapshot_record(cache):
+    records = list((cache / "v1").glob("*/recovery.json"))
+    assert len(records) <= 1, "unexpected number of cache snapshots"
+    if not records:
+        return None
+    try:
+        return json.loads(records[0].read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        # The cache may be replacing its advisory checkpoint.
+        return None
+
+
+def snapshot_verified(record):
+    return sum(item["end"] - item["start"]
+               for item in record["snapshot"]["verified_ranges"])
+
+
+def wait_partial_cache(root, sender, receiver):
+    deadline = time.monotonic() + WINDOW
+    while time.monotonic() < deadline:
+        receiver.read(0.05)
+        assert sender.process.poll() is None, "sender exited before fault injection"
+        assert receiver.process.poll() is None, "receiver exited before fault injection"
+        record = snapshot_record(root / "cache")
+        if record is None:
+            continue
+        snapshot = record["snapshot"]
+        verified = snapshot_verified(record)
+        if (snapshot["last_terminal_state"] is None
+                and verified >= 512 * 1024
+                and record["transfer_total"] - verified >= 1024 * 1024):
+            # The advisory checkpoint schedules the fault only. It is not
+            # proof of eligibility or permission to start a new Core receive.
+            return record
+    raise AssertionError("partial cache checkpoint was not observed")
+
+
+def fault_environment(root):
+    env = os.environ.copy()
+    for key in ("IROH_SECRET", "SENDMER_DISABLE_RECOVERY_SNAPSHOT", "RUST_LOG"):
+        env.pop(key, None)
+    sender_env = env.copy()
+    sender_env["TMPDIR"] = str(root / "sender-tmp")
+    return sender_env, env
+
+
+def verify_fault_outcome(root, sender, receiver, first, content, allow_resume):
+    assert receiver.transcript.count(ATTEMPT_TIMEOUT) == 1, "actual idle timeout required"
+    expected_attempts = 2 if allow_resume else 1
+    assert receiver.transcript.count(ATTEMPT_STARTED) == expected_attempts
+    assert receiver.transcript.count(ATTEMPT_COMPLETED) == int(allow_resume)
+    started = receiver.transcript.index(ATTEMPT_STARTED)
+    failed = receiver.transcript.index(ATTEMPT_TIMEOUT)
+    assert started < failed, "incorrect attempt/timeout ordering"
+    if allow_resume:
+        resumed = receiver.transcript.index(ATTEMPT_STARTED, failed)
+        completed = receiver.transcript.index(ATTEMPT_COMPLETED)
+        assert failed < resumed < completed, "second Core did not follow first failure"
+        assert b"Verified signed receipt; sender completed." in sender.transcript
+        assert RESUME_REFUSED not in sender.transcript
+        assert (root / "output" / "payload.bin").read_bytes() == content
+        assert sorted(p.name for p in (root / "output").iterdir()) == ["payload.bin"]
+        assert not list((root / "cache" / "v1").iterdir()), "completed cache entry retained"
+    else:
+        assert RESUME_REFUSED in sender.transcript, "sender did not refuse a recovery header"
+        assert b"Verified signed receipt; sender completed." not in sender.transcript
+        assert not list((root / "output").iterdir()), "refused recovery exported output"
+        retained = snapshot_record(root / "cache")
+        assert retained is not None, "refused recovery lost partial cache"
+        assert retained["snapshot"]["last_terminal_state"] == "failed"
+        assert retained["snapshot"]["session_id"] == first["snapshot"]["session_id"]
+        assert snapshot_verified(retained) >= snapshot_verified(first)
+        assert snapshot_verified(retained) < retained["transfer_total"]
+    assert not list((root / "sender-tmp").iterdir()), "sender temp resources retained"
+
+
+def fault_recovery(binary, allow_resume):
+    with tempfile.TemporaryDirectory(prefix="sendmer-invite-fault-") as tmp:
+        root = Path(tmp).resolve()
+        content = b"q" * FAULT_BYTES
+        (root / "payload.bin").write_bytes(content)
+        (root / "output").mkdir()
+        (root / "sender-tmp").mkdir()
+        sender_env, receiver_env = fault_environment(root)
+        limit = str(FAULT_BYTES)
+        args = [*binary, "send", "127.0.0.1:0", str(root / "payload.bin"),
+                limit, limit, "120", "--direct", "--max-upload-rate", str(FAULT_RATE)]
+        if allow_resume:
+            args.append("--allow-resume")
+        with Terminal(args, env=sender_env) as sender:
+            address, pin, code = fields(sender)
+            args = [*binary, "receive", address, pin, str(root / "output"), limit,
+                    "--direct", "--resume", "--cache-dir", str(root / "cache"),
+                    "--download-idle-timeout-ms", str(FAULT_IDLE_MS)]
+            with Terminal(args, env=receiver_env) as receiver:
+                receiver.expect(CODE)
+                receiver.type(code + b"\r")
+                sender.expect(CONFIRM)
+                policy = SENDER_RECOVERY if allow_resume else RECOVERY_DISABLED
+                assert policy in sender.transcript
+                sender.type(b"ALLOW\r")
+                receiver.expect(CONFIRM)
+                assert RECEIVER_RECOVERY in receiver.transcript
+                assert not (root / "cache").exists()
+                receiver.type(b"ALLOW\r")
+                receiver.expect(ATTEMPT_STARTED)
+                first = wait_partial_cache(root, sender, receiver)
+                # Stop the real rate-limited sender, not a mock provider.
+                # Resume well before the existing Core shutdown deadline.
+                os.kill(sender.process.pid, signal.SIGSTOP)
+                try:
+                    time.sleep(2 * FAULT_IDLE_MS / 1000)
+                finally:
+                    os.kill(sender.process.pid, signal.SIGCONT)
+                expected = {0} if allow_resume else {4}
+                receiver.finish(expected)
+                sender.finish(expected)
+                assert code not in receiver.transcript, "short code echoed by receiver"
+                verify_fault_outcome(root, sender, receiver, first, content, allow_resume)
+
+
 def invalid_recovery_cache(binary):
     with tempfile.TemporaryDirectory(prefix="sendmer-invalid-recovery-cache-") as tmp:
         root = Path(tmp).resolve()
@@ -224,6 +354,9 @@ def main():
         print(f"PASS {mode} recovery sender={sender_resume} receiver={receiver_resume}", flush=True)
     invalid_recovery_cache(binary)
     print("PASS invalid recovery cache before authentication", flush=True)
+    for allow_resume in (True, False):
+        fault_recovery(binary, allow_resume)
+        print(f"PASS real CLI idle fault recovery allowed={allow_resume}", flush=True)
     cancelled_and_expired(binary)
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-input-") as tmp:
         with Terminal([*binary, "receive", "127.0.0.1:1", "12" * 32,

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::all, clippy::nursery)]
 mod args;
+mod recovery_status;
 mod terminal;
 
 use crate::invitation::{
@@ -27,6 +28,7 @@ enum Failure {
     Terminal,
     Denied,
     Failed,
+    ResumeDisabled,
     Committed,
     Interrupted,
 }
@@ -37,6 +39,7 @@ impl From<ControlError> for Failure {
     fn from(error: ControlError) -> Self {
         match error {
             ControlError::Admission(AdmissionError::Rejected) => Self::Denied,
+            ControlError::ResumeDisabled => Self::ResumeDisabled,
             _ => Self::Failed,
         }
     }
@@ -53,7 +56,7 @@ impl Failure {
         match self {
             Self::Usage => 2,
             Self::Terminal | Self::Denied => 3,
-            Self::Failed => 4,
+            Self::Failed | Self::ResumeDisabled => 4,
             Self::Committed => 5,
             Self::Interrupted => 130,
         }
@@ -65,6 +68,9 @@ impl Failure {
             Self::Terminal => "Interactive terminal required; input or output unavailable.",
             Self::Denied => "Invitation rejected; no authorization.",
             Self::Failed => "Invitation failed or expired; completion not verified.",
+            Self::ResumeDisabled => {
+                "Signed recovery request refused by local policy; completion not verified."
+            }
             Self::Committed => "File committed; receipt not sent. Sender completion is unverified.",
             Self::Interrupted => "Interrupted; invitation closed.",
         }
@@ -116,6 +122,7 @@ fn send(args: SendArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Outcome {
             },
             max_total_size_bytes: Some(args.max_bytes),
             max_import_memory_bytes: Some(args.import_memory),
+            max_upload_rate_bytes_per_sec: args.upload_rate,
             ..Default::default()
         },
         None,
@@ -166,7 +173,8 @@ fn receive(args: ReceiveArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Out
         terminal::decide(view, stopped, policy)
     })?;
     let received = if recovery {
-        reservation.receive_file_with_resume(options, None)
+        reservation
+            .receive_file_with_resume(options, Some(Arc::new(recovery_status::RecoveryStatus)))
     } else {
         reservation.receive_file(options, None)
     }?;

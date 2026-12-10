@@ -45,6 +45,8 @@ pub enum ControlError {
     Io,
     State,
     #[cfg(feature = "invitation")]
+    ResumeDisabled,
+    #[cfg(feature = "invitation")]
     Core,
     #[cfg(feature = "invitation")]
     Cleanup,

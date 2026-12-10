@@ -1128,6 +1128,26 @@ A7.6 准确 head e260c0dd3f14f531bbbb2e475a4a9924a0628178 的
 仍须补齐正式 CLI 故障恢复/拒绝许可专项证据、Windows 原生控制台、
 生产参数安全审查及发行验收；不提前冻结或发布。
 
+**E13.1-A8.1 v0.14.0 正式 CLI 故障恢复与许可拒绝（候选，2026-12-10）**：
+A8 的 PR #41 已完整通过普通 CI 48470159052 20/20、PAKE CI 48470159231 4/4；
+准确验收 head 1bd7f3c485230ad00f1e596aae3794c63399e72c 经 Rebase 合并至 main
+c408da88a69d78386fd2f52b08a3ba557ddc24b1，Git Tree 完全一致。
+本切片从该 main 开始；新增邀请 sender --max-upload-rate 复用既有 Core
+payload 限速，默认关闭。恢复 receiver 新增固定脱敏 Core 尝试状态；
+未允许恢复的 sender 仍在原请求头边界拒绝、未读正文或验证签名，
+使用 ResumeDisabled 区分本地策略并保持退出码 4。
+新增根正式入口与独立候选共享的真实 POSIX 双终端 fault smoke，
+在实际部分缓存 checkpoint 后暂停/恢复原限速 sender；
+要求真实 idle timeout，双方允许时两次 Core、实际输出/回执/缓存清理，
+发送方拒绝时一次 Core、明确拒绝、无输出、保留失败缓存及发送临时目录清理。
+快照仅用于故障调度/摘要核对，不作为恢复授权或精确 missing GET 证据。
+Rust 1.91/1.99.1 独立参数测试各 5/5、独立 Clippy、175 文件/格式/
+协议向量及 PTY 语法通过；整包本地 Cargo I/O 超时退出 124，
+两个新增真实故障场景与完整 Clippy 待最新 CI。
+详见 [38-invitation-cli-fault-recovery.md](38-invitation-cli-fault-recovery.md)。
+完成后继续生产协议及安全审查、Windows 原生控制台与跨平台发行验收；
+不提前冻结、更新版本或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

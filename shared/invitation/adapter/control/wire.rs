@@ -220,7 +220,12 @@ impl<'a> Wire<'a> {
         self.read_exact(&mut header)?;
         let resume = if header == Kind::Receipt.header() {
             false
-        } else if allow_resume && header == Kind::ResumeRequest.header() {
+        } else if header == Kind::ResumeRequest.header() {
+            if !allow_resume {
+                // Reject at the same header boundary. No body is read and
+                // no signature is treated as verified by this local refusal.
+                return Err(ControlError::ResumeDisabled);
+            }
             true
         } else {
             return Err(ControlError::Frame);
