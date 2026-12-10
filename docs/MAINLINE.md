@@ -1240,6 +1240,23 @@ Worker 的实际槽位释放再发 Grant；持续检查原 control/stop/revoke/d
 [42-invitation-quic-network.md](42-invitation-quic-network.md) 第 4 节。
 不提前合并、冻结协议或发布。
 
+**E13.1-A9.4 v0.14.0 签名恢复许可等待期间的安全边界（候选，2026-12-10）**：
+A9.3b 的 PR #46 准确修复 head bdbcec2c4db596b46dcf043200ccf3a0d451ddb3
+普通 CI 20/20（原两个平台失败作业同 head 复验通过）、PAKE CI 4/4，
+Linux stable 真实独立 QUIC 25 ms/5% loss 与四秒断网签名恢复、
+控制流 (146,73) 及实际文件/资源结算通过；Rebase 合并 main
+4e1ebb7bc7b993b3231b32b3fec6b5a95c7f68af，Git Tree 一致。
+新增原生产 Worker busy-slot 专项，独立真实接收进程在实际 partial
+Core 仍持有数据连接时刻意签名请求，验证 sender 真实观察旧连接槽仍忙
+且未发 Grant，随后分别验证实际 release、revoke、TCP EOF、原 TTL
+expiry；严格核对原终态、无导出/二次 Core、实际 join 和资源归零。
+仅 cfg(test) 只读观察位与测试，不改生产授权、限额、协议、密码参数、
+依赖、锁文件或版本。Rust 1.91/1.99.1 生命周期各 32/32、181 文件/
+格式/协议向量通过；整包本地 Cargo I/O 超时 124，新增场景待完整 CI。
+详见 [43-invitation-grant-slot-boundaries.md](43-invitation-grant-slot-boundaries.md)。
+继续剩余普通安全审查、Windows 原生控制台与五目标发行验收，
+不提前冻结协议或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

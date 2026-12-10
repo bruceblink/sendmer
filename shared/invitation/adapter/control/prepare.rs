@@ -37,6 +37,8 @@ pub(super) struct Stop {
     publication: Option<Arc<AtomicBool>>,
     requested: Arc<AtomicBool>,
     deadline: Instant,
+    #[cfg(test)]
+    observed_busy_slot: Arc<AtomicBool>,
 }
 
 impl Stop {
@@ -50,6 +52,8 @@ impl Stop {
             publication,
             requested: Arc::new(AtomicBool::new(false)),
             deadline,
+            #[cfg(test)]
+            observed_busy_slot: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -136,6 +140,8 @@ async fn wait_resume_slot(handle: &SendHandle, stop: &Stop) -> Outcome {
         {
             return stop.check();
         }
+        #[cfg(test)]
+        stop.observed_busy_slot.store(true, Ordering::Release);
         tokio::time::sleep(POLL).await;
     }
 }
