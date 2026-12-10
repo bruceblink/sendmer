@@ -6,7 +6,6 @@ from pathlib import Path
 import queue
 import re
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -26,19 +25,18 @@ def observe(argv):
     # attached so that the original modes can be checked after child exit.
     # A handler (not SIG_IGN) avoids propagating ignored Ctrl+C to the child.
     signal.signal(signal.SIGINT, lambda *_: None)
-    env = os.environ.copy()
+    # The observer is a dedicated process. Never pass the runner's inherited
+    # redirected stdio to the application, even if a ConPTY is attached.
     for key in ("IROH_SECRET", "RUST_LOG", "SENDMER_DISABLE_RECOVERY_SNAPSHOT"):
-        env.pop(key, None)
-    original = api.console_modes()
-    try:
-        result = subprocess.run(argv, env=env, check=False)
-    except OSError:
-        return 126
-    if api.console_modes() != original:
-        print("SENDMER_CONSOLE_MODE_RESTORE_FAILED", flush=True)
-        return 125
-    print(RESTORED.decode("ascii"), flush=True)
-    return result.returncode
+        os.environ.pop(key, None)
+    with api.bind_console_handles() as handles:
+        original = api.console_modes()
+        status = api.run_console_child(argv, handles)
+        if api.console_modes() != original:
+            api.console_message(handles[1], "SENDMER_CONSOLE_MODE_RESTORE_FAILED")
+            return 125
+        api.console_message(handles[1], RESTORED.decode("ascii"))
+        return status
 
 
 class Terminal:
