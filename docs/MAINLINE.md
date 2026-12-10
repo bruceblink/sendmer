@@ -1034,6 +1034,23 @@ A7.2 必须实现实际失败及持久缓存资格、同一 Ticket 第二次 che
 Sprite 生命周期 32 项及静态门禁通过；本地编译器因文件系统 I/O 阻塞中止，
 新增签名/真实控制及范围诊断尚未完整验收，当前仅为待 CI 候选。
 
+**E13.1-A7.2 v0.14.0 接收端严格恢复资格与第二次 checked Core（候选，2026-12-10）**：
+新增仅 manifest+persistent-recovery 的隐藏文档 Core evidence 接口；
+第一实际 checked Core 仅接受已分类的 retryable Transferring Timeout/Failed，
+拒绝取消、其他阶段及通用传输错误，不借旧重试分类绕过配额/存储错误。
+原独占 lease 下实际 LocalInfo、严格 endpoint/store/cache 结算、重开后
+同一真实非空未完整 missing、第二独占 lease 下再次完全一致才可恢复。
+证据不可 Clone，绑定原设置/摘要及 Ticket 文本 digest，不依赖 advisory snapshot。
+适配器明确 opt-in receive_file_with_resume；第一成功直接 Receipt，
+失败证据及原 Request/Grant 验证后消费一次 token，第二次实际 checked Core，
+继续同一 Wire/Share lease/Ticket/summary/绝对期限，监测撤销并等待真实结算。
+原 CLI、直接 Ticket、默认 receive/deliver 不变；新增真实 provider 缺失范围、
+缓存变化和 opt-in 一次成功回归。完整 signed grant + 两次实际 Core 及
+运行中撤销/提交竞争专项仍待验收，不开启正式 CLI 恢复参数或冻结协议。
+详见 [32-invitation-recovery-evidence.md](32-invitation-recovery-evidence.md)。
+Sprite 生命周期 32 项、171 文件及静态门禁通过；Cargo 文件系统 I/O 阻塞，
+新增 Core/适配器编译、Clippy 及真实恢复测试均待最新 CI 验收。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

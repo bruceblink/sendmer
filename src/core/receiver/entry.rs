@@ -2,6 +2,7 @@ use super::cleanup::{cleanup_failed_receive, finalize_failed_receive, finish_rec
 use super::context::ReceiveContext;
 use super::download::receive_once;
 use super::errors::{emit_receive_failed, receive_failed_message, receive_failure};
+use super::resume::RecoveryAttempt;
 use crate::core::events::{
     AppHandle, Role, TransferErrorCode, TransferPhase, classified_transfer_error,
     is_transfer_cancelled, transfer_cancelled_error,
@@ -90,7 +91,16 @@ pub async fn receive_with_limits_and_cancellation(
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<ReceiveResult> {
-    receive_internal(&ticket_str, options, limits, None, app_handle, cancellation).await
+    receive_internal(
+        &ticket_str,
+        &options,
+        limits,
+        None,
+        app_handle,
+        cancellation,
+        &mut RecoveryAttempt::Disabled,
+    )
+    .await
 }
 
 /// Expectation for exactly one approved TM1 regular file.
@@ -111,6 +121,25 @@ pub async fn receive_expected_file(
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<ReceiveResult> {
+    receive_expected_attempt(
+        ticket_str,
+        &options,
+        expected,
+        app_handle,
+        cancellation,
+        &mut RecoveryAttempt::Disabled,
+    )
+    .await
+}
+
+pub(super) async fn receive_expected_attempt(
+    ticket_str: &str,
+    options: &ReceiveOptions,
+    expected: ReceiveFileExpectation,
+    app_handle: AppHandle,
+    cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+    recovery: &mut RecoveryAttempt,
+) -> anyhow::Result<ReceiveResult> {
     let limits = ReceiveLimits {
         max_files: std::num::NonZeroU64::new(1),
         // ReceiveLimits uses nonzero caps; exact size below also covers zero.
@@ -123,30 +152,41 @@ pub async fn receive_expected_file(
         Some(expected),
         app_handle,
         cancellation,
+        recovery,
     )
     .await
 }
 
 async fn receive_internal(
     ticket_str: &str,
-    options: ReceiveOptions,
+    options: &ReceiveOptions,
     limits: ReceiveLimits,
     expected: Option<ReceiveFileExpectation>,
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+    recovery: &mut RecoveryAttempt,
 ) -> anyhow::Result<ReceiveResult> {
     let event_emitter = TransferEventEmitter::new(app_handle, Role::Receiver);
     event_emitter.emit_started(TransferPhase::Preparing);
     let mut cancellation = cancellation;
     let (mut context, output_dir) = prepare_receive_context(
         ticket_str,
-        &options,
+        options,
         limits,
         expected,
         &cancellation,
         &event_emitter,
     )
     .await?;
+    #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+    if let Err(error) = recovery.verify_reopened(&context).await {
+        let error = finalize_failed_receive(
+            error,
+            cleanup_failed_receive(&mut context, RecoveryTerminalState::Failed).await,
+        );
+        emit_receive_failed(&event_emitter, &error);
+        return Err(error);
+    }
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
     if cancellation_requested(cancellation.as_ref()) || ctrl_c_requested(ctrl_c.as_mut()).await {
@@ -163,6 +203,7 @@ async fn receive_internal(
         &event_emitter,
         cancellation.take(),
         ctrl_c,
+        recovery,
     )
     .await?;
     info!("receive completed");
@@ -282,6 +323,7 @@ async fn run_receive_transfer<F>(
     event_emitter: &TransferEventEmitter,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
     mut ctrl_c: Pin<&mut F>,
+    recovery: &mut RecoveryAttempt,
 ) -> anyhow::Result<ReceiveResult>
 where
     F: Future<Output = std::io::Result<()>> + ?Sized,
@@ -318,8 +360,8 @@ where
             } else {
                 RecoveryTerminalState::Failed
             };
-            let error =
-                finalize_failed_receive(error, cleanup_failed_receive(context, terminal).await);
+            let cleanup = recovery.cleanup_failure(context, terminal, &error).await;
+            let error = finalize_failed_receive(error, cleanup);
             if cancelled {
                 event_emitter.emit_cancelled();
                 return Err(error);

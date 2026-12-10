@@ -2,12 +2,14 @@
 //!
 //! Receipt failure never removes or relabels successfully committed output.
 use super::{Outcome, POLL, PreparedReservation};
+use crate::invitation::admission::consent::delivery::OpenedTicket;
 use crate::invitation::control::{
     ControlError, ReceiverReservation,
     budget::Resource,
-    wire::{DeliveryReply, Kind},
+    wire::{DeliveryReply, Kind, Wire},
 };
 use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveOptions, ReceiveResult};
+use std::future::Future;
 use tokio::sync::watch;
 
 impl PreparedReservation<'_> {
@@ -79,6 +81,27 @@ impl ReceiverReservation<'_> {
         options: ReceiveOptions,
         events: AppHandle,
     ) -> Result<ReceivedFile, ControlError> {
+        self.receive_file_inner(options, events, false)
+    }
+
+    /// Explicit local recovery choice.
+    ///
+    /// A second checked Core call is possible only after the first has settled a retryable idle timeout, verified
+    /// persistent ranges, and the original sender grants one resume.
+    pub fn receive_file_with_resume(
+        self,
+        options: ReceiveOptions,
+        events: AppHandle,
+    ) -> Result<ReceivedFile, ControlError> {
+        self.receive_file_inner(options, events, true)
+    }
+
+    fn receive_file_inner(
+        self,
+        options: ReceiveOptions,
+        events: AppHandle,
+        allow_resume: bool,
+    ) -> Result<ReceivedFile, ControlError> {
         let Self {
             authorization,
             mut wire,
@@ -87,42 +110,19 @@ impl ReceiverReservation<'_> {
         let _lease = wire.budget().acquire(Resource::Share)?;
         let envelope = wire.read_envelope()?;
         let opened = authorization.open_ticket(envelope)?;
-        let summary = opened.summary();
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .map_err(|_| ControlError::Core)?;
         wire.boundary()?;
-        let (cancel, signal) = watch::channel(false);
-        let (result, interrupted) = rt.block_on(async {
-            let transfer = sendmer::receive_expected_file(
-                opened.ticket()?,
-                options,
-                ReceiveFileExpectation {
-                    root_hash: summary.root_hash,
-                    size: summary.size,
-                },
-                events,
-                Some(signal),
-            );
-            tokio::pin!(transfer);
-            let mut interrupted = None;
-            let result = loop {
-                tokio::select! {
-                    biased;
-                    result = &mut transfer => break result,
-                    () = tokio::time::sleep(POLL) => {
-                        if let Err(error) = wire.boundary() {
-                            interrupted = Some(error);
-                            cancel.send_replace(true);
-                            break transfer.await;
-                        }
-                    }
-                }
-            };
-            Ok::<_, ControlError>((result, interrupted))
-        })?;
+        let (result, interrupted) = rt.block_on(receive_attempt(
+            &opened,
+            &mut wire,
+            options,
+            events,
+            allow_resume,
+        ))?;
         // Actual Core outcome is authoritative; do not infer a Cancelled
         // terminal from socket EOF or overwrite an actual successful export.
         let result = result.map_err(|_| ControlError::Core)?;
@@ -136,6 +136,94 @@ impl ReceiverReservation<'_> {
         })();
         Ok(ReceivedFile { result, receipt })
     }
+}
+
+// Observe the original connection throughout actual Core work, including
+// cleanup. Never detach a future on revocation or deadline.
+async fn monitor<F: Future>(
+    wire: &Wire<'_>,
+    cancel: watch::Sender<bool>,
+    transfer: F,
+) -> (F::Output, Option<ControlError>) {
+    tokio::pin!(transfer);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut transfer => return (result, None),
+            () = tokio::time::sleep(POLL) => {
+                if let Err(error) = wire.boundary() {
+                    cancel.send_replace(true);
+                    return (transfer.await, Some(error));
+                }
+            }
+        }
+    }
+}
+
+type AttemptResult = (sendmer::CheckedReceiveResult, Option<ControlError>);
+
+async fn receive_attempt(
+    opened: &OpenedTicket,
+    wire: &mut Wire<'_>,
+    options: ReceiveOptions,
+    events: AppHandle,
+    allow_resume: bool,
+) -> Result<AttemptResult, ControlError> {
+    let summary = opened.summary();
+    let expected = ReceiveFileExpectation {
+        root_hash: summary.root_hash,
+        size: summary.size,
+    };
+    let (cancel, signal) = watch::channel(false);
+    if !allow_resume {
+        return Ok(monitor(
+            wire,
+            cancel,
+            sendmer::receive_expected_file(
+                opened.ticket()?,
+                options,
+                expected,
+                events,
+                Some(signal),
+            ),
+        )
+        .await);
+    }
+
+    let ((first, evidence), interrupted) = monitor(
+        wire,
+        cancel,
+        sendmer::receive_expected_file_recoverable(
+            opened.ticket()?,
+            options,
+            expected,
+            events.clone(),
+            Some(signal),
+        ),
+    )
+    .await;
+    if first.is_ok() || interrupted.is_some() {
+        return Ok((first, interrupted));
+    }
+    let Some(evidence) = evidence else {
+        return Ok((first, None));
+    };
+
+    // No additional Ticket, PAKE, consent or lease. Local evidence is not
+    // authority to resume; verify the original peer's one-time signed grant.
+    wire.boundary()?;
+    let request = opened.resume_request()?;
+    wire.write(Kind::ResumeRequest, &request)?;
+    let grant = wire.read::<64>(Kind::ResumeGrant)?;
+    opened.verify_resume_grant(&request, &grant)?;
+    wire.boundary()?;
+    let (cancel, signal) = watch::channel(false);
+    Ok(monitor(
+        wire,
+        cancel,
+        sendmer::resume_expected_file(opened.ticket()?, evidence, events, Some(signal)),
+    )
+    .await)
 }
 
 #[cfg(test)]

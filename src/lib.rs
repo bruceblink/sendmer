@@ -78,6 +78,15 @@ pub use core::{
     types::EntryType,
 };
 
+// Unfrozen Core seam for the invitation adapter. This is not a network
+// authorization; the adapter must verify its signed grant before consuming it.
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+#[doc(hidden)]
+pub use core::receiver::{
+    CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
+    resume_expected_file,
+};
+
 /// Compatibility entry point retained for one release cycle.
 #[deprecated(since = "0.12.0", note = "use send_handle or send_handle_with_events")]
 pub use core::sender::send;
