@@ -16,6 +16,7 @@ use sendmer::manifest::{
     ManifestRoot, TransferManifest,
 };
 use std::{
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
