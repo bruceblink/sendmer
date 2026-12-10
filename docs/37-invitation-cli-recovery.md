@@ -91,3 +91,14 @@ Windows 原生控制台交互、生产弱网压力、安全审查及正式发行
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     python3 adapters/invitation/tests/cli_pty.py target/debug/sendmer invite
     cargo test --locked --manifest-path adapters/invitation/Cargo.toml --features cli-candidate --all-targets
+
+## 4. 最终 A8 验收与主线合并（2026-12-10）
+
+PR #41 的准确 head 1bd7f3c485230ad00f1e596aae3794c63399e72c
+已通过普通 CI 48470159052 全部 20 项及 PAKE CI 48470159231 全部 4 项。
+Linux GNU stable job 148892056997 的实际日志验证正式 CLI 普通、空文件、
+双方及单方恢复选择、拒绝授权、非法缓存根和实际缓存清理。
+Rebase 合并至 main c408da88a69d78386fd2f52b08a3ba557ddc24b1；
+Git Tree 13a18a0fb433ab32dbae91e1588b9fd48c0238cc 完全一致。
+A8 已验收并合并为开发候选，非 v0.14.0 正式发布。
+后续独立实际 CLI 故障专项见 38-invitation-cli-fault-recovery.md。

@@ -53,6 +53,7 @@ fn invitation_is_discoverable_and_help_retains_attribution() {
     assert!(help.contains("sendmer invite send"));
     assert!(help.contains("sendmer invite receive"));
     assert!(help.contains("--allow-resume"));
+    assert!(help.contains("--max-upload-rate"));
     assert!(help.contains("--resume --cache-dir"));
     assert!(help.contains("--download-idle-timeout-ms"));
     assert!(help.contains("Electronic Frontier Foundation"));
@@ -151,5 +152,18 @@ fn recovery_arguments_fail_closed_before_network_or_cache_creation() {
         "--allow-resume",
     ]);
     assert_eq!(output.status.code(), Some(3));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("Six-word code"));
+}
+
+#[cfg(feature = "invitation")]
+#[test]
+fn invitation_upload_limit_rejects_zero_and_requires_a_terminal() {
+    let base = ["invite", "send", "127.0.0.1:0", "missing", "1", "1", "10"];
+    let bad = [base.as_slice(), &["--max-upload-rate", "0"]].concat();
+    assert_eq!(run(&bad).status.code(), Some(2));
+    let good = [base.as_slice(), &["--max-upload-rate", "524288"]].concat();
+    let output = run(&good);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(output.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("Six-word code"));
 }

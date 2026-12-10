@@ -44,6 +44,7 @@ fn candidate_recovery_help_and_noninteractive_opt_in_match_root_cli() {
     assert!(help.status.success());
     let help = String::from_utf8_lossy(&help.stderr);
     assert!(help.contains("--allow-resume"));
+    assert!(help.contains("--max-upload-rate"));
     assert!(help.contains("--resume --cache-dir"));
     assert!(help.contains("--download-idle-timeout-ms"));
     let send = run(&[

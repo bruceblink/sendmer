@@ -9,7 +9,7 @@ pub fn help(program: &str, heading: &str) -> String {
     format!(
         "{heading}
 Usage:
-  {program} send <LISTEN_IP:PORT> <FILE> <MAX_BYTES> <IMPORT_MEMORY_BYTES> <TTL_SECONDS> [--direct] [--allow-resume]
+  {program} send <LISTEN_IP:PORT> <FILE> <MAX_BYTES> <IMPORT_MEMORY_BYTES> <TTL_SECONDS> [--direct] [--allow-resume] [--max-upload-rate <BYTES_PER_SECOND>]
   {program} receive <REMOTE_IP:PORT> <TRUSTED_PIN_HEX> <OUTPUT_DIR> <MAX_BYTES> [--direct]
       [--resume --cache-dir <ABSOLUTE_DIR> --download-idle-timeout-ms <MS>]
   {program} --help
@@ -18,6 +18,7 @@ Use a numeric, specific IP address. Port 0 is allowed only for send.
 Pin: 64 hexadecimal digits obtained through an independently trusted channel.
 TTL: 1..1800 seconds; byte limits must be nonzero.
 --direct disables relays; both peers should select the same transport policy.
+--max-upload-rate is an optional nonzero sender payload-byte/second limit.
 Signed recovery is off by default. The sender may allow one signed resume.
 The receiver must explicitly enable recovery, specify absolute output/cache paths,
 and select an idle timeout of 1000..60000 ms. Each checked receive has one data
@@ -40,6 +41,7 @@ pub struct SendArgs {
     pub ttl_ms: u64,
     pub direct: bool,
     pub allow_resume: bool,
+    pub upload_rate: Option<NonZeroU64>,
 }
 
 pub struct ReceiveArgs {
@@ -90,16 +92,27 @@ pub fn pin(input: &str) -> Option<[u8; 32]> {
 
 // The positional contract is unchanged. Only trailing explicit options
 // are accepted; duplicates, misplaced options and unknown switches fail closed.
-fn send_flags(args: &[OsString]) -> Option<(bool, bool)> {
-    let (mut direct, mut resume) = (false, false);
-    for arg in args {
+#[derive(Default)]
+struct SendFlags {
+    direct: bool,
+    allow_resume: bool,
+    upload_rate: Option<NonZeroU64>,
+}
+
+fn send_flags(args: &[OsString]) -> Option<SendFlags> {
+    let mut flags = SendFlags::default();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
         match arg.to_str()? {
-            "--direct" if !direct => direct = true,
-            "--allow-resume" if !resume => resume = true,
+            "--direct" if !flags.direct => flags.direct = true,
+            "--allow-resume" if !flags.allow_resume => flags.allow_resume = true,
+            "--max-upload-rate" if flags.upload_rate.is_none() => {
+                flags.upload_rate = Some(parse_value(args.next()?)?);
+            }
             _ => return None,
         }
     }
-    Some((direct, resume))
+    Some(flags)
 }
 
 fn receive_flags(args: &[OsString]) -> Option<(bool, Option<ResumeArgs>)> {
@@ -151,15 +164,16 @@ pub fn parse(args: &[OsString]) -> Option<Command> {
             if !(1..=1800).contains(&ttl) || source.is_empty() {
                 return None;
             }
-            let (direct, allow_resume) = send_flags(flags)?;
+            let flags = send_flags(flags)?;
             Some(Command::Send(SendArgs {
                 address: address(addr, true)?,
                 source: source.into(),
                 max_bytes: parse_value(max)?,
                 import_memory: parse_value(memory)?,
                 ttl_ms: ttl * 1000,
-                direct,
-                allow_resume,
+                direct: flags.direct,
+                allow_resume: flags.allow_resume,
+                upload_rate: flags.upload_rate,
             }))
         }
         [verb, addr, trusted, output, max, flags @ ..] if verb == "receive" => {
@@ -379,5 +393,44 @@ mod tests {
             "1000",
         ];
         assert!(command(&relative).is_none());
+    }
+
+    #[test]
+    fn sender_upload_rate_reuses_nonzero_payload_limit() {
+        let base = ["send", "127.0.0.1:0", "file", "1", "2", "120"];
+        assert!(matches!(
+            command(&base),
+            Some(Command::Send(SendArgs {
+                upload_rate: None,
+                ..
+            }))
+        ));
+        let flags = ["--max-upload-rate", "524288", "--allow-resume", "--direct"];
+        assert!(matches!(
+            command(&[base.as_slice(), &flags].concat()),
+            Some(Command::Send(SendArgs { upload_rate: Some(rate), direct: true, allow_resume: true, .. }))
+                if rate.get() == 524288
+        ));
+        for flags in [
+            &["--max-upload-rate"][..],
+            &["--max-upload-rate", "0"],
+            &["--max-upload-rate", "18446744073709551616"],
+            &["--max-upload-rate", "1", "--max-upload-rate", "2"],
+        ] {
+            assert!(command(&[base.as_slice(), flags].concat()).is_none());
+        }
+        let pin = "12".repeat(32);
+        assert!(
+            command(&[
+                "receive",
+                "127.0.0.1:1",
+                &pin,
+                "out",
+                "1",
+                "--max-upload-rate",
+                "1"
+            ])
+            .is_none()
+        );
     }
 }
