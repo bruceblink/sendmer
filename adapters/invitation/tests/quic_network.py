@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Real invitation CLI with an isolated, independently impaired QUIC link.
+
+Run inside a fresh Linux network namespace. The privileged fixture configures
+only its private interfaces. Both application processes drop host privileges.
+"""
+
+import argparse
+import os
+import random
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from cli_pty import (
+    ATTEMPT_COMPLETED, ATTEMPT_STARTED, ATTEMPT_TIMEOUT, CODE, CONFIRM,
+    FAULT_BYTES, FAULT_IDLE_MS, FAULT_RATE, RECEIVER_RECOVERY, SENDER_RECOVERY,
+    Terminal, fields, verify_fault_outcome, wait_partial_cache,
+)
+from quic_netns import NetPair, check_namespace, self_test
+
+
+def prepare_root(root, uid, gid):
+    content = random.Random(21).randbytes(FAULT_BYTES)
+    (root / "payload.bin").write_bytes(content)
+    for name in ("output", "sender-tmp", "receiver-tmp", "home"):
+        path = root / name
+        path.mkdir()
+        os.chown(path, uid, gid)
+    os.chown(root, uid, gid)
+    return content
+
+
+def child_env(root, side):
+    # Do not pass runner credentials or ambient network configuration.
+    return {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(root / "home"),
+        "TMPDIR": str(root / f"{side}-tmp"),
+        "LANG": "C.UTF-8",
+        "TERM": "xterm",
+        "SENDMER_NO_UPDATE_CHECK": "1",
+    }
+
+
+def unprivileged(binary, uid, gid):
+    assert uid > 0 and gid > 0, "application must not run as host root"
+    return [
+        "setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups",
+        "--bounding-set=-all", "--no-new-privs", "--pdeathsig", "SIGKILL",
+        "--", *binary,
+    ]
+
+
+def actual_outage(pair, root, sender, receiver):
+    first = wait_partial_cache(root, sender, receiver)
+    assert not list((root / "output").iterdir())
+    initial = pair.evidence()
+    # No application process is paused. Only the two private data interfaces
+    # lose packets. The TCP control bridge uses their independent loopbacks.
+    pair.configure("loss", "100%")
+    try:
+        time.sleep(2 * FAULT_IDLE_MS / 1000)
+        blocked = pair.evidence()
+        assert sum(row["drops"] for row in blocked) > 0, "no packet was dropped during outage"
+        assert sender.process.poll() is None, "sender exited during data-only outage"
+        assert not list((root / "output").iterdir()), "output visible during data outage"
+    finally:
+        pair.configure("delay", "25ms")
+    return first, initial, blocked
+
+
+def transfer(pair, root, binary, content, outage, historical):
+    with pair.control() as link:
+        limit = str(len(content))
+        send = [*binary, "send", f"127.0.0.1:{link.port}", str(root / "payload.bin"),
+                limit, limit, "120", "--direct"]
+        if not historical:
+            send.extend(["--allow-resume", "--max-upload-rate", str(FAULT_RATE)])
+        with Terminal(send, env=child_env(root, "sender")) as sender:
+            address, pin, code = fields(sender)
+            assert address == f"127.0.0.1:{link.port}"
+            receive = [*binary, "receive", address, pin, str(root / "output"), limit,
+                       "--direct"]
+            if not historical:
+                receive.extend(["--resume", "--cache-dir", str(root / "cache"),
+                                "--download-idle-timeout-ms",
+                                str(FAULT_IDLE_MS if outage else 10000)])
+            # The child inherits only the receiver's isolated namespace.
+            # The terminal manager returns to the sender namespace immediately.
+            with pair.receiver():
+                receiver_terminal = Terminal(receive, env=child_env(root, "receiver"))
+            with receiver_terminal as receiver:
+                receiver.expect(CODE)
+                receiver.type(code + b"\r")
+                sender.expect(CONFIRM)
+                if not historical:
+                    assert SENDER_RECOVERY in sender.transcript
+                sender.type(b"ALLOW\r")
+                receiver.expect(CONFIRM)
+                if not historical:
+                    assert RECEIVER_RECOVERY in receiver.transcript
+                    assert not (root / "cache").exists()
+                receiver.type(b"ALLOW\r")
+                if not historical:
+                    receiver.expect(ATTEMPT_STARTED)
+                first = initial = blocked = None
+                if outage:
+                    first, initial, blocked = actual_outage(pair, root, sender, receiver)
+                receiver.finish({0})
+                sender.finish({0})
+                link.check()
+                assert code not in receiver.transcript
+                assert b"Verified signed receipt; sender completed." in sender.transcript
+                assert (root / "output" / "payload.bin").read_bytes() == content
+                assert sorted(p.name for p in (root / "output").iterdir()) == ["payload.bin"]
+                assert not list((root / "sender-tmp").iterdir())
+                if outage:
+                    verify_fault_outcome(root, sender, receiver, first, content, True)
+                elif not historical:
+                    assert receiver.transcript.count(ATTEMPT_STARTED) == 1
+                    assert receiver.transcript.count(ATTEMPT_COMPLETED) == 1
+                    assert ATTEMPT_TIMEOUT not in receiver.transcript
+                    assert not list((root / "cache" / "v1").iterdir())
+        final = pair.evidence()
+        # Veth is the only cross-namespace data path. Require actual packet
+        # and byte evidence, not just successful application exit codes.
+        if outage:
+            assert initial[0]["bytes"] + final[0]["bytes"] >= len(content)
+            assert initial[0]["packets"] > 0 and final[0]["packets"] > 0
+            print(f"DATA_OUTAGE initial={initial} blocked={blocked} restored={final}", flush=True)
+        else:
+            assert final[0]["bytes"] >= len(content)
+            assert final[0]["packets"] > 0 and final[1]["packets"] > 0
+            assert sum(row["drops"] for row in final) > 0, "loss profile did not drop a packet"
+            print(f"DATA_DELAY_LOSS counters={final}", flush=True)
+        assert all(count > 0 for count in link.forwarded)
+
+
+def scenario(args, binary, outage):
+    with tempfile.TemporaryDirectory(prefix="sendmer-quic-netem-") as tmp:
+        root = Path(tmp).resolve()
+        content = prepare_root(root, args.uid, args.gid)
+        with NetPair(args.outer_netns) as pair:
+            if outage:
+                pair.configure("delay", "25ms")
+            else:
+                # Random kernel loss is measured, not inferred from settings.
+                pair.configure("delay", "25ms", "loss", "5%")
+            transfer(pair, root, binary, content, outage, args.historical_smoke)
+    print(f"PASS independent QUIC data network outage={outage} historical={args.historical_smoke}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--outer-netns", required=True)
+    parser.add_argument("--uid", type=int)
+    parser.add_argument("--gid", type=int)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--self-test-only", action="store_true")
+    mode.add_argument("--historical-smoke", action="store_true")
+    parser.add_argument("binary", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    assert sys.platform == "linux" and hasattr(os, "setns")
+    assert os.geteuid() == 0, "fixture requires isolated network privileges"
+    check_namespace(args.outer_netns)
+    self_test(args.outer_netns)
+    if args.self_test_only:
+        return
+    assert args.uid is not None and args.gid is not None and args.binary
+    binary = [str(Path(args.binary[0]).resolve(strict=True)), *args.binary[1:]]
+    binary = unprivileged(binary, args.uid, args.gid)
+    scenario(args, binary, False)
+    if not args.historical_smoke:
+        scenario(args, binary, True)
+
+
+if __name__ == "__main__":
+    main()

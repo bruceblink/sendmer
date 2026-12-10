@@ -85,3 +85,14 @@ A9.3b 继续独立数据 QUIC 的可控延迟、丢包与断网验收。
 不能靠直接 Ticket 重写或暂停整个进程冒充独立数据故障。
 Windows 原生控制台、真实跨设备/跨网络弱网和发行演练仍开放。
 本切片不冻结协议、不改版本、不创建 Tag 或 Release。
+
+
+## 6. 最终 A9.3a 验收与合并（2026-12-10）
+
+PR #45 准确 head 1edc615c3a988d0cdcd747f949ff481e72b0365c
+常规 CI 48480854848 20/20、PAKE CI 48480854955 4/4 全部通过。
+Linux GNU stable job 148927806319、Linux ARM64 stable job 148927806591、
+macOS ARM64 stable job 148927806630 实际控制 TCP 延迟/断连均通过。
+Rebase 合并 main 2b1e5c455d8803d6c867c90363a3cd076e991c28，
+Git Tree 69da5bfd9a62fc4072ff00d104f45c436d60bf0d 完全一致。
+继续独立 QUIC 弱网切片；不提前发布。

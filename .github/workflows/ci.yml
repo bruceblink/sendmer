@@ -150,6 +150,19 @@ jobs:
         if: matrix.channel == 'stable' && runner.os != 'Windows'
         shell: bash
         run: python3 adapters/invitation/tests/cli_pty.py target/debug/sendmer invite
+      - name: Isolated native invitation QUIC data-plane evidence
+        if: matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && matrix.channel == 'stable'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the fixture configures its private network namespaces.
+          # The actual CLI children drop host root and all capabilities.
+          sudo --non-interactive unshare --net --fork --kill-child -- \
+            python3 -B "$PWD/adapters/invitation/tests/quic_network.py" \
+            --outer-netns "$(readlink /proc/self/ns/net)" \
+            --uid "$(id -u)" --gid "$(id -g)" \
+            "$PWD/target/debug/sendmer" invite
       - name: native release binary version smoke
         if: matrix.channel == 'stable'
         shell: bash
