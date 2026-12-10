@@ -1308,6 +1308,11 @@ SLSA v1 proof 与篡改拒绝，不作正式 OIDC/透明日志/安装验收。
 本地实际无网络 Cosign 合成资产、三个 locked metadata、actionlint、
 186 文件/格式/协议、版本/发行说明及五目标资产契约通过；
 最新常规/PAKE CI 和无上传演练 8 个作业仍待验收。
+首轮准确 head 77e349d593daa8f0dd7384bf7be0d657152becc2 普通 20/20、
+PAKE 4/4，crate dry-run 及 Linux 双目标/macOS 实际归档、本地信任通过；
+Windows 双目标仅因共享 metadata CRLF 残留失败，汇总门禁失败。
+原命令实际 CRLF 复现后同步修复正式/演练打包，要求完整 4 行 LF metadata
+和完整 NOTICE；原正式签名、安装器、依赖及版本不变。新 head 待三套 CI。
 详见 [46-v014-release-convergence.md](46-v014-release-convergence.md)。
 不提前创建 Tag/Release；正式 immutable 设置、发布授权及正式资产签名/
 provenance/安装仍是独立门禁。

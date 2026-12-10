@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import tarfile
@@ -56,14 +58,46 @@ def load_asset_checker():
     return module
 
 
-def fixture(root, target):
+def expected_metadata(target):
+    notice = (ROOT / "shared/invitation/data/NOTICE.md").read_text(encoding="utf-8").replace("\n", " ")
+    return (f"sendmer_version={VERSION}\nrust_target={target}\nsource_commit={COMMIT}\n"
+            f"wordlist_notice={notice}\n").encode("utf-8")
+
+
+def metadata_line_endings_contract():
+    """Execute the actual packaging commands with both checkout line endings."""
+    notice = (ROOT / "shared/invitation/data/NOTICE.md").read_text(encoding="utf-8")
+    target = "x86_64-pc-windows-msvc"
+    with tempfile.TemporaryDirectory(prefix="sendmer-metadata-eol-") as tmp:
+        root = Path(tmp)
+        source = root / "shared/invitation/data/NOTICE.md"
+        source.parent.mkdir(parents=True)
+        (root / "package").mkdir()
+        env = os.environ | {"NAME": "package", "VERSION": VERSION,
+                            "RUST_TARGET": target, "SOURCE_COMMIT": COMMIT}
+        for name in ("release.yml", "release-rehearsal.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            start = workflow.index("          printf 'sendmer_version=")
+            end = workflow.index("\n", workflow.index("          grep -Eq '^wordlist_notice=", start))
+            command = workflow[start:end]
+            for eol in ("\n", "\r\n"):
+                source.write_bytes(notice.replace("\n", eol).encode("utf-8"))
+                subprocess.run(["bash", "-euo", "pipefail", "-c", command],
+                               cwd=root, env=env, check=True)
+                metadata = (root / "package/BUILD-METADATA.txt").read_bytes()
+                assert metadata == expected_metadata(target), (name, repr(eol))
+                assert b"\r" not in metadata and metadata.count(b"\n") == 4
+    print("formal/rehearsal packaging LF and CRLF attribution contract passed")
+
+
+def fixture(root, target, *, complete_notice=True):
     windows = "windows" in target
     binary = "sendmer.exe" if windows else "sendmer"
     extension = "zip" if windows else "tar.gz"
     archive = root / f"sendmer-{VERSION}-{target}.{extension}"
     content = {
         binary: b"synthetic binary bytes",
-        "BUILD-METADATA.txt": (
+        "BUILD-METADATA.txt": expected_metadata(target) if complete_notice else (
             f"sendmer_version={VERSION}\nrust_target={target}\nsource_commit={COMMIT}\n"
             "wordlist_notice=Electronic Frontier Foundation\n"
         ).encode(),
@@ -119,9 +153,16 @@ def archive_contract():
             document["files"][0]["checksums"][1]["checksumValue"] = "2" * 64
             sbom.write_text(json.dumps(document))
             reject(lambda: checker.inspect_archive(archive, VERSION, target, COMMIT))
-    print("five-target archive metadata, checksum and SBOM fixture/negative cases passed")
+            # Even a self-consistent archive/checksum/SBOM cannot substitute
+            # just the copyright holder for the complete attribution.
+            archive, checksum, sbom = fixture(root, target, complete_notice=False)
+            checker.validator().validate_and_enrich(archive, checksum, sbom,
+                                                   "bruceblink/sendmer", VERSION)
+            reject(lambda: checker.inspect_archive(archive, VERSION, target, COMMIT))
+    print("five-target archive metadata, full attribution, checksum and SBOM negative cases passed")
 
 
 if __name__ == "__main__":
     workflow_contract()
+    metadata_line_endings_contract()
     archive_contract()

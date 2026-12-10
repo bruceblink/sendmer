@@ -31,12 +31,13 @@ def inspect_archive(archive: Path, version: str, target: str, commit: str):
     assert archive.name == f"sendmer-{version}-{target}.{extension}"
     members = checks.read_archive(archive)
     assert set(members) == {binary, "BUILD-METADATA.txt"}
-    metadata = members["BUILD-METADATA.txt"].decode("utf-8")
-    assert f"sendmer_version={version}" in metadata.splitlines()
-    assert f"rust_target={target}" in metadata.splitlines()
-    assert f"source_commit={commit}" in metadata.splitlines()
-    assert any(line.startswith("wordlist_notice=") and "Electronic Frontier Foundation" in line
-               for line in metadata.splitlines())
+    notice_path = Path(__file__).resolve().parents[1] / "shared/invitation/data/NOTICE.md"
+    notice = notice_path.read_text(encoding="utf-8").replace("\n", " ")
+    expected_metadata = (
+        f"sendmer_version={version}\nrust_target={target}\nsource_commit={commit}\n"
+        f"wordlist_notice={notice}\n"
+    ).encode("utf-8")
+    assert members["BUILD-METADATA.txt"] == expected_metadata, "noncanonical or incomplete build metadata"
     sbom = Path(str(archive) + ".spdx.json")
     document = json.loads(sbom.read_text(encoding="utf-8"))
     assert document["spdxVersion"].startswith("SPDX-2.")
