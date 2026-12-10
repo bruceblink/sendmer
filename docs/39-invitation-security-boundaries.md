@@ -96,3 +96,15 @@ Unix 输出别名被改指后拒绝原 evidence。另直接检查导出错误分
 
 后续继续审查主动资源压力、协议与安全边界、Windows 原生控制台，
 再进行跨平台发行演练和版本收敛；不将当前审查称作完整安全认证。
+
+
+## 4. 最终 A9.1 验收与合并（2026-12-10）
+
+PR #43 的准确 head ccecec2bad984473370b60cc240c257ece9ec38c
+常规 CI 48476615240 20/20、PAKE CI 48476615922 4/4。
+Linux GNU stable job 148913626007、macOS ARM64 stable job 148913625727
+真实路径别名及重叠/终端回归通过；Windows MSVC stable job 148913625871
+目录隔离及大小写变体通过。Rebase 合并 main
+d8a51eb8928c2f739081045fa3b651610ce7d999，
+Git Tree 81d1a3086115c2715fdca40b1a032e4673cfea3f 一致。
+本切片已合并，剩余安全及发行门禁仍开放。

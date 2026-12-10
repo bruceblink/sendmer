@@ -283,3 +283,62 @@ fn peer_disconnect_during_preparation_cancels_late_handle_and_joins() {
     });
     events.cancelled();
 }
+
+#[test]
+fn actual_prepared_worker_pressure_rejects_second_and_reuses_slot_after_join() {
+    let sender = ControlOwner::new().unwrap();
+    let receiver = ControlOwner::new().unwrap();
+    let a = listen(&sender);
+    let b = listen(&sender);
+    let c = listen(&sender);
+    let root = tempfile::tempdir().unwrap();
+    let path = source(&root);
+    let first_events = Arc::new(Events::default());
+    let refused_events = Arc::new(Events::default());
+    let next_events = Arc::new(Events::default());
+
+    thread::scope(|scope| {
+        let first = scope.spawn(|| connect(&receiver, &a));
+        let prepared = accept(&a)
+            .authenticate()
+            .unwrap()
+            .prepare_file(path.clone(), options(), Some(first_events.clone()))
+            .unwrap();
+        let first_peer = first.join().unwrap();
+        assert_eq!(sender.budget.shares(), 1);
+
+        let second = scope.spawn(|| connect(&receiver, &b));
+        let auth = accept(&b).authenticate().unwrap();
+        let second_peer = second.join().unwrap();
+        assert!(matches!(
+            auth.prepare_file(path.clone(), options(), Some(refused_events.clone())),
+            Err(ControlError::Capacity)
+        ));
+        assert!(refused_events.0.lock().unwrap().is_empty());
+        assert_eq!(prepared.check_live(), Ok(()));
+        assert_eq!(sender.budget.shares(), 1);
+        drop(second_peer);
+
+        prepared.cancel().unwrap();
+        assert_eq!(sender.budget.shares(), 0);
+        drop(first_peer);
+        first_events.cancelled();
+
+        let third = scope.spawn(|| connect(&receiver, &c));
+        let prepared = accept(&c)
+            .authenticate()
+            .unwrap()
+            .prepare_file(path, options(), Some(next_events.clone()))
+            .unwrap();
+        let third_peer = third.join().unwrap();
+        assert_eq!(sender.budget.shares(), 1);
+        assert_eq!(prepared.check_live(), Ok(()));
+        prepared.cancel().unwrap();
+        assert_eq!(sender.budget.shares(), 0);
+        drop(third_peer);
+        next_events.cancelled();
+    });
+    assert_eq!(sender.budget.usage(), (0, 0));
+    assert_eq!(receiver.budget.usage(), (0, 0));
+    assert_eq!(sender.budget.shares(), 0);
+}
