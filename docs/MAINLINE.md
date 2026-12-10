@@ -1051,6 +1051,22 @@ Sprite 生命周期 32 项及静态门禁通过；本地编译器因文件系统
 Sprite 生命周期 32 项、171 文件及静态门禁通过；Cargo 文件系统 I/O 阻塞，
 新增 Core/适配器编译、Clippy 及真实恢复测试均待最新 CI 验收。
 
+**E13.1-A7.3 v0.14.0 签名恢复端到端及撤销竞争（候选，2026-12-10）**：
+A7.2 上一准确 head 的 PAKE 及十五个跨平台测试 job 均通过；普通 CI 唯一失败为
+Rust 1.100 Clippy 两处 MutexGuard significant_drop_tightening，已独立修复并推送。
+新增根二进制 test-only 真实 iroh provider throttle fixture 与独立接收子进程，
+复用正式适配器 PAKE/双方批准/加密 Ticket/一次性 Grant/Receipt 及 A7.2
+实际 Core evidence 两次调用。生产发送 exchange 保留原 Worker.issue_ticket、
+原生存检查、回执后持有 Wire 直到真实 Worker 结算的顺序；
+test-only provider 入口不进入正式 CLI 或库，不替代生产 Worker。
+四场景：真实超时后 exact missing 成功恢复、Grant 前撤销、第二 data GET
+实际运行中撤销、Completed 导出后 Receipt 前撤销。保留严格真实请求计数、
+实际缓存重开、不同 Core session、原 Registry 终态和输出不可回滚语义。
+详见 [33-invitation-resume-end-to-end.md](33-invitation-resume-end-to-end.md)。
+Sprite 格式/172 文件/协议向量静态检查通过；Cargo 缓存 I/O 阻塞，
+新增四项实际运行及严格 Clippy 待最新 CI。仍需 Grant 后第二调用前竞争、
+生产 Worker 故障与 join 专项及正式 CLI 参数；不提前冻结协议或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

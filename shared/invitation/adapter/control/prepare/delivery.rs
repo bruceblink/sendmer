@@ -4,13 +4,14 @@
 use super::{Outcome, POLL, PreparedReservation};
 use crate::invitation::admission::consent::delivery::OpenedTicket;
 use crate::invitation::control::{
-    ControlError, ReceiverReservation,
+    ControlError, ReceiverReservation, SenderReservation,
     budget::Resource,
     wire::{DeliveryReply, Kind, Wire},
 };
 use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveOptions, ReceiveResult};
 use std::future::Future;
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 impl PreparedReservation<'_> {
     /// Only the private, joined worker can issue the original live Ticket.
@@ -33,36 +34,64 @@ impl PreparedReservation<'_> {
         } = self;
         let result = (|| {
             let ticket = worker.issue_ticket(&reservation)?;
-            let mut wire = reservation.wire;
-            let (envelope, delivery) = reservation.authorization.seal_ticket(&ticket)?;
-            drop(ticket);
-            worker.check_live()?;
-            wire.boundary()?;
-            delivery.check_live()?;
-            wire.write_envelope(&envelope)?;
-            let receipt = match wire.read_delivery_reply(allow_resume)? {
-                DeliveryReply::Receipt(receipt) => receipt,
-                DeliveryReply::Resume(request) => {
-                    worker.check_live()?;
-                    // Reject already-observed peer EOF/unexpected bytes before
-                    // granting. A half-closed socket may still be writable.
-                    wire.boundary()?;
-                    let grant = delivery.grant_resume(&request)?;
-                    worker.check_live()?;
-                    wire.boundary()?;
-                    wire.write(Kind::ResumeGrant, &grant)?;
-                    // The second message must be the receipt, never another
-                    // request. Registry independently guards one grant.
-                    wire.read::<64>(Kind::Receipt)?
-                }
-            };
-            delivery.complete(&receipt)?;
+            // Retain the verified control connection until the worker has
+            // actually settled, as in the original delivery path.
+            let _wire =
+                exchange_delivery(reservation, ticket, allow_resume, || worker.check_live())?;
             worker.finish_success()
         })();
         if result.is_err() {
             worker.finish()?;
         }
         result
+    }
+}
+
+// Shared delivery exchange. The production caller still owns the only
+// prepared worker, its share lease, and final join/cleanup.
+fn exchange_delivery<'a>(
+    reservation: SenderReservation<'a>,
+    ticket: Zeroizing<Vec<u8>>,
+    allow_resume: bool,
+    check_provider: impl Fn() -> Outcome,
+) -> Result<Wire<'a>, ControlError> {
+    let mut wire = reservation.wire;
+    let (envelope, delivery) = reservation.authorization.seal_ticket(&ticket)?;
+    drop(ticket);
+    check_provider()?;
+    wire.boundary()?;
+    delivery.check_live()?;
+    wire.write_envelope(&envelope)?;
+    let receipt = match wire.read_delivery_reply(allow_resume)? {
+        DeliveryReply::Receipt(receipt) => receipt,
+        DeliveryReply::Resume(request) => {
+            check_provider()?;
+            // Reject already-observed peer EOF/unexpected bytes before
+            // granting. A half-closed socket may still be writable.
+            wire.boundary()?;
+            let grant = delivery.grant_resume(&request)?;
+            check_provider()?;
+            wire.boundary()?;
+            wire.write(Kind::ResumeGrant, &grant)?;
+            // The second message must be the receipt, never another
+            // request. Registry independently guards one grant.
+            wire.read::<64>(Kind::Receipt)?
+        }
+    };
+    delivery.complete(&receipt)?;
+    Ok(wire)
+}
+
+// A deterministic real iroh provider can inject stalls in tests without
+// adding a fault-injection switch or arbitrary Ticket input to production.
+#[cfg(test)]
+impl SenderReservation<'_> {
+    pub fn deliver_fixture_with_resume(
+        self,
+        ticket: Zeroizing<Vec<u8>>,
+        check_provider: impl Fn() -> Outcome,
+    ) -> Outcome {
+        exchange_delivery(self, ticket, true, check_provider).map(drop)
     }
 }
 

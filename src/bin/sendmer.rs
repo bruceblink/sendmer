@@ -25,6 +25,10 @@ pub mod invitation;
 #[path = "../../shared/invitation/cli/mod.rs"]
 mod invitation_cli;
 
+#[cfg(all(test, feature = "invitation"))]
+#[path = "cli/invitation_resume_tests.rs"]
+mod invitation_resume_tests;
+
 use cli_events::CliEventEmitter;
 use cli_output::print_hash;
 use sendmer::{
