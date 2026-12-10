@@ -153,8 +153,8 @@ fn receive(args: ReceiveArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Out
     let recovery = args.resume.is_some();
     if let Some(resume) = args.resume {
         let cache = ReceiveCacheOptions::new(resume.cache);
-        cache.validate().map_err(|_| Failure::Usage)?;
         options.receive_cache = Some(cache);
+        sendmer::validate_receive_recovery_paths(&options).map_err(|_| Failure::Usage)?;
         options.retry_policy = ReceiveRetryPolicy {
             download_retry_limit: 1,
             download_idle_timeout_ms: Some(resume.idle_timeout_ms),

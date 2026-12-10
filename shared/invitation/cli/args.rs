@@ -20,8 +20,8 @@ TTL: 1..1800 seconds; byte limits must be nonzero.
 --direct disables relays; both peers should select the same transport policy.
 --max-upload-rate is an optional nonzero sender payload-byte/second limit.
 Signed recovery is off by default. The sender may allow one signed resume.
-The receiver must explicitly enable recovery, specify absolute output/cache paths,
-and select an idle timeout of 1000..60000 ms. Each checked receive has one data
+The receiver must explicitly enable recovery, specify separate absolute output/cache
+directories (neither may contain the other), and select an idle timeout of 1000..60000 ms. Each checked receive has one data
 attempt in this mode. Recovery requires an eligible failure, verified partial
 cache and the original sender's signed grant within the original invitation TTL.
 Failed or cancelled receives can retain verified file data in the local cache.

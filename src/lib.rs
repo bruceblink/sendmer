@@ -84,7 +84,7 @@ pub use core::{
 #[doc(hidden)]
 pub use core::receiver::{
     CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
-    resume_expected_file,
+    resume_expected_file, validate_receive_recovery_paths,
 };
 
 /// Compatibility entry point retained for one release cycle.

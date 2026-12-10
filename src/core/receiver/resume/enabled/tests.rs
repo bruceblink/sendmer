@@ -385,11 +385,13 @@ async fn partial_cache(root: &Path) -> (BlobTicket, ReceiveRecoveryEvidence) {
         hash.hash,
         hash.format,
     );
+    let paths = recovery_paths(&options).unwrap();
     let evidence = ReceiveRecoveryEvidence {
         options,
         expected,
         ticket_digest: Hash::new(ticket.to_string().as_bytes()),
         proof,
+        paths,
     };
     (ticket, evidence)
 }
@@ -439,4 +441,65 @@ async fn changed_or_completed_cache_is_rejected_under_new_lease() {
     assert_eq!(details.code, TransferErrorCode::Filesystem);
     assert!(!details.retryable);
     assert!(!root.path().join("output/payload.bin").exists());
+}
+
+#[tokio::test]
+async fn output_inside_existing_cache_entry_is_rejected_before_mutation() {
+    let root = tempfile::tempdir().unwrap();
+    let (ticket, mut evidence) = partial_cache(root.path()).await;
+    let entry = evidence.proof.entry.clone();
+    let target = entry.join("output");
+    let cache = evidence
+        .options
+        .receive_cache
+        .as_ref()
+        .unwrap()
+        .root_dir
+        .clone();
+    let manifest = entry.join("manifest.json");
+    let before = std::fs::read(&manifest).unwrap();
+    evidence.options.output_dir = Some(target.clone());
+
+    let guard = verify_export_separation(&target, &cache).unwrap_err();
+    let details = classified_transfer_error(&guard).unwrap();
+    assert_eq!(details.phase, TransferPhase::Exporting);
+    assert!(!details.retryable);
+    let (result, next) = receive_expected_file_recoverable(
+        &ticket.to_string(),
+        evidence.options,
+        evidence.expected,
+        None,
+        None,
+    )
+    .await;
+    let error = result.expect_err("output under a cache entry must never be exported");
+    assert_eq!(
+        classified_transfer_error(&error).unwrap().code,
+        TransferErrorCode::InvalidInput
+    );
+    assert!(next.is_none());
+    assert!(!target.exists());
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    assert!(entry.is_dir());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn output_alias_retargeting_rejects_original_recovery_evidence() {
+    let root = tempfile::tempdir().unwrap();
+    let (ticket, evidence) = partial_cache(root.path()).await;
+    let target = evidence.options.output_dir.as_ref().unwrap().clone();
+    let other = root.path().join("other-output");
+    std::fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, &target).unwrap();
+    let entry = evidence.proof.entry.clone();
+    let error = resume_expected_file(&ticket.to_string(), evidence, None, None)
+        .await
+        .expect_err("new output alias cannot consume original evidence");
+    assert_eq!(
+        classified_transfer_error(&error).unwrap().code,
+        TransferErrorCode::InvalidInput
+    );
+    assert_eq!(std::fs::read_dir(other).unwrap().count(), 0);
+    assert!(entry.is_dir());
 }
