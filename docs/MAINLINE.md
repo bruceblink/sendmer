@@ -1111,6 +1111,23 @@ A7.5 准确 head 30c9c8420b0cd7010441cfa6be345bbd1c6b651b 的
 本次修复及新测试待最新完整 CI。Windows 生产 Worker 故障注入证据仍开放，
 后续推进正式 CLI 显式恢复选项、安全审查与发行验收，不提前发布。
 
+**E13.1-A8 v0.14.0 正式 CLI 显式签名恢复选项（候选，2026-12-10）**：
+A7.6 准确 head e260c0dd3f14f531bbbb2e475a4a9924a0628178 的
+普通 CI 20/20、PAKE CI 4/4、实际生产 Worker 恢复和定向撤销均通过。
+根正式 CLI 与独立候选共用新增 sender --allow-resume 和 receiver --resume；
+接收恢复必须显式绝对 output/cache 路径及 --download-idle-timeout-ms 1000..60000，
+拒绝重复、未知、缺项、角色混用。默认关闭且原默认行为不变。
+恢复模式每 checked Core 仅一次 data attempt，仍依赖原严格 evidence、
+一次签名 Grant、双方真实 ALLOW、原 Ticket/控制连接/截止时间和实际结算。
+双方显示实际本地策略，接收端提示部分数据可能留存；缓存根先只读校验，
+实际缓存由授权后的 Core 创建。无新增协议字段、依赖、锁文件或发布版本变化。
+共享参数解析实际 Rust 1.91/1.99.1 各 4/4、独立严格 Clippy、
+174 文件静态门禁及 PTY 脚本语法通过；新增根/候选进程及双终端回归
+尚待最新完整 CI，本地整包 Cargo I/O 阻塞。
+详见 [37-invitation-cli-recovery.md](37-invitation-cli-recovery.md)。
+仍须补齐正式 CLI 故障恢复/拒绝许可专项证据、Windows 原生控制台、
+生产参数安全审查及发行验收；不提前冻结或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
