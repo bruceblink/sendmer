@@ -158,6 +158,12 @@ async fn receive_manifest(
             "received transfer exceeds local resource limits",
         )
     })?;
+    #[cfg(feature = "persistent-recovery")]
+    if context.expected.is_some()
+        && let Some(lease) = &context.cache_lease
+    {
+        super::resume::verify_export_separation(output_dir, lease.cache_root())?;
+    }
     export_manifest_atomically(
         &context.db,
         &collection,

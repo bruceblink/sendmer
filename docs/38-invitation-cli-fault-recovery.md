@@ -76,3 +76,14 @@ Python PTY 脚本语法和 Git diff --check 通过。
 
 后续完成本切片实际故障恢复及拒绝许可验收，再收敛生产协议、安全审查、
 Windows 原生控制台和跨平台正式发行演练。
+
+
+## 4. 最终 A8.1 验收与合并（2026-12-10）
+
+PR #42 准确 head 939b4bc6dbc54da5c3faf5a0bd01f12e62e3d8dd
+的常规 CI 48472446673 20/20、PAKE CI 48472446652 4/4 全部成功。
+实际 Linux GNU stable、Linux ARM64 GNU stable、macOS ARM64 stable
+与独立候选 Linux/macOS 的故障恢复允许/拒绝测试均通过。
+Rebase 合并 main e98f2025589b4b62db464f8964bd8171f7932b5b，
+Git Tree f0a67dfbddfe2f625b38cdb9bcbcc541e52acbf9 完全一致。
+继续独立普通安全审查切片，不宣称正式发布。

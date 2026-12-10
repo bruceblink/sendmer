@@ -20,6 +20,9 @@ use iroh_blobs::{
 use std::{path::PathBuf, time::Duration};
 use tokio::sync::watch;
 
+mod paths;
+use paths::RecoveryPaths;
+
 pub(super) fn eligible_failure(
     context: &ReceiveContext,
     terminal: RecoveryTerminalState,
@@ -107,6 +110,7 @@ pub struct ReceiveRecoveryEvidence {
     expected: ReceiveFileExpectation,
     ticket_digest: Hash,
     proof: ResumeProof,
+    paths: RecoveryPaths,
 }
 
 async fn reopen(
@@ -143,15 +147,42 @@ async fn reopen(
     result
 }
 
-fn explicit_paths(options: &ReceiveOptions) -> bool {
-    options
+fn recovery_paths(options: &ReceiveOptions) -> anyhow::Result<RecoveryPaths> {
+    let output = options
         .output_dir
         .as_ref()
-        .is_some_and(|path| path.is_absolute())
-        && options
-            .receive_cache
-            .as_ref()
-            .is_some_and(|cache| cache.root_dir.is_absolute())
+        .ok_or_else(recovery_input_error)?;
+    let cache = options
+        .receive_cache
+        .as_ref()
+        .ok_or_else(recovery_input_error)?;
+    cache.validate().map_err(|_| recovery_input_error())?;
+    RecoveryPaths::resolve(output, &cache.root_dir).map_err(|_| recovery_input_error())
+}
+
+/// Read-only validation of the local invitation recovery directories.
+///
+/// Reject overlapping or ambiguous paths before authentication or cache setup.
+/// The caller must still control these directories for the duration of transfer.
+pub fn validate_receive_recovery_paths(options: &ReceiveOptions) -> anyhow::Result<()> {
+    recovery_paths(options).map(drop)
+}
+
+pub(in crate::core::receiver) fn verify_export_separation(
+    output: &std::path::Path,
+    cache: &std::path::Path,
+) -> anyhow::Result<()> {
+    RecoveryPaths::resolve(output, cache)
+        .map(drop)
+        .map_err(|_| {
+            receive_failure(
+                anyhow::anyhow!("receive output overlaps or cannot be separated from cache"),
+                TransferErrorCode::Filesystem,
+                TransferPhase::Exporting,
+                false,
+                "receive output and cache directories must be separate",
+            )
+        })
 }
 
 /// First checked attempt, opt-in only.
@@ -166,9 +197,10 @@ pub async fn receive_expected_file_recoverable(
     events: AppHandle,
     cancellation: Option<watch::Receiver<bool>>,
 ) -> (CheckedReceiveResult, Option<ReceiveRecoveryEvidence>) {
-    if !explicit_paths(&options) {
-        return (Err(recovery_input_error()), None);
-    }
+    let paths = match recovery_paths(&options) {
+        Ok(paths) => paths,
+        Err(error) => return (Err(error), None),
+    };
     let mut mode = RecoveryAttempt::Capture;
     let result = receive_expected_attempt(
         ticket,
@@ -182,6 +214,7 @@ pub async fn receive_expected_file_recoverable(
     let evidence = if let RecoveryAttempt::Settled(proof) = mode
         && result.is_err()
         && !super::super::entry::cancellation_requested(cancellation.as_ref())
+        && recovery_paths(&options).is_ok_and(|current| current == paths)
     {
         reopen(&options, expected, proof)
             .await
@@ -192,6 +225,7 @@ pub async fn receive_expected_file_recoverable(
                 expected,
                 ticket_digest: Hash::new(ticket.as_bytes()),
                 proof,
+                paths,
             })
     } else {
         None
@@ -215,8 +249,9 @@ pub async fn resume_expected_file(
         expected,
         ticket_digest,
         proof,
+        paths,
     } = evidence;
-    if Hash::new(ticket.as_bytes()) != ticket_digest {
+    if Hash::new(ticket.as_bytes()) != ticket_digest || recovery_paths(&options)? != paths {
         return Err(recovery_input_error());
     }
     receive_expected_attempt(

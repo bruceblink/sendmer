@@ -63,7 +63,9 @@ use enabled::{ResumeProof, eligible_failure, inspect_local, recovery_error};
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 mod enabled;
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub(super) use enabled::verify_export_separation;
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 pub use enabled::{
     CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
-    resume_expected_file,
+    resume_expected_file, validate_receive_recovery_paths,
 };

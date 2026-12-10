@@ -105,6 +105,11 @@ impl ReceiveCacheLease {
         &self.entry_dir
     }
 
+    #[cfg(feature = "manifest")]
+    pub fn cache_root(&self) -> &Path {
+        &self.cache_root
+    }
+
     /// Initialize a new event-session journal while this entry is exclusively locked.
     pub fn begin_recovery(&self, session_id: TransferSessionId) {
         let mut recovery = self

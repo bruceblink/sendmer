@@ -324,6 +324,31 @@ def invalid_recovery_cache(binary):
         assert not (root / "output").exists()
 
 
+def overlapping_recovery_paths(binary):
+    with tempfile.TemporaryDirectory(prefix="sendmer-overlap-cache-") as tmp:
+        root = Path(tmp).resolve()
+        cache = root / "cache"
+        cache.mkdir()
+        (cache / "sentinel").write_bytes(b"fixture-sentinel")
+        alias = root / "alias"
+        alias.symlink_to(cache, target_is_directory=True)
+        for output, cache_arg in [
+            (cache, cache),
+            (cache / "v1" / "entry" / "output", cache),
+            (root / "output", root / "output" / "cache"),
+            (alias / "output", cache),
+        ]:
+            args = [*binary, "receive", "127.0.0.1:1", "12" * 32,
+                    str(output), "1024", "--resume", "--cache-dir",
+                    str(cache_arg), "--download-idle-timeout-ms", "10000"]
+            with Terminal(args) as receiver:
+                receiver.finish({2})
+                assert CODE not in receiver.transcript, "overlapping paths reached authentication"
+        assert (cache / "sentinel").read_bytes() == b"fixture-sentinel"
+        assert sorted(path.name for path in cache.iterdir()) == ["sentinel"]
+        assert not (root / "output").exists()
+
+
 def cancelled_and_expired(binary):
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-stop-") as tmp:
         root = Path(tmp)
@@ -354,6 +379,8 @@ def main():
         print(f"PASS {mode} recovery sender={sender_resume} receiver={receiver_resume}", flush=True)
     invalid_recovery_cache(binary)
     print("PASS invalid recovery cache before authentication", flush=True)
+    overlapping_recovery_paths(binary)
+    print("PASS overlapping recovery paths before authentication", flush=True)
     for allow_resume in (True, False):
         fault_recovery(binary, allow_resume)
         print(f"PASS real CLI idle fault recovery allowed={allow_resume}", flush=True)

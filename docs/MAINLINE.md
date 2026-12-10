@@ -1148,6 +1148,25 @@ Rust 1.91/1.99.1 独立参数测试各 5/5、独立 Clippy、175 文件/格式/
 完成后继续生产协议及安全审查、Windows 原生控制台与跨平台发行验收；
 不提前冻结、更新版本或发布。
 
+**E13.1-A9.1 v0.14.0 生产邀请安全边界审查与恢复目录隔离（候选，2026-12-10）**：
+A8.1 的 PR #42 准确 head 939b4bc6dbc54da5c3faf5a0bd01f12e62e3d8dd
+普通 CI 20/20、PAKE CI 4/4 成功；Linux x86_64/ARM64、macOS ARM64
+真实 CLI 故障恢复及许可拒绝通过，经 Rebase 合并至 main
+e98f2025589b4b62db464f8964bd8171f7932b5b，Git Tree 一致。
+普通安全设计审查核对六词、PAKE/KSF、密钥/签名、固定帧、TTL、
+资源与原 Grant/Receipt/实际恢复资格边界；未宣称独立密码学认证。
+审查发现绝对 output/cache 仍可重叠，成功 cache 清理可能删除其中的输出；
+新增统一只读路径隔离 preflight、已有祖先 canonical/缺失 suffix、
+路径证据消费复核、实际 checked TM1 导出前按原 lease cache root 复核。
+拒绝相同/嵌套/已有别名重叠及 ParentDir；Windows/macOS 保守折叠大小写。
+原直接 Ticket 行为不变；不防御恶意本地进程并发路径替换。
+独立路径测试 Rust 1.91/1.99.1 各 3/3、参数各 5/5、路径 Clippy、
+176 文件/格式/协议向量及 PTY 语法通过；新增 Core/终端测试待最新 CI，
+本地整包 Cargo I/O 超时 124。详见
+[39-invitation-security-boundaries.md](39-invitation-security-boundaries.md)。
+资源压力、剩余安全审查、Windows 原生控制台及发行演练仍开放；
+不提前冻结协议、更新版本或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
