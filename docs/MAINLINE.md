@@ -1257,6 +1257,24 @@ expiry；严格核对原终态、无导出/二次 Core、实际 join 和资源�
 继续剩余普通安全审查、Windows 原生控制台与五目标发行验收，
 不提前冻结协议或发布。
 
+**E13.1-A10 v0.14.0 Windows 原生控制台交互验收（候选，2026-12-10）**：
+A9.4 的 PR #47 准确 head 723234a5acb632ea34449c792de7e9b15dd46d1b
+普通 CI 20/20、PAKE CI 4/4，真实连接释放/revoke/TCP EOF/expiry
+四场景通过，经 Rebase 合并 main f35cefb57d2c02ddc3983eb5ae518fd26ea9bcd6，
+Git Tree 一致。新增 Windows 系统 ConPTY/STARTUPINFOEX native console
+fixture，独立 in-console observer 使用 GetConsoleMode 验证原真实
+CLI 的 stdin/stdout/stderr 模式恢复，专用 kill-on-close Job Object
+回收实际子进程；隐藏输入、双边批准、普通/空文件、单方/双方 opt-in、
+拒绝/错误 pin/code、取消/过期、缓存隔离与大小写路径。
+现有 MSVC/GNU stable 与独立候选 Windows job 新增必执行 native smoke，
+不跳过现有 POSIX/独立 QUIC 门禁。仅测试与 CI，不修改生产行为、
+协议、依赖或锁文件。本地 Python AST、VT 字节检查、实际网络夹具、
+历史 POSIX CLI 兼容性及 183 文件/格式/协议向量通过；
+无 Windows 内核，最新真实 native console 待远端验收。
+详见 [44-invitation-windows-console.md](44-invitation-windows-console.md)。
+完成后汇总剩余普通安全审查、进入五目标无上传发行演练及版本收敛；
+不提前冻结、创建 Tag 或 Release。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

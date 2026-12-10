@@ -89,3 +89,14 @@ Rust 1.91.0 与 1.99.1 独立生命周期契约分别实际 32/32 通过。
 剩余普通生产安全审查、Windows 原生交互控制台、五目标发行演练
 以及真实跨设备/其他平台独立数据弱网证据仍需明确处理。
 不提前冻结协议、更新版本、创建 Tag 或 Release。
+
+
+## 4. 最终 A9.4 验收与合并（2026-12-10）
+
+PR #47 准确 head 723234a5acb632ea34449c792de7e9b15dd46d1b
+常规 CI 48491715940 20/20、PAKE CI 48491715854 4/4 全部通过。
+Linux GNU nightly job 148963969236、Windows MSVC nightly job
+148963969344 的实际 slot_wait 三项测试（四种真实场景）通过。
+Rebase 合并 main f35cefb57d2c02ddc3983eb5ae518fd26ea9bcd6，
+Git Tree 9b894a27372225f2ce5b5fa1f44976397292f190 完全一致。
+继续 Windows 原生控制台验收，非独立密码学认证或正式发布。
