@@ -124,6 +124,34 @@ def main() -> None:
         if seed in first_body:
             raise AssertionError("pre-release commit unexpectedly appeared in a source link")
 
+        (repository / "docs").mkdir()
+        candidate = commit(repository, "docs/RELEASE_NOTES_V0.11.0.md",
+                           "候选说明 / Curated candidate summary")
+        rehearsal = repository / "rehearsal.md"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--tag", "v0.11.0",
+             "--source-commit", candidate, "--repository", REPOSITORY,
+             "--date", RELEASE_DATE, "--output", str(rehearsal)],
+            cwd=repository, check=True, capture_output=True,
+        )
+        body = rehearsal.read_text(encoding="utf-8")
+        assert "Rehearsal only / 发行演练" in body
+        assert "候选说明 / Curated candidate summary" in body
+        assert f"Source commit: `{candidate}`" in body
+        assert f"{REPOSITORY}/compare/v0.10.0...{candidate}" in body
+        assert not run_git(repository, "tag", "--list", "v0.11.0")
+        run_git(repository, "tag", "v0.11.0")
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--tag", "v0.11.0",
+             "--repository", REPOSITORY, "--date", RELEASE_DATE,
+             "--output", str(rehearsal)], cwd=repository, check=True,
+            capture_output=True,
+        )
+        body = rehearsal.read_text(encoding="utf-8")
+        assert "Rehearsal only" not in body
+        assert "候选说明 / Curated candidate summary" in body
+        assert f"{REPOSITORY}/compare/v0.10.0...v0.11.0" in body
+
         invalid_output = repository / "invalid.md"
         invalid = subprocess.run(
             [

@@ -81,3 +81,15 @@ HTTP 404、0.13.0 HTTP 200；根 Cargo.toml 与三个 Cargo.lock
 不能推断设置是否启用，仍需有权只读证据。
 现有 release-version、release-assets、release-notes 与
 install-target 契约通过，非五目标实际构建、签名或发布验收。
+
+
+## 4. 最终 A11.1 验收与合并（2026-12-10）
+
+PR #49 准确 head 1429ecf7fe4a9247e825af1dd5b6274afe70945d
+常规 CI 48497250529 20/20、PAKE CI 48497250539 4/4 通过。
+Linux GNU stable 148982475929、macOS ARM64 stable 148982476188、
+Windows GNU stable 148982475862 实际 checked close/cancel
+文件系统错误回归成功。Linux 独立 QUIC 弱网和原 native console
+门禁保留。Rebase 合并 main 0eb797d2fc8fbe033cae37d07e9a9d0c2842b178，
+Git Tree b54a64371fcaff22e75482013a67e1b5527836f6 一致。
+继续 0.14.0 版本收敛与无上传发行演练。

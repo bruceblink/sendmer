@@ -59,6 +59,8 @@ jobs:
         run: bash ./tests/release-assets.sh
       - name: release notes contract
         run: python3 ./tests/release-notes.py
+      - name: no-publication release rehearsal contract
+        run: python3 -B ./tests/release-rehearsal.py
       - name: invitation design fixture validation
         run: python3 ./tests/validate-invitation-design.py
       - name: recovery benchmark evidence runner regression

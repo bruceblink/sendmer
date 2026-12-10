@@ -83,12 +83,12 @@ def github_repository(explicit: str | None) -> str:
     return remote if "github.com/" in remote else ""
 
 
-def previous_tag(tag: str) -> str | None:
+def previous_tag(tag: str, revision: str | None = None) -> str | None:
     """Find the newest version tag before the current tag on its reachable history."""
     tags = git(
         "tag",
         "--merged",
-        tag,
+        revision or tag,
         "--list",
         "*",
         "--sort=-version:refname",
@@ -144,12 +144,14 @@ def render(
     base: str | None,
     repository: str,
     release_date: str,
+    revision: str | None = None,
+    summary: str = "",
 ) -> str:
     """Build the stable release layout shared by every maintained repository."""
     grouped: OrderedDict[str, list[tuple[str, str]]] = OrderedDict(
         (category, []) for category in CATEGORY_ORDER
     )
-    for sha, category, subject in commits_between(tag, base):
+    for sha, category, subject in commits_between(revision or tag, base):
         grouped[category].append((sha, subject))
 
     if not any(grouped.values()):
@@ -157,6 +159,10 @@ def render(
 
     version = tag.removeprefix("v")
     lines = [f"## [{version}] - {release_date}", ""]
+    if revision:
+        lines.extend(["**Rehearsal only / 发行演练：not a published release.**", "", f"Source commit: `{revision}`", ""])
+    if summary:
+        lines.extend([summary.strip(), ""])
     for category in CATEGORY_ORDER:
         changes = grouped[category]
         if not changes:
@@ -172,7 +178,7 @@ def render(
                 "---",
                 "",
                 f"**Full Changelog:** [{base}...{tag}]"
-                f"({repository}/compare/{base}...{tag})",
+                f"({repository}/compare/{base}...{revision or tag})",
                 "",
             ]
         )
@@ -181,17 +187,26 @@ def render(
             [
                 "---",
                 "",
-                f"**Release commit:** [{tag}]({repository}/releases/tag/{tag})",
+                (f"**Rehearsal commit:** [{revision}]({repository}/commit/{revision})" if revision else f"**Release commit:** [{tag}]({repository}/releases/tag/{tag})"),
                 "",
             ]
         )
     return "\n".join(lines)
 
 
+def version_summary(tag: str, revision: str) -> str:
+    """Read a version-specific curated summary from the selected Git tree."""
+    name = f"docs/RELEASE_NOTES_{tag.upper()}.md"
+    if not git("ls-tree", "--name-only", revision, name).strip():
+        return ""
+    return git("show", f"{revision}:{name}")
+
+
 def main() -> None:
     """Parse release inputs, generate the body, and write it as UTF-8 Markdown."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--source-commit", help="Exact commit SHA for an unpublished rehearsal; never creates a tag")
     parser.add_argument("--previous-tag")
     parser.add_argument("--repository")
     parser.add_argument("--date")
@@ -201,12 +216,21 @@ def main() -> None:
     if not TAG_RE.fullmatch(args.tag):
         raise SystemExit(f"tag must be a non-empty release tag: {args.tag}")
 
-    base = args.previous_tag or previous_tag(args.tag)
+    revision = args.source_commit
+    if revision:
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise SystemExit("rehearsal requires an exact lowercase commit SHA")
+        if git("rev-parse", "--verify", f"{revision}^{{commit}}").strip() != revision:
+            raise SystemExit("rehearsal source must be a commit")
+    source = revision or args.tag
+    base = args.previous_tag or previous_tag(args.tag, revision)
     body = render(
         args.tag,
         base,
         github_repository(args.repository),
-        args.date or release_date(args.tag),
+        args.date or release_date(source),
+        revision,
+        version_summary(args.tag, source),
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

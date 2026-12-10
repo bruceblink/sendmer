@@ -7,9 +7,9 @@
 ## 0. v0.14.0 正式发行收敛计划（2026-12-09）
 
 本轮唯一发行目标为 **v0.14.0**，停止 v0.13.1 补丁版本发行准备。
-现有 Cargo 版本及锁文件暂保留 0.13.1 作为未发布开发基线；
-在功能闭环和最终发行验收前统一更新版本、锁文件、安装示例及发布说明，
-不创建中间正式 Tag，不将独立候选误称为已交付生产功能。
+功能开发基线为未发布 0.13.1；A11.2 候选将根 Cargo 版本、三个锁文件、
+双语安装示例及发布说明统一收敛至 0.14.0，待准确 head 全量验收。
+不创建中间正式 Tag，不将候选误称为已交付生产功能。
 
 发行范围：保留 v0.13.0 既有直接 Ticket/目录传输和已验收恢复、TM1 修复；
 新增手工地址定位、可信完整指纹、六词短口令、双方明确确认、单普通文件实际传输。
@@ -30,11 +30,13 @@
    Sigstore、SBOM、provenance、crates.io dry-run，核验 immutable release 配置和凭证。
    全部前置门禁通过后才进入正式 Tag/Release 授权与发布流程。
 
-当前正式发行基线仍为 v0.13.0。PR #40 合并后常规 CI 48272457259 20/20、
-PAKE CI 48272457028 4/4 通过；发布静态契约、说明生成和 Shell 安装器检查通过。
-截至本次只读评估，远端 v0.14.0 Tag 不存在、crates.io 0.14.0 不存在；
-GitHub immutable release 配置查询返回 HTTP 403，仍待有权只读核验。
-当前不具备短口令正式发行条件。不得以候选库测试通过替代真实 CLI 交付验收。
+当前正式发行基线仍为 v0.13.0。已合并 PR #49 的准确 head
+1429ecf7fe4a9247e825af1dd5b6274afe70945d 常规 CI 20/20、PAKE CI 4/4；
+原生 Windows/Unix CLI、独立控制 TCP/Linux 数据 QUIC、真实资源压力、
+签名等待与严格发送结算已取得工程回归证据。现进入 A11.2 版本收敛，
+五目标无上传演练和 crate dry-run 未完成。远端 v0.14.0 Tag 与 crate
+尚不存在，immutable release 配置仍待有权只读核验。不得提前正式发布，
+或以本地 rehearsal 信任材料替代正式 tag 绑定的签名、provenance 及安装验收。
 
 ## 1. 术语表与命名约定
 
@@ -1291,6 +1293,24 @@ Core 运行待最新 CI。上游 store.shutdown 日志型错误边界不变。
 详见 [45-invitation-checked-settlement.md](45-invitation-checked-settlement.md)。
 下一步收敛安全证据，统一版本与双语说明，五目标无上传发行演练；
 正式 Tag 尚不存在，immutable release 设置仍需有权核验，不提前发布。
+
+**E13.1-A11.2 v0.14.0 版本收敛与五目标无上传发行演练（候选，2026-12-10）**：
+A11.1 PR #49 准确 head 1429ecf7fe4a9247e825af1dd5b6274afe70945d
+普通 CI 20/20、PAKE CI 4/4、实际 checked close/cancel/弱网回归通过，
+Rebase 合并 main 0eb797d2fc8fbe033cae37d07e9a9d0c2842b178，Git Tree 一致。
+根版本及三个锁中本地 sendmer 统一 0.14.0，第三方依赖保持不变；
+双语 README/发行说明和准确 commit 无 tag 说明生成，安装示例明确待正式
+Release 后使用。新增只读 release-rehearsal workflow，确切 SHA 的五目标
+原构建/归档/Syft/SHA-256/SBOM 命令同正式 release，归档实际 version/help、
+Linux ARM64 cross+QEMU、crate dry-run、无外部资产上传。
+Cosign 3.1.4 一次性本地 key、空签名配置及信任根，真实本地 archive/SBOM/
+SLSA v1 proof 与篡改拒绝，不作正式 OIDC/透明日志/安装验收。
+本地实际无网络 Cosign 合成资产、三个 locked metadata、actionlint、
+186 文件/格式/协议、版本/发行说明及五目标资产契约通过；
+最新常规/PAKE CI 和无上传演练 8 个作业仍待验收。
+详见 [46-v014-release-convergence.md](46-v014-release-convergence.md)。
+不提前创建 Tag/Release；正式 immutable 设置、发布授权及正式资产签名/
+provenance/安装仍是独立门禁。
 
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。

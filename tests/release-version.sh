@@ -13,6 +13,13 @@ done
 # Keep the package, lockfile, and both README install examples on one version.
 CRATE_VERSION="$(python3 -c 'import pathlib, tomllib; manifest = tomllib.loads(pathlib.Path("Cargo.toml").read_text(encoding="utf-8")); lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text(encoding="utf-8")); expected = manifest["package"]["version"]; actual = next(package["version"] for package in lock["package"] if package["name"] == "sendmer"); assert actual == expected, (expected, actual); print(expected)')"
 EXPECTED_TAG="v${CRATE_VERSION}"
+python3 - "$CRATE_VERSION" <<'PY_VERSION'
+import pathlib, sys, tomllib
+for path in ("adapters/invitation/Cargo.lock", "tests/pake-prototype/Cargo.lock"):
+    lock = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    versions = [package["version"] for package in lock["package"] if package["name"] == "sendmer"]
+    assert versions == [sys.argv[1]], (path, versions, sys.argv[1])
+PY_VERSION
 for readme in README.md README_ZH.md; do
   grep -Fq "SENDMER_VERSION=\"${EXPECTED_TAG}\"" "$readme"
   grep -Fq "SENDMER_VERSION=${EXPECTED_TAG}" "$readme"
