@@ -32,8 +32,32 @@ use std::{
 use zeroize::Zeroizing;
 
 const MIN_PROGRESS: u64 = 512 * 1024;
+const RESUMED_PROGRESS: u64 = 256 * 1024;
 const SENDER_TEST: &str = concat!(module_path!(), "::production_sender_process");
 const RECEIVER_TEST: &str = concat!(module_path!(), "::production_receiver_process");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkerMode {
+    Complete,
+    RevokeRunning,
+}
+
+impl WorkerMode {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::RevokeRunning => "revoke-running",
+        }
+    }
+
+    fn from_env() -> Self {
+        match std::env::var("SENDMER_WORKER_TEST_MODE").unwrap().as_str() {
+            "complete" => Self::Complete,
+            "revoke-running" => Self::RevokeRunning,
+            _ => panic!("unknown production worker fixture mode"),
+        }
+    }
+}
 
 fn fixture_root() -> PathBuf {
     PathBuf::from(std::env::var_os("SENDMER_WORKER_TEST_ROOT").unwrap())
@@ -41,8 +65,10 @@ fn fixture_root() -> PathBuf {
 
 struct SenderEvents {
     owner: Arc<ControlOwner>,
+    root: PathBuf,
+    mode: WorkerMode,
     starts: AtomicUsize,
-    completed: AtomicUsize,
+    settled: AtomicUsize,
 }
 
 impl EventEmitter for SenderEvents {
@@ -51,11 +77,33 @@ impl EventEmitter for SenderEvents {
             self.starts.fetch_add(1, Ordering::Relaxed);
         }
         if event.event.is_terminal() {
-            assert!(matches!(event.event, TransferEventData::Completed));
-            // Completion is emitted by actual Core cleanup, before the
-            // adapter's Worker.join returns and before either lease drops.
-            assert_eq!(self.owner.fixture_usage(), (1, 0, 1));
-            self.completed.fetch_add(1, Ordering::Relaxed);
+            // Actual Core cleanup has settled, but Worker.join still owns
+            // the share. The error path may already have dropped its Wire.
+            let usage = self.owner.fixture_usage();
+            if self.mode == WorkerMode::Complete {
+                assert!(matches!(event.event, TransferEventData::Completed));
+                assert_eq!(usage, (1, 0, 1));
+            } else {
+                assert!(matches!(event.event, TransferEventData::Cancelled));
+                assert!(usage.0 <= 1);
+                assert_eq!((usage.1, usage.2), (0, 1));
+                // The failed exchange closes its Wire before joining this
+                // worker. Do not release the paused receiver until EOF is
+                // guaranteed by the actual connection lease dropping.
+                let deadline = Instant::now() + WINDOW;
+                while self.owner.fixture_usage().0 != 0 {
+                    assert!(
+                        Instant::now() < deadline,
+                        "revoked control connection did not close"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(self.owner.fixture_usage(), (0, 0, 1));
+                mark(&self.root, "sender-terminal");
+                wait(&self.root, "continue-sender-join");
+                assert_eq!(self.owner.fixture_usage(), (0, 0, 1));
+            }
+            self.settled.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -64,6 +112,7 @@ impl EventEmitter for SenderEvents {
 #[ignore = "child-only production invitation sender"]
 fn production_sender_process() {
     let root = fixture_root();
+    let mode = WorkerMode::from_env();
     let owner = Arc::new(ControlOwner::new().unwrap());
     let published = owner
         .listen("127.0.0.1:0".parse().unwrap(), 120_000)
@@ -81,8 +130,10 @@ fn production_sender_process() {
 
     let events = Arc::new(SenderEvents {
         owner: owner.clone(),
+        root: root.clone(),
+        mode,
         starts: AtomicUsize::new(0),
-        completed: AtomicUsize::new(0),
+        settled: AtomicUsize::new(0),
     });
     let prepared = authenticate(&published)
         .prepare_file(
@@ -109,22 +160,82 @@ fn production_sender_process() {
         })
         .unwrap();
     assert_eq!(owner.fixture_usage(), (1, 0, 1));
-    reservation.deliver_with_resume().unwrap();
+    let result = if mode == WorkerMode::RevokeRunning {
+        // The receiver is paused at real resumed payload progress.
+        // Revoke only this original publication, not the service owner.
+        thread::scope(|scope| {
+            let revoker = scope.spawn(|| {
+                wait(&root, "revoke-sender");
+                assert_eq!(owner.fixture_usage(), (1, 0, 1));
+                published.revoke().unwrap();
+                mark(&root, "sender-revoked");
+            });
+            let result = reservation.deliver_with_resume();
+            revoker.join().unwrap();
+            result
+        })
+    } else {
+        reservation.deliver_with_resume()
+    };
+    assert_eq!(
+        result,
+        if mode == WorkerMode::Complete {
+            Ok(())
+        } else {
+            Err(ControlError::Revoked)
+        }
+    );
     assert_eq!(events.starts.load(Ordering::Relaxed), 1);
-    assert_eq!(events.completed.load(Ordering::Relaxed), 1);
+    assert_eq!(events.settled.load(Ordering::Relaxed), 1);
     assert_eq!(owner.fixture_usage(), (0, 0, 0));
     assert_eq!(
         published.revoke(),
-        Err(ControlError::Admission(AdmissionError::Used))
+        Err(ControlError::Admission(if mode == WorkerMode::Complete {
+            AdmissionError::Used
+        } else {
+            AdmissionError::Revoked
+        }))
     );
     mark(&root, "sender-joined");
 }
 
 struct ReceiverEvents {
     root: PathBuf,
+    mode: WorkerMode,
     starts: AtomicUsize,
     paused: AtomicBool,
+    resumed_paused: AtomicBool,
     terminals: Mutex<Vec<TransferEventEnvelope>>,
+}
+
+impl ReceiverEvents {
+    fn observe_progress(&self, processed: u64, total: u64) {
+        if processed >= total {
+            return;
+        }
+        let starts = self.starts.load(Ordering::Relaxed);
+        if starts == 1 && processed >= MIN_PROGRESS && !self.paused.swap(true, Ordering::Relaxed) {
+            mark(&self.root, "first-progress");
+            wait(&self.root, "continue-progress");
+        } else if starts == 2
+            && self.mode == WorkerMode::RevokeRunning
+            && !self.resumed_paused.load(Ordering::Relaxed)
+        {
+            // The first cache was independently reopened by the parent
+            // after real cleanup. Require new progress, not the original
+            // cached bytes or the second call's Started event alone.
+            let verified: u64 = fs::read_to_string(self.root.join("first-verified"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            if processed >= verified.saturating_add(RESUMED_PROGRESS)
+                && !self.resumed_paused.swap(true, Ordering::Relaxed)
+            {
+                mark(&self.root, "resumed-progress");
+                wait(&self.root, "continue-resumed");
+            }
+        }
+    }
 }
 
 impl EventEmitter for ReceiverEvents {
@@ -133,16 +244,11 @@ impl EventEmitter for ReceiverEvents {
             self.starts.fetch_add(1, Ordering::Relaxed);
         }
         // Telemetry schedules the external fault, but does not prove recovery.
-        if self.starts.load(Ordering::Relaxed) == 1
-            && let TransferEventData::Progress {
-                processed, total, ..
-            } = event.event
-            && processed >= MIN_PROGRESS
-            && processed < total
-            && !self.paused.swap(true, Ordering::Relaxed)
+        if let TransferEventData::Progress {
+            processed, total, ..
+        } = event.event
         {
-            mark(&self.root, "first-progress");
-            wait(&self.root, "continue-progress");
+            self.observe_progress(processed, total);
         }
         if !event.event.is_terminal() {
             return;
@@ -161,7 +267,16 @@ impl EventEmitter for ReceiverEvents {
             wait(&self.root, "continue-first");
         } else {
             assert_eq!(count, 2);
-            assert!(matches!(event.event, TransferEventData::Completed));
+            if self.mode == WorkerMode::Complete {
+                assert!(matches!(event.event, TransferEventData::Completed));
+            } else {
+                assert!(self.resumed_paused.load(Ordering::Relaxed));
+                assert!(
+                    matches!(&event.event, TransferEventData::Cancelled)
+                        || matches!(&event.event, TransferEventData::Failed { error }
+                        if error.retryable && matches!(error.code, TransferErrorCode::TransferInterrupted | TransferErrorCode::ConnectionFailed))
+                );
+            }
         }
     }
 }
@@ -187,6 +302,7 @@ fn receiver_options(root: &Path) -> ReceiveOptions {
 #[ignore = "child-only production invitation receiver"]
 fn production_receiver_process() {
     let root = fixture_root();
+    let mode = WorkerMode::from_env();
     // Listen only for the existing sanitized Core failure record, before
     // endpoint shutdown. Resume the sender so cleanup can exchange closes.
     let subscriber = tracing_subscriber::fmt()
@@ -220,20 +336,28 @@ fn production_receiver_process() {
         .unwrap();
     let events = Arc::new(ReceiverEvents {
         root: root.clone(),
+        mode,
         starts: AtomicUsize::new(0),
         paused: AtomicBool::new(false),
+        resumed_paused: AtomicBool::new(false),
         terminals: Mutex::new(Vec::new()),
     });
-    let received = reservation
-        .receive_file_with_resume(receiver_options(&root), Some(events.clone()))
-        .unwrap();
-    assert_eq!(received.receipt, Ok(()));
-    assert_eq!(received.result.file_path, root.join("output/payload.bin"));
-    assert_eq!(
-        fs::read(received.result.file_path).unwrap(),
-        vec![0x71; BYTES]
-    );
-    assert_eq!(fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
+    let result =
+        reservation.receive_file_with_resume(receiver_options(&root), Some(events.clone()));
+    if mode == WorkerMode::Complete {
+        let received = result.unwrap();
+        assert_eq!(received.receipt, Ok(()));
+        assert_eq!(received.result.file_path, root.join("output/payload.bin"));
+        assert_eq!(
+            fs::read(received.result.file_path).unwrap(),
+            vec![0x71; BYTES]
+        );
+        assert_eq!(fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
+    } else {
+        assert!(matches!(result, Err(ControlError::Core)));
+        assert!(events.resumed_paused.load(Ordering::Relaxed));
+        assert!(!root.join("output/payload.bin").exists());
+    }
     assert_eq!(events.starts.load(Ordering::Relaxed), 2);
     let terminals = events.terminals.lock().unwrap();
     assert_eq!(terminals.len(), 2);
@@ -242,7 +366,7 @@ fn production_receiver_process() {
     assert_eq!(owner.fixture_usage(), (0, 0, 0));
 }
 
-fn child_command(root: &Path, test: &str) -> Command {
+fn child_command(root: &Path, test: &str, mode: WorkerMode) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -253,13 +377,14 @@ fn child_command(root: &Path, test: &str) -> Command {
             "--quiet",
         ])
         .env("SENDMER_WORKER_TEST_ROOT", root)
+        .env("SENDMER_WORKER_TEST_MODE", mode.name())
         .env_remove("IROH_SECRET")
         .env_remove("SENDMER_DISABLE_RECOVERY_SNAPSHOT")
         .env_remove("RUST_LOG");
     command
 }
 
-fn spawn_receiver(root: &Path) -> Process {
+fn spawn_receiver(root: &Path, mode: WorkerMode) -> Process {
     wait(root, "bootstrap");
     let bootstrap = Zeroizing::new(fs::read(root.join("bootstrap")).unwrap());
     fs::remove_file(root.join("bootstrap")).unwrap();
@@ -270,7 +395,7 @@ fn spawn_receiver(root: &Path) -> Process {
         .unwrap();
     assert!(address.ip().is_loopback());
     let mut receiver = Process(
-        child_command(root, RECEIVER_TEST)
+        child_command(root, RECEIVER_TEST, mode)
             .env("SENDMER_WORKER_TEST_ADDRESS", address.to_string())
             .stdin(Stdio::piped())
             .spawn()
@@ -323,7 +448,7 @@ fn wait_for_timeout(root: &Path) {
     }
 }
 
-async fn actual_partial_cache(root: &Path) {
+async fn actual_partial_cache(root: &Path) -> u64 {
     let hash = Hash::from_bytes(
         fs::read(root.join("root-hash"))
             .unwrap()
@@ -342,24 +467,25 @@ async fn actual_partial_cache(root: &Path) {
         .await
         .unwrap();
     assert!(!local.is_complete());
-    assert!(local.local_bytes() >= MIN_PROGRESS / 2);
+    let verified = local.local_bytes();
+    assert!(verified >= MIN_PROGRESS / 2);
     store.shutdown().await.unwrap();
+    verified
 }
 
-#[test]
-fn real_production_worker_resumes_after_process_stall_and_joins() {
+fn worker_scenario(mode: WorkerMode) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
     fs::write(path.join("payload.bin"), vec![0x71; BYTES]).unwrap();
     fs::create_dir(path.join("output")).unwrap();
     fs::create_dir(path.join("sender-tmp")).unwrap();
     let mut sender = Process(
-        child_command(path, SENDER_TEST)
+        child_command(path, SENDER_TEST, mode)
             .env("TMPDIR", path.join("sender-tmp"))
             .spawn()
             .unwrap(),
     );
-    let mut receiver = spawn_receiver(path);
+    let mut receiver = spawn_receiver(path, mode);
 
     wait(path, "first-progress");
     signal(&mut sender, "-STOP");
@@ -373,11 +499,38 @@ fn real_production_worker_resumes_after_process_stall_and_joins() {
         .enable_all()
         .build()
         .unwrap();
-    rt.block_on(actual_partial_cache(path));
+    let first_verified = rt.block_on(actual_partial_cache(path));
+    fs::write(path.join("first-verified"), first_verified.to_string()).unwrap();
     mark(path, "continue-first");
 
+    if mode == WorkerMode::RevokeRunning {
+        wait(path, "resumed-progress");
+        assert!(!path.join("output/payload.bin").exists());
+        mark(path, "revoke-sender");
+        wait(path, "sender-revoked");
+        wait(path, "sender-terminal");
+        // Real Core has emitted Cancelled but the Worker has not joined.
+        assert!(!path.join("sender-joined").exists());
+        mark(path, "continue-resumed");
+        mark(path, "continue-sender-join");
+    }
     receiver.finish();
     sender.finish();
     assert!(path.join("sender-joined").is_file());
     assert_eq!(fs::read_dir(path.join("sender-tmp")).unwrap().count(), 0);
+    if mode == WorkerMode::RevokeRunning {
+        let retained = rt.block_on(actual_partial_cache(path));
+        assert!(retained > first_verified);
+        assert!(!path.join("output/payload.bin").exists());
+    }
+}
+
+#[test]
+fn real_production_worker_resumes_after_process_stall_and_joins() {
+    worker_scenario(WorkerMode::Complete);
+}
+
+#[test]
+fn real_production_worker_revokes_running_resume_and_joins() {
+    worker_scenario(WorkerMode::RevokeRunning);
 }
