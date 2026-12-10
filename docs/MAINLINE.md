@@ -1067,6 +1067,19 @@ Sprite 格式/172 文件/协议向量静态检查通过；Cargo 缓存 I/O 阻�
 新增四项实际运行及严格 Clippy 待最新 CI。仍需 Grant 后第二调用前竞争、
 生产 Worker 故障与 join 专项及正式 CLI 参数；不提前冻结协议或发布。
 
+**E13.1-A7.4 v0.14.0 已验证 Grant 后、第二次接收前的撤销边界（候选，2026-12-10）**：
+A7.3 私有 import E0603 已独立修复；修复 head 8b216b15b585f4adcb9727fdbd9ab7557bf6b4d8
+的 PAKE 四项、Rust 1.91、lint 及 Linux GNU stable 实际五项 Core/四项签名恢复回归通过；
+普通 CI 当时 17/20 成功，未标全矩阵通过。
+新增真实已验证 Grant 后测试屏障、撤销并等待原连接及 provider 关闭，
+确认第二 Core 从未开始、仅一次 data GET、保留部分缓存、无输出及 Registry Revoked。
+生产入口固定 no-op，保留签名后的原 wire.boundary；五场景均核验 Started 计数。
+拆分独立 provider 测试模块，保持 600/120 规模门禁。详见
+[34-invitation-verified-grant-boundary.md](34-invitation-verified-grant-boundary.md)。
+本地 173 文件/格式/向量静态门禁通过；直接编译仍受 Sprite 依赖读取 I/O 阻塞，
+本次新增场景待最新 CI。下一切片为生产 Worker 真实恢复及资源结算验收，
+之后才开放正式 CLI 恢复选项。不提前冻结协议、合并或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
