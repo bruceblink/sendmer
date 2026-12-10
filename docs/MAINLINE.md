@@ -1080,6 +1080,21 @@ A7.3 私有 import E0603 已独立修复；修复 head 8b216b15b585f4adcb9727fdb
 本次新增场景待最新 CI。下一切片为生产 Worker 真实恢复及资源结算验收，
 之后才开放正式 CLI 恢复选项。不提前冻结协议、合并或发布。
 
+**E13.1-A7.5 v0.14.0 生产发送 Worker 真实暂停、恢复与结算（候选，2026-12-10）**：
+A7.4 provider 子模块缺少 SocketAddr 导入已单独修复；准确 head
+e2e4252e6678313bf549343e804ad1309c00278b 的普通 CI 20/20、PAKE CI 4/4、
+Rust 1.91、严格 Clippy 及五项真实签名恢复/撤销测试全部通过。
+新增 Unix 专用真实生产 Worker 双进程 fixture，使用原 prepare_file、deliver_with_resume、
+receive_file_with_resume 与真实限速，在实际传输进度后暂停本次测试 sender，
+观察真实传输 Timeout 后恢复原进程以完成清理、实际 cache reopen、签名 Grant
+和第二次 checked Core。要求实际文件一致、两个接收 session、原签名 Receipt、
+一次发送 session、原 Registry Used、真实 join 前后资源租约计数及 sender 临时目录清理。
+仅 test-only 观察计数，不替换 provider、Ticket 或生产错误，不开放新 CLI 参数。
+详见 [35-invitation-production-worker-resume.md](35-invitation-production-worker-resume.md)。
+本地 174 文件/格式/协议向量静态检查通过，Cargo 文件系统 I/O 阻塞；
+新增 Worker 测试待实际 CI，Windows 对应故障注入及生产 Worker 定向撤销专项仍开放。
+保持原 PR 候选边界，后续再完成正式 CLI、安全及发行验收。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
