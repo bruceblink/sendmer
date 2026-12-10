@@ -2,7 +2,7 @@
 //! The provider is a test-owned iroh router with controlled throttling, not
 //! a substitute for the production prepared sender or an injected Core result.
 
-use crate::invitation::control::prepare::{Decision, FileSummary};
+use crate::invitation::admission::consent::{Decision, FileSummary};
 use crate::invitation::control::{ControlError, ControlOwner, PublishedControl, SenderControl};
 use crate::invitation::short_code::ShortCode;
 use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets, protocol::Router};
