@@ -134,20 +134,27 @@ impl SendResult {
     /// connection. Wait for that shutdown so file-backed handles are released before
     /// removing the sender-owned directory.
     pub async fn shutdown(self) -> anyhow::Result<()> {
-        let event_emitter = self.event_emitter.clone();
-        let result = self.shutdown_resources().await;
-        match &result {
-            Ok(()) => event_emitter.emit_completed(),
-            Err(_) => event_emitter.emit_failed(sender_finalization_error()),
-        }
-        result
+        self.settle(true, false).await
     }
 
     /// Cancel the active share and emit the mutually exclusive cancelled terminal event.
     pub async fn cancel(self) -> anyhow::Result<()> {
+        self.settle(false, false).await
+    }
+
+    async fn settle(self, complete: bool, checked: bool) -> anyhow::Result<()> {
         let event_emitter = self.event_emitter.clone();
-        let result = self.shutdown_resources().await;
+        let (shutdown, cleanup) = self.shutdown_resource_results().await;
+        let result = if checked {
+            // An invitation's joined Worker cannot report settlement when
+            // removing the owned temporary directory actually failed.
+            shutdown.and(cleanup)
+        } else {
+            // Preserve the published direct-Ticket compatibility contract.
+            finalize_sender_shutdown(shutdown, cleanup)
+        };
         match &result {
+            Ok(()) if complete => event_emitter.emit_completed(),
             Ok(()) => event_emitter.emit_cancelled(),
             Err(_) => event_emitter.emit_failed(sender_finalization_error()),
         }
@@ -156,6 +163,11 @@ impl SendResult {
 
     /// Release sender resources without deciding the public session terminal state.
     pub(crate) async fn shutdown_resources(self) -> anyhow::Result<()> {
+        let (shutdown, cleanup) = self.shutdown_resource_results().await;
+        finalize_sender_shutdown(shutdown, cleanup)
+    }
+
+    async fn shutdown_resource_results(self) -> (anyhow::Result<()>, anyhow::Result<()>) {
         let Self {
             router,
             temp_tag,
@@ -187,7 +199,7 @@ impl SendResult {
 
         let cleanup_result =
             normalize_sender_cleanup_result(tokio::fs::remove_dir_all(&blobs_data_dir).await);
-        finalize_sender_shutdown(shutdown_result, cleanup_result)
+        (shutdown_result, cleanup_result)
     }
 }
 
@@ -260,6 +272,20 @@ impl SendHandle {
     pub async fn cancel(self) -> anyhow::Result<()> {
         self.inner.cancel().await
     }
+
+    /// Close the share, requiring both router shutdown and directory cleanup.
+    ///
+    /// Internal invitation composition seam; legacy close semantics are unchanged.
+    #[doc(hidden)]
+    pub async fn close_checked(self) -> anyhow::Result<()> {
+        self.inner.settle(true, true).await
+    }
+
+    /// Cancel the share, requiring both router shutdown and directory cleanup.
+    #[doc(hidden)]
+    pub async fn cancel_checked(self) -> anyhow::Result<()> {
+        self.inner.settle(false, true).await
+    }
 }
 
 /// 接收结果结构体。
@@ -317,6 +343,66 @@ mod tests {
     fn finalize_sender_shutdown_returns_ok_when_shutdown_succeeds() {
         finalize_sender_shutdown(Ok(()), Err(anyhow::anyhow!("cleanup failed")))
             .expect("cleanup errors should not fail successful shutdown");
+    }
+
+    // The cleanup target is crate-owned. Deliberately replace only that
+    // private path with a test-owned regular file; no permissions tricks,
+    // shared directory changes or production injection switches.
+    async fn checked_cleanup_failure(complete: bool) {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.bin");
+        let blocked = root.path().join("not-a-directory");
+        tokio::fs::write(&source, b"checked sender cleanup")
+            .await
+            .unwrap();
+        tokio::fs::write(&blocked, b"fixture sentinel")
+            .await
+            .unwrap();
+        let emitter = Arc::new(RecordingEmitter::default());
+        let mut result = sender::send(
+            source,
+            SendOptions {
+                relay_mode: RelayModeOption::Disabled,
+                ..SendOptions::default()
+            },
+            Some(emitter.clone()),
+        )
+        .await
+        .unwrap();
+        let original = std::mem::replace(&mut result.blobs_data_dir, blocked.clone());
+        let endpoint = result.router.endpoint().clone();
+        let handle = result.into_handle();
+        let settled = if complete {
+            handle.close_checked().await
+        } else {
+            handle.cancel_checked().await
+        };
+        assert!(endpoint.is_closed());
+        // The deliberate test path change must not leak the original data.
+        tokio::fs::remove_dir_all(original).await.unwrap();
+        assert!(settled.is_err());
+        assert_eq!(tokio::fs::read(blocked).await.unwrap(), b"fixture sentinel");
+        let events = emitter.events();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(events[0].event, TransferEventData::Started));
+        assert!(
+            matches!(&events[1].event, TransferEventData::Failed { error }
+            if error.code == TransferErrorCode::Internal
+                && error.phase == crate::core::events::TransferPhase::Finalizing
+                && !error.retryable
+                && error.message == "unable to finalize sender resources")
+        );
+        assert_eq!(events[0].session_id, events[1].session_id);
+    }
+
+    #[tokio::test]
+    async fn checked_sender_close_reports_actual_cleanup_failure() {
+        checked_cleanup_failure(true).await;
+    }
+
+    #[tokio::test]
+    async fn checked_sender_cancel_reports_actual_cleanup_failure() {
+        checked_cleanup_failure(false).await;
     }
 
     #[tokio::test]
