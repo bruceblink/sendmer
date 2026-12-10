@@ -5,43 +5,36 @@
 use crate::invitation::admission::consent::{Decision, FileSummary};
 use crate::invitation::control::{ControlError, ControlOwner, PublishedControl, SenderControl};
 use crate::invitation::short_code::ShortCode;
-use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets, protocol::Router};
-use iroh_blobs::{
-    BlobFormat, BlobsProtocol, Hash,
-    api::Store,
-    format::collection::Collection,
-    protocol::{ALPN, ChunkRangesSeq, GetRequest},
-    provider::events::{EventMask, EventSender, ProviderMessage, RequestMode, ThrottleMode},
-    store::fs::FsStore,
-    ticket::BlobTicket,
-};
+#[path = "invitation_resume_tests/provider.rs"]
+mod provider;
+
+use provider::{Requests, fixture_provider, missing};
 use sendmer::{
     EventEmitter, ReceiveCacheOptions, ReceiveOptions, ReceiveRetryPolicy, RelayModeOption,
     TransferErrorCode, TransferEventData, TransferEventEnvelope, TransferPhase,
-    manifest::{
-        MANIFEST_COLLECTION_NAME, ManifestEntry, ManifestEntryKind, ManifestPath, ManifestPayload,
-        ManifestRoot, TransferManifest,
-    },
 };
 use std::{
     io::{Read, Write},
     net::SocketAddr,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
 
 const BYTES: usize = 4 * 1024 * 1024 + 13;
-const PAYLOAD: &str = ".sendmer/entry/00000000";
 const WINDOW: Duration = Duration::from_secs(35);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Success,
     RevokeBefore,
+    RevokeAfterGrant,
     RevokeRunning,
     RevokeCommitted,
 }
@@ -51,15 +44,21 @@ impl Mode {
         match self {
             Self::Success => "success",
             Self::RevokeBefore => "revoke-before",
+            Self::RevokeAfterGrant => "revoke-after-grant",
             Self::RevokeRunning => "revoke-running",
             Self::RevokeCommitted => "revoke-committed",
         }
+    }
+
+    const fn blocks_second(self) -> bool {
+        matches!(self, Self::RevokeBefore | Self::RevokeAfterGrant)
     }
 
     fn parse(value: &str) -> Self {
         [
             Self::Success,
             Self::RevokeBefore,
+            Self::RevokeAfterGrant,
             Self::RevokeRunning,
             Self::RevokeCommitted,
         ]
@@ -84,144 +83,20 @@ fn wait(root: &Path, name: &str) {
     }
 }
 
-async fn wait_provider(root: &Path, name: &str) {
-    // A failed child must not indefinitely hold the real provider.
-    let _ = tokio::time::timeout(Duration::from_secs(8), async {
-        while !root.join(name).exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
-}
-
-type Requests = Arc<Mutex<Vec<GetRequest>>>;
-
-async fn observe(
-    mut rx: tokio::sync::mpsc::Receiver<ProviderMessage>,
-    hash: Hash,
-    root: PathBuf,
-    mode: Mode,
-    records: Requests,
-) {
-    let metadata = GetRequest::new(hash, ChunkRangesSeq::verified_child_sizes());
-    let mut data_requests = Vec::new();
-    let mut budgets = [0_u64; 2];
-    let mut stalled = [false; 2];
-    while let Some(message) = rx.recv().await {
-        match message {
-            ProviderMessage::GetRequestReceived(message) => {
-                if message.request.hash == hash && message.request != metadata {
-                    data_requests.push((message.connection_id, message.request_id));
-                    records.lock().unwrap().push(message.request.clone());
-                }
-                let _ = message.tx.send(Ok(())).await;
-            }
-            ProviderMessage::Throttle(message) => {
-                let key = (message.connection_id, message.request_id);
-                if let Some(index) = data_requests.iter().position(|request| *request == key)
-                    && index < 2
-                    && (index == 0 || mode == Mode::RevokeRunning)
-                    && !stalled[index]
-                {
-                    if budgets[index] >= 1024 * 1024 {
-                        stalled[index] = true;
-                        if index == 0 {
-                            // Wait for the child's real idle-timeout terminal,
-                            // not a fabricated failure or synthetic progress.
-                            wait_provider(&root, "first-settled").await;
-                        } else {
-                            mark(&root, "second-stalled");
-                            wait_provider(&root, "second-settled").await;
-                        }
-                    } else {
-                        budgets[index] = budgets[index].saturating_add(message.size);
-                    }
-                }
-                let _ = message.tx.send(Ok(())).await;
-            }
-            _ => {}
-        }
-    }
-}
-
-async fn fixture_provider(
-    root: &Path,
-    mode: Mode,
-    records: Requests,
-) -> (Router, BlobTicket, tokio::task::JoinHandle<()>) {
-    let db: Store = FsStore::load(root.join("provider")).await.unwrap().into();
-    let path = ManifestPath::from_path(Path::new("payload.bin"), true).unwrap();
-    let manifest = TransferManifest {
-        schema_version: 1,
-        root: ManifestRoot {
-            kind: ManifestEntryKind::File,
-            path: path.clone(),
-        },
-        entries: vec![ManifestEntry {
-            id: "00000000".into(),
-            kind: ManifestEntryKind::File,
-            path,
-            payload: Some(ManifestPayload {
-                collection_name: PAYLOAD.into(),
-                size: BYTES as u64,
-            }),
-            metadata: Default::default(),
-        }],
-    }
-    .to_json_bytes()
-    .unwrap();
-    let data = db.add_bytes(vec![0x71; BYTES]).temp_tag().await.unwrap();
-    let metadata = db.add_bytes(manifest).temp_tag().await.unwrap();
-    let collection: Collection = [
-        (MANIFEST_COLLECTION_NAME, metadata.hash()),
-        (PAYLOAD, data.hash()),
-    ]
-    .into_iter()
-    .collect();
-    let tag = collection.store(&db).await.unwrap();
-    let hash = tag.hash();
-    let (events, rx) = EventSender::channel(
-        32,
-        EventMask {
-            get: RequestMode::Intercept,
-            throttle: ThrottleMode::Intercept,
-            ..EventMask::DEFAULT
-        },
-    );
-    let observer = tokio::spawn(observe(rx, hash, root.to_path_buf(), mode, records));
-    let endpoint = Endpoint::builder(presets::Minimal)
-        .relay_mode(RelayMode::Disabled)
-        .bind_addr("127.0.0.1:0".parse::<SocketAddr>().unwrap())
-        .unwrap()
-        .bind()
-        .await
-        .unwrap();
-    let address = endpoint
-        .bound_sockets()
-        .into_iter()
-        .find(|address| address.is_ipv4() && address.ip().is_loopback())
-        .unwrap();
-    let ticket = BlobTicket::new(
-        EndpointAddr::new(endpoint.id()).with_ip_addr(address),
-        hash,
-        BlobFormat::HashSeq,
-    );
-    let router = Router::builder(endpoint)
-        .accept(ALPN, BlobsProtocol::new(&db, Some(events)))
-        .spawn();
-    (router, ticket, observer)
-}
-
 // Markers are private fixture barriers only. They do not enter the protocol,
 // grant eligibility, the Core return value or the verified ranges.
 struct Events {
     root: PathBuf,
     mode: Mode,
+    starts: AtomicUsize,
     terminals: Mutex<Vec<TransferEventEnvelope>>,
 }
 
 impl EventEmitter for Events {
     fn emit(&self, event: &TransferEventEnvelope) {
+        if matches!(event.event, TransferEventData::Started) {
+            self.starts.fetch_add(1, Ordering::Relaxed);
+        }
         if !event.event.is_terminal() {
             return;
         }
@@ -275,25 +150,31 @@ fn resume_receiver_worker() {
     let events = Arc::new(Events {
         root: root.clone(),
         mode,
+        starts: AtomicUsize::new(0),
         terminals: Mutex::new(Vec::new()),
     });
-    let result = reservation.receive_file_with_resume(
-        ReceiveOptions {
-            output_dir: Some(root.join("output")),
-            receive_cache: Some(ReceiveCacheOptions::new(root.join("cache"))),
-            relay_mode: RelayModeOption::Disabled,
-            magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
-            retry_policy: ReceiveRetryPolicy {
-                download_retry_limit: 1,
-                download_idle_timeout_ms: Some(2000),
-                metadata_timeout_ms: Some(15000),
-                connect_timeout_ms: Some(10000),
-                ..Default::default()
-            },
+    let options = ReceiveOptions {
+        output_dir: Some(root.join("output")),
+        receive_cache: Some(ReceiveCacheOptions::new(root.join("cache"))),
+        relay_mode: RelayModeOption::Disabled,
+        magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
+        retry_policy: ReceiveRetryPolicy {
+            download_retry_limit: 1,
+            download_idle_timeout_ms: Some(2000),
+            metadata_timeout_ms: Some(15000),
+            connect_timeout_ms: Some(10000),
             ..Default::default()
         },
-        Some(events.clone()),
-    );
+        ..Default::default()
+    };
+    let result = if mode == Mode::RevokeAfterGrant {
+        reservation.receive_fixture_with_resume(options, Some(events.clone()), || {
+            mark(&root, "grant-verified");
+            wait(&root, "continue-grant");
+        })
+    } else {
+        reservation.receive_file_with_resume(options, Some(events.clone()))
+    };
     match mode {
         Mode::Success | Mode::RevokeCommitted => {
             let received = result.unwrap();
@@ -319,13 +200,19 @@ fn resume_receiver_worker() {
             ));
             assert!(!root.join("output/payload.bin").exists());
         }
+        Mode::RevokeAfterGrant => {
+            assert!(matches!(result, Err(ControlError::Closed)));
+            assert!(!root.join("output/payload.bin").exists());
+        }
         Mode::RevokeRunning => {
             assert!(matches!(result, Err(ControlError::Core)));
             assert!(!root.join("output/payload.bin").exists());
         }
     }
+    let starts = events.starts.load(Ordering::Relaxed);
+    assert_eq!(starts, if mode.blocks_second() { 1 } else { 2 });
     let terminals = events.terminals.lock().unwrap();
-    if mode == Mode::RevokeBefore {
+    if mode.blocks_second() {
         assert_eq!(terminals.len(), 1);
     } else {
         assert_eq!(terminals.len(), 2);
@@ -407,22 +294,6 @@ fn authenticate<'a>(published: &'a PublishedControl<'_>) -> SenderControl<'a> {
     }
 }
 
-async fn missing(root: &Path, ticket: &BlobTicket) -> (u64, GetRequest) {
-    let entry = root
-        .join("cache/v1")
-        .join(format!("1-{}", ticket.hash().to_hex()));
-    let store = FsStore::load(entry).await.unwrap();
-    let local = store
-        .remote()
-        .local(ticket.hash_and_format())
-        .await
-        .unwrap();
-    assert!(!local.is_complete());
-    let evidence = (local.local_bytes(), local.missing());
-    store.shutdown().await.unwrap();
-    evidence
-}
-
 struct RevokeOnPanic<'a, 'b>(&'a PublishedControl<'b>);
 
 impl Drop for RevokeOnPanic<'_, '_> {
@@ -430,6 +301,31 @@ impl Drop for RevokeOnPanic<'_, '_> {
         if thread::panicking() {
             let _ = self.0.revoke();
         }
+    }
+}
+
+fn advance_or_revoke(published: &PublishedControl<'_>, root: &Path, mode: Mode) {
+    if mode == Mode::RevokeBefore {
+        published.revoke().unwrap();
+        return;
+    }
+    mark(root, "continue-first");
+    match mode {
+        Mode::RevokeAfterGrant => {
+            wait(root, "grant-verified");
+            assert!(!root.join("second-settled").exists());
+            published.revoke().unwrap();
+        }
+        Mode::RevokeRunning => {
+            wait(root, "second-stalled");
+            assert!(!root.join("second-settled").exists());
+            published.revoke().unwrap();
+        }
+        Mode::RevokeCommitted => {
+            wait(root, "second-settled");
+            published.revoke().unwrap();
+        }
+        _ => {}
     }
 }
 
@@ -479,23 +375,7 @@ fn scenario(mode: Mode) {
         let (verified, expected) = rt.block_on(missing(root.path(), &ticket));
         assert!(verified >= 512 * 1024);
         assert!(!root.path().join("output/payload.bin").exists());
-        if mode == Mode::RevokeBefore {
-            published.revoke().unwrap();
-        } else {
-            mark(root.path(), "continue-first");
-            match mode {
-                Mode::RevokeRunning => {
-                    wait(root.path(), "second-stalled");
-                    assert!(!root.path().join("second-settled").exists());
-                    published.revoke().unwrap();
-                }
-                Mode::RevokeCommitted => {
-                    wait(root.path(), "second-settled");
-                    published.revoke().unwrap();
-                }
-                _ => {}
-            }
-        }
+        advance_or_revoke(&published, root.path(), mode);
         let result = delivery.join().unwrap();
         assert_eq!(
             result,
@@ -512,16 +392,17 @@ fn scenario(mode: Mode) {
                 .unwrap();
         });
         mark(root.path(), "continue-first");
+        mark(root.path(), "continue-grant");
         mark(root.path(), "continue-second");
         (verified, expected)
     });
     child.finish();
     let requests = records.lock().unwrap();
-    if mode == Mode::RevokeBefore {
+    if mode.blocks_second() {
         assert_eq!(
             requests.len(),
             1,
-            "no second data request before a signed grant"
+            "observed revocation must prevent a second data request"
         );
     } else {
         assert_eq!(
@@ -535,7 +416,10 @@ fn scenario(mode: Mode) {
         );
     }
     drop(requests);
-    if matches!(mode, Mode::RevokeBefore | Mode::RevokeRunning) {
+    if matches!(
+        mode,
+        Mode::RevokeBefore | Mode::RevokeAfterGrant | Mode::RevokeRunning
+    ) {
         let (retained, _) = rt.block_on(missing(root.path(), &ticket));
         assert!(retained >= verified);
         assert!(!root.path().join("output/payload.bin").exists());
@@ -560,6 +444,11 @@ fn real_signed_resume_recovers_exact_missing_ranges() {
 #[test]
 fn real_signed_resume_revoke_before_grant_blocks_second_core() {
     scenario(Mode::RevokeBefore);
+}
+
+#[test]
+fn real_signed_resume_revoked_after_verified_grant_blocks_second_core() {
+    scenario(Mode::RevokeAfterGrant);
 }
 
 #[test]

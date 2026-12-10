@@ -110,7 +110,7 @@ impl ReceiverReservation<'_> {
         options: ReceiveOptions,
         events: AppHandle,
     ) -> Result<ReceivedFile, ControlError> {
-        self.receive_file_inner(options, events, false)
+        self.receive_file_inner(options, events, false, || {})
     }
 
     /// Explicit local recovery choice.
@@ -122,7 +122,19 @@ impl ReceiverReservation<'_> {
         options: ReceiveOptions,
         events: AppHandle,
     ) -> Result<ReceivedFile, ControlError> {
-        self.receive_file_inner(options, events, true)
+        self.receive_file_inner(options, events, true, || {})
+    }
+
+    // Test-only barrier after strict signature verification, before the
+    // actual second Core call. Production callers always use a no-op.
+    #[cfg(test)]
+    pub fn receive_fixture_with_resume(
+        self,
+        options: ReceiveOptions,
+        events: AppHandle,
+        after_grant: impl FnOnce(),
+    ) -> Result<ReceivedFile, ControlError> {
+        self.receive_file_inner(options, events, true, after_grant)
     }
 
     fn receive_file_inner(
@@ -130,6 +142,7 @@ impl ReceiverReservation<'_> {
         options: ReceiveOptions,
         events: AppHandle,
         allow_resume: bool,
+        after_grant: impl FnOnce(),
     ) -> Result<ReceivedFile, ControlError> {
         let Self {
             authorization,
@@ -151,6 +164,7 @@ impl ReceiverReservation<'_> {
             options,
             events,
             allow_resume,
+            after_grant,
         ))?;
         // Actual Core outcome is authoritative; do not infer a Cancelled
         // terminal from socket EOF or overwrite an actual successful export.
@@ -197,6 +211,7 @@ async fn receive_attempt(
     options: ReceiveOptions,
     events: AppHandle,
     allow_resume: bool,
+    after_grant: impl FnOnce(),
 ) -> Result<AttemptResult, ControlError> {
     let summary = opened.summary();
     let expected = ReceiveFileExpectation {
@@ -245,6 +260,8 @@ async fn receive_attempt(
     wire.write(Kind::ResumeRequest, &request)?;
     let grant = wire.read::<64>(Kind::ResumeGrant)?;
     opened.verify_resume_grant(&request, &grant)?;
+    after_grant();
+    // Even a valid signature cannot revive an observed closed connection.
     wire.boundary()?;
     let (cancel, signal) = watch::channel(false);
     Ok(monitor(
