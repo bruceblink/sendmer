@@ -101,3 +101,25 @@ https://learn.microsoft.com/en-us/windows/console/console-handles
 本地 Python AST、183 文件规模门禁和 Git diff 检查通过；
 本地无 Windows 内核，新的实际句柄绑定和所有原交互仍待准确 head CI。
 不扩大生产范围、不增加依赖、不修改版本。
+
+## 5. 真实 Windows 句柄修复证据与历史输入验收分离
+
+准确 head 7d849bf441ebd8b8038c833ec06d018fd8414a4a 的
+Windows candidate job 148973348333、根 Windows MSVC stable job
+148973500029 与 GNU stable job 148973500078 均实际输出 PASS success
+和 PASS empty，证明显式控制台句柄修复使真实交付及模式恢复通过。
+三作业随后同样在原 sender-deny 组合用例中，发送端尚未显示确认
+提示即返回 3。此用例原本同时注入 stale ALLOW 与新的人工拒绝；
+Windows 原生控制台可能在清理历史输入时直接 fail closed。
+实际提前拒绝本身不能证明历史 ALLOW 已授权，但原组合用例没有
+区分正常提示后拒绝与提示前安全拒绝。
+现分成 sender-deny（必须显示正常确认提示、发送新的空 Enter）
+及 sender-stale（仅在认证前输入旧 ALLOW；若出现真实确认提示，
+只发送新的拒绝；允许安全的提示前拒绝）。
+历史输入专项必须返回实际本地拒绝文本与退出码 3，
+接收端不得到达其确认提示，双方不得成功，禁止回执、输出及缓存，
+仍必须验证实际控制台模式恢复。默认和双方 recovery opt-in 各
+执行一次两类用例。正常拒绝、错误指纹/口令等原场景不放宽。
+新增 portable fixture 状态机 3/3（提示后拒绝、提示前拒绝、
+错误推进接收端授权必须失败）通过；仅测试 fixture，不修改生产逻辑。
+最新全量真实交互与 CI 待复验。
