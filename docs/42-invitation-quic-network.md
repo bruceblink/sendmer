@@ -152,3 +152,16 @@ Python AST、真实隔离 UDP/TCP fixture 自检通过。完整 Cargo Clippy
 仍受 Sprite 共享依赖 I/O 限制，超时退出 124；新 Rust 与实际断网恢复
 尚待最新 CI。必须取得该准确 head 两套完整 CI 及真实故障场景证据
 后合并。未修改依赖、锁文件、密码参数或正式版本。
+
+
+## 5. 最终 A9.3b 验收与合并（2026-12-10）
+
+准确修复 head bdbcec2c4db596b46dcf043200ccf3a0d451ddb3 的
+常规 CI 48486462656 20/20、PAKE CI 48486462724 4/4 成功。
+Linux stable job 148946478128 实际两项独立 QUIC 场景通过，
+包括断网后一次签名恢复、精确控制字节增量 (146,73) 及清理。
+原两个失败平台作业在同一 head 不改变断言/期限的情况下复验通过
+（Windows MSVC nightly 148949736010、macOS ARM64 nightly 148949736145）。
+经 Rebase 合并 main 4e1ebb7bc7b993b3231b32b3fec6b5a95c7f68af，
+Git Tree 3bdaebde8101ec25915460e5bf02f6223cb0c19b 完全一致。
+继续签名许可等待期间的真实安全边界回归，不提前发布。

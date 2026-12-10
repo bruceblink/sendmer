@@ -120,20 +120,22 @@ fn receiver_worker() {
     assert!(address.ip().is_loopback());
     let root = PathBuf::from(std::env::var_os("SENDMER_INVITE_TEST_ROOT").unwrap());
     let mode = std::env::var("SENDMER_INVITE_TEST_MODE").unwrap();
-    assert!(matches!(
-        mode.as_str(),
-        "success"
-            | "empty"
-            | "wrong-size"
-            | "wrong-root"
-            | "bad-receipt"
-            | "late-close"
-            | "grant-success"
-            | "resume-enabled-success"
-            | "grant-replay"
-            | "grant-forged"
-            | "grant-disabled"
-    ));
+    assert!(
+        matches!(
+            mode.as_str(),
+            "success"
+                | "empty"
+                | "wrong-size"
+                | "wrong-root"
+                | "bad-receipt"
+                | "late-close"
+                | "grant-success"
+                | "resume-enabled-success"
+                | "grant-replay"
+                | "grant-forged"
+                | "grant-disabled"
+        ) || slot_wait::is_mode(&mode)
+    );
     let mut input = Zeroizing::new(Vec::new());
     std::io::stdin().take(289).read_to_end(&mut input).unwrap();
     assert!((33..=288).contains(&input.len()));
@@ -141,11 +143,20 @@ fn receiver_worker() {
     let code = ShortCode::parse(std::str::from_utf8(&input[32..]).unwrap()).unwrap();
     drop(input);
     let owner = Arc::new(ControlOwner::new().unwrap());
+    let max_bytes = if slot_wait::is_mode(&mode) {
+        slot_wait::SLOT_BYTES as u64
+    } else {
+        1024
+    };
     let reservation = owner
         .connect(address, &pin, &code)
         .unwrap()
-        .confirm(1024, |_| Decision::Allow)
+        .confirm(max_bytes, |_| Decision::Allow)
         .unwrap();
+    if slot_wait::is_mode(&mode) {
+        slot_wait::receive_worker(reservation, &root, &owner, &mode);
+        return;
+    }
     if matches!(
         mode.as_str(),
         "success" | "empty" | "late-close" | "resume-enabled-success"
@@ -434,3 +445,5 @@ fn live_signed_grant_rejects_replay_forgery_and_disabled_policy() {
 fn opted_in_receive_success_does_not_require_resume_grant() {
     scenario("resume-enabled-success");
 }
+
+mod slot_wait;
