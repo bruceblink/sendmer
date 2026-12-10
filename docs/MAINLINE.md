@@ -1095,6 +1095,22 @@ receive_file_with_resume 与真实限速，在实际传输进度后暂停本次�
 新增 Worker 测试待实际 CI，Windows 对应故障注入及生产 Worker 定向撤销专项仍开放。
 保持原 PR 候选边界，后续再完成正式 CLI、安全及发行验收。
 
+**E13.1-A7.6 v0.14.0 生产 Worker 定向撤销与资源结算（候选，2026-12-10）**：
+A7.5 准确 head 30c9c8420b0cd7010441cfa6be345bbd1c6b651b 的
+普通 CI 20/20、PAKE CI 4/4、Linux/macOS 真实生产 Worker 超时恢复与 join 通过。
+审查发现撤销先发 stop flag 再更新 Registry 存在 Authorized drop 先消费的竞争窗口；
+改为先执行 Registry 终态，再发布 stop。迟到 Used 不发送停止信号；
+其他错误保守停止，新增真实认证连接和消费后迟到撤销测试。
+新增生产 Worker RevokeRunning 双进程场景，实际第二次 Core 进度超过
+第一次重开已验证字节至少 256 KiB 后定向撤销原 publication，不关闭 owner；
+验证原连接释放、Core Cancelled 后尚未 join 仍持有 share、真实 join 后全部归零，
+两个接收 session、无输出/成功回执、实际缓存增量及原 Registry Revoked。
+保持 A7.5 正常恢复场景及生产配额、期限、重试默认值；不开放正式 CLI 恢复开关。
+详见 [36-invitation-production-worker-revocation.md](36-invitation-production-worker-revocation.md)。
+本地格式/174 文件/协议向量通过；此前新增 fixture 的 Cargo 验证 I/O 超时退出 124，
+本次修复及新测试待最新完整 CI。Windows 生产 Worker 故障注入证据仍开放，
+后续推进正式 CLI 显式恢复选项、安全审查与发行验收，不提前发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
