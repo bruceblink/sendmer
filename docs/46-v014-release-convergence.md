@@ -101,3 +101,53 @@ Sprite Linux x86_64：
 immutable releases 管理接口无权限，仍需有权核验。不得凭旧发行
 状态猜测配置，不提前创建 tag 或 release。完成候选验收后仍需
 正式发行授权与实际正式资产证明验收。
+
+## 5. 首轮实际发行演练及 Windows 元数据修复（2026-12-10）
+
+PR #50 首个准确 head 77e349d593daa8f0dd7384bf7be0d657152becc2：
+普通 CI 48501392196 20/20、PAKE CI 48501392253 4/4 成功。
+无上传演练 48501392495 为 5/8 成功：来源、crate dry-run 及三个
+非 Windows 实际发行目标通过；两个 Windows 归档验收及汇总门禁失败。
+实际 crate 打包 243 files、2.1 MiB、605.8 KiB compressed，
+job 148996454066 成功编译发行包并按 dry-run 中止上传。
+job 148996293677 的无 tag 精确 source 及版本/说明/资产契约通过。
+实际三个成功目标（archive SHA-256）：
+- Linux x86_64 musl，job 148996453832，native：
+  fbe78ba5a4a8479de795672cd02c33be69fad7e73e551c00967a6ab0387cbc22。
+- Linux aarch64 musl，job 148996453921，cross+QEMU：
+  5c42b103f9bcdebb68653528a1f445b6686c309540d08f25fae4188eeb298259。
+- macOS ARM64，job 148996453902，native：
+  314e48e3b059422401e3e461aae4b50011da0d27cc662d26eeeb670a9a7e1116。
+三者真实归档、版本/帮助、SPDX、临时本地 Cosign 签名与 provenance
+及篡改拒绝均通过；无 Actions artifacts 上传。
+Windows MSVC job 148996453820 与 GNU job 148996453941 已完成
+实际 build、ZIP、SHA-256 与 SBOM，但均在 BUILD-METADATA.txt
+的完整单行 wordlist_notice 断言失败，不能算发行目标通过。
+本地执行原正式打包命令并使用 CRLF NOTICE，实际观测 13 个残留 CR、
+17 个逻辑行，复现完全相同的断言失败。两套打包流程原仅替换 LF，
+未去除 CR，Windows Git checkout 的 CRLF 因此可破坏记录边界。
+此问题属于共享发行打包契约，非生产 CLI、协议或签名机制故障。
+
+最小修复：正式 release.yml 与 release-rehearsal.yml 的同一
+wordlist_notice 命令先移除 CR 再将 LF 转为单个空格。
+保持原完整说明、源/目标/版本、归档名、SHA-256、SBOM 与正式
+身份签名要求，不更改安装器。演练归档检查强化为整个 4 行 LF
+BUILD-METADATA.txt 与当前准确 source 的完整 NOTICE 字节一致。
+新增回归直接执行两套 workflow 原实际 metadata shell 命令，
+分别输入 LF/CRLF NOTICE，共四种组合要求结果完全一致、无 CR、
+恰好四行；五目标 synthetic archive 测试新增完整 attribution
+断言，即使 archive、checksum、SBOM 自洽，只有版权方名也必须拒绝。
+本地上述测试、原版本/发行说明/发行资产、actionlint v1.7.12、
+Rustfmt、186 文件规模/协议向量及 git diff --check 通过。
+最新准确 head 仍须三套全量 CI，旧 head 成功的构建摘要不代替新 head。
+
+额外只读核验：授权 GitHub GET 确认最新正式 v0.13.0 为
+immutable=true，30 个正式资产均有 digest；v0.14.0 Release 不存在。
+未修改的 install.sh 在 Sprite 私有 HOME/TMPDIR/install 目录
+实际下载并验证旧正式 archive、SBOM、provenance 后成功安装，
+sendmer --version=0.13.0，metadata source_commit
+198d65046f6a2b1869a577b88def3a5e330a6d06；随后清理测试目录。
+这是历史正式安装兼容性基线，非 v0.14.0 安装证据。
+仓库级 immutable-releases endpoint 仍不在授权 connector 可读范围，
+release.yml 的 RELEASE_ADMIN_TOKEN administration:read 原门禁保留。
+未创建 Tag、Release、crate 或发布证明；不提前合并失败 head。
