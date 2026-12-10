@@ -15,24 +15,27 @@ Sendmer 是一个基于 [iroh](https://crates.io/crates/iroh) 和 [iroh-blobs](h
 - 带有有序会话和结构化错误的版本化传输事件
 - 支持 sender 共享上传限速、CLI 进度显示和剪贴板辅助
 - 可选的 TM1 传输清单，用于保留空目录和可移植文件元数据
+- 可选的交互式单文件邀请：六词短口令、独立可信完整指纹、双方明确批准及显式签名恢复
 
 sendmer 使用 256 位节点 ID，因此 ticket 在 IP 地址变化后仍可继续使用。连接使用 TLS 加密。
 
 ## 安装
 
+以下固定版本示例以 v0.14.0 为目标。仅在该不可变正式 Release 已存在后使用。在此之前使用已发布的 v0.13.0 安装器和版本；开发分支不是正式发行。
+
 ### Windows（PowerShell）
 
 ```powershell
 # 固定安装器和发布版本
-$env:SENDMER_VERSION="v0.13.1"
-iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.ps1 -useb | iex
+$env:SENDMER_VERSION="v0.14.0"
+iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.ps1 -useb | iex
 ```
 
 Git Bash、MSYS2 或 Cygwin 请改用 shell 安装器，并确保已安装 `unzip`：
 
 ```bash
-export SENDMER_VERSION=v0.13.1
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.sh | bash
+export SENDMER_VERSION=v0.14.0
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
 ```
 
 安装器会在解压前使用 Sigstore 校验归档、SBOM 和 SLSA provenance。
@@ -57,8 +60,8 @@ C:\Users\<用户名>\.sendmer\bin\sendmer.exe
 macOS 预编译发布资产仅支持 Apple Silicon（ARM64）。请在原生 ARM64 Shell 中运行安装器；不支持 Intel 和 Rosetta x86_64 安装目标。
 
 ```bash
-export SENDMER_VERSION=v0.13.1
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.sh | bash
+export SENDMER_VERSION=v0.14.0
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
 ```
 
 安装器会在安装前校验归档、SBOM 和 SLSA provenance。
@@ -94,6 +97,48 @@ cargo install sendmer --locked --all-features
 
 常规命令只需要文件路径或传输票据。使用 `sendmer send -h` 或 `sendmer receive -h`
 查看简短帮助。使用 `--help` 代替 `-h` 查看全部高级参数。已有参数和默认值保持不变。
+
+### 交互式单文件邀请（v0.14.0）
+
+正式发行构建包含可选的 `invitation` Cargo 特性。源码构建：
+
+```bash
+cargo build --locked --features invitation --bin sendmer
+sendmer invite --help
+```
+
+双方必须使用交互式终端。邀请仅支持单个普通文件，不提供目录邀请、
+自动发现或仅凭口令访问的远程服务。以下示例使用 IPv4 回环地址，
+适用于同一主机的两个终端。跨主机时，发送端选择具体可达的本地 IP，
+接收端使用发送端打印的可达控制地址。
+
+```bash
+sendmer invite send 127.0.0.1:0 ./payload.bin 1048576 1048576 300 --direct
+```
+
+最后三个位置参数分别为文件字节上限、导入内存字节上限和邀请有效期（秒）。
+端口 0 表示自动选择端口。接收者通过独立可信渠道核对完整的 64 个十六进制
+字符指纹（256 bit）。不要仅因指纹与口令一同传来就信任该指纹。
+私下传递生成的六词短口令，只在接收端隐藏提示中输入。
+
+```bash
+sendmer invite receive '<REMOTE_IP:PORT>' '<TRUSTED_PIN_HEX>' ./output 1048576 --direct
+```
+
+双方核对已认证对端、文件大小和 TM1 根摘要，在各自确认提示出现后
+重新输入 `ALLOW`。发送端仅在验证签名回执并完成资源结算后报告成功。
+接收端本地导出成功不代表远端已验证回执。原直接 Ticket 命令和默认行为不变。
+
+**可选签名恢复。** 默认关闭。发送端添加 `--allow-resume`，接收端添加
+`--resume --cache-dir <ABS_CACHE_DIR> --download-idle-timeout-ms 10000`，
+并使用绝对输出路径。输出目录与缓存目录必须分离，不得相互包含，
+且均由接收者控制。仅在真实符合条件的空闲超时、已验证部分缓存、
+严格结算及原发送端签名许可同时成立时，才允许在原有效期内进行一次额外接收。
+这不是无人值守的恢复服务。失败或取消可能保留已验证的部分数据；
+缓存不是加密保险库。撤销无法召回已经交付给对端的 bearer Ticket。
+
+只有明确禁用 relay 时才在双方使用 `--direct`；该选项不使控制 TCP
+监听器自动穿透 NAT。邀请命令不提供自动发现、目录、桌面端、浏览器或批量传输。
 
 ### 发送
 

@@ -16,24 +16,27 @@ It is based on [n0-computer/sendme v0.31.0](https://github.com/n0-computer/sendm
 - Versioned transfer events with ordered sessions and structured errors
 - Optional shared sender upload limit, CLI progress output, and clipboard helper
 - Optional TM1 transfer manifest for empty directories and portable file metadata
+- Optional interactive single-file invitations with a six-word code, an independently trusted fingerprint, explicit consent, and opt-in signed recovery
 
 sendmer uses 256-bit node IDs, so tickets remain valid even if IP addresses change during a session. Connections are encrypted with TLS.
 
 ## Installation
 
+The pinned examples below target v0.14.0. Use them only after that exact immutable release is available. Until then, use the published v0.13.0 installer and version; a development branch is not a release.
+
 ### Windows (PowerShell)
 
 ```powershell
 # Pin both the installer and the release version
-$env:SENDMER_VERSION="v0.13.1"
-iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.ps1 -useb | iex
+$env:SENDMER_VERSION="v0.14.0"
+iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.ps1 -useb | iex
 ```
 
 For Git Bash, MSYS2, or Cygwin, use the shell installer instead. It requires `unzip`:
 
 ```bash
-export SENDMER_VERSION=v0.13.1
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.sh | bash
+export SENDMER_VERSION=v0.14.0
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
 ```
 
 The installer verifies the archive, SBOM, and SLSA provenance with Sigstore
@@ -58,8 +61,8 @@ After installation:
 The prebuilt macOS release supports Apple Silicon (ARM64) only. Run the installer in a native ARM64 shell; Intel and Rosetta x86_64 targets are unsupported.
 
 ```bash
-export SENDMER_VERSION=v0.13.1
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.13.1/install.sh | bash
+export SENDMER_VERSION=v0.14.0
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
 ```
 
 The installer verifies the archive, SBOM, and SLSA provenance before
@@ -96,6 +99,58 @@ cargo install sendmer --locked --all-features
 The usual commands need only a path or a ticket. Use `sendmer send -h` or
 `sendmer receive -h` for the short help. Use `--help` instead of `-h` to see all
 advanced options. Existing options and their defaults remain unchanged.
+
+### Interactive single-file invitations (v0.14.0)
+
+The release build includes the optional `invitation` Cargo feature. For a source build:
+
+```bash
+cargo build --locked --features invitation --bin sendmer
+sendmer invite --help
+```
+
+Both peers need interactive terminals. This is a single regular file transfer,
+not directory sharing, automatic discovery or a password-only remote access service.
+The following example uses IPv4 loopback for two terminals on one host.
+For two hosts, replace the listen address with a specific reachable local IP
+and give the receiver the reachable control address printed by the sender.
+
+```bash
+sendmer invite send 127.0.0.1:0 ./payload.bin 1048576 1048576 300 --direct
+```
+
+The last three positional values are the maximum file bytes, import memory
+bytes and invitation lifetime (seconds). Port 0 lets the sender choose a port.
+Use the printed address, and verify the full 64-hex-digit sender fingerprint
+via an independently trusted channel. Do not trust a fingerprint merely
+because it arrived together with the short code. Share the generated six-word
+code privately; enter it only at the receiver's hidden prompt.
+
+```bash
+sendmer invite receive '<REMOTE_IP:PORT>' '<TRUSTED_PIN_HEX>' ./output 1048576 --direct
+```
+
+Review the authenticated peer, file size and TM1 root on both terminals.
+Each peer must enter a fresh `ALLOW` after its own confirmation prompt.
+The sender succeeds only after verifying the signed receipt and settling its
+resources. A receiver's successful local export does not prove remote receipt
+verification. Direct Ticket commands and their defaults remain available.
+
+**Optional signed recovery.** Disabled by default. Add `--allow-resume` to the
+sender and `--resume --cache-dir <ABS_CACHE_DIR> --download-idle-timeout-ms 10000`
+to the receiver, with an absolute output path. Output and cache directories
+must be separate, neither containing the other, and controlled by the receiver.
+Only an eligible real idle timeout, verified partial cache, clean settlement
+and the original sender's signed grant can authorize one additional checked
+receive within the original lifetime. It is not an unattended resume service.
+Verified partial data may remain after failure or cancellation; the cache
+is not an encrypted vault. Revocation cannot recall a bearer Ticket already
+delivered to a peer.
+
+Use `--direct` on both peers when relays are intentionally disabled;
+this does not make the TCP control listener reachable through NAT.
+No discovery, directory invitation, desktop/browser UI or batch transfer
+is provided by this invitation command.
 
 ### Updates
 

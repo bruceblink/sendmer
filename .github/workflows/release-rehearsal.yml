@@ -1,0 +1,316 @@
+name: release rehearsal (no publication)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'adapters/invitation/Cargo.lock'
+      - 'tests/pake-prototype/Cargo.lock'
+      - 'README*'
+      - 'docs/RELEASE_NOTES_V*.md'
+      - '.github/workflows/release*.yml'
+      - '.github/scripts/generate_release_notes.py'
+      - 'scripts/rehearse-release-*.py'
+      - 'tests/release-rehearsal.py'
+      - 'install.sh'
+      - 'install.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rehearsal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  BIN_NAME: sendmer
+  SENDMER_NO_UPDATE_CHECK: "1"
+
+jobs:
+  context:
+    name: Verify unpublished candidate source
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.head_ref, 'release/')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.version.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Verify exact source, package and unpublished version
+        id: version
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          VERSION="v$(python3 -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"])')"
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          remote_tags="$(git ls-remote --tags origin "refs/tags/$VERSION")"
+          test -z "$remote_tags"
+          status="$(curl --connect-timeout 10 --max-time 30 --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'User-Agent: sendmer-release-rehearsal' "https://crates.io/api/v1/crates/sendmer/${VERSION#v}")"
+          test "$status" = 404
+          bash tests/release-version.sh
+          bash tests/release-assets.sh
+          python3 -B tests/release-notes.py
+          python3 -B tests/release-rehearsal.py
+          python3 .github/scripts/generate_release_notes.py --tag "$VERSION" \
+            --source-commit "$EXPECTED_SHA" --output "$RUNNER_TEMP/rehearsal-notes.md"
+          grep -Fq 'Rehearsal only / 发行演练' "$RUNNER_TEMP/rehearsal-notes.md"
+          printf 'version=%s\nsource=%s\n' "$VERSION" "$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
+          printf 'Candidate %s, exact source %s; no Tag or Release created.\n' "$VERSION" "$EXPECTED_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  crate-dry-run:
+    name: Crate package and publish dry-run
+    needs: context
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.context.outputs.source }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          save-if: "false"
+      - name: Verify actual package without publishing
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ needs.context.outputs.source }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          unset CARGO_REGISTRY_TOKEN CARGO_REGISTRIES_CRATES_IO_TOKEN
+          cargo publish --dry-run --locked --all-features
+
+  build:
+    name: Rehearse ${{ matrix.target }}
+    needs: context
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            use_cross: true
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: windows-latest
+            target: x86_64-pc-windows-gnu
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.context.outputs.source }}
+          persist-credentials: false
+      - name: Verify exact candidate source
+        env:
+          EXPECTED_SHA: ${{ needs.context.outputs.source }}
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install cross (Linux ARM64)
+        if: matrix.use_cross == true
+        run: cargo install cross
+      - name: Install ARM64 execution emulator
+        if: matrix.use_cross == true
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Install musl tools
+        if: runner.os == 'Linux' && contains(matrix.target, 'musl') && matrix.use_cross != true
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build binary
+        shell: bash
+        run: |
+          if [ "${{ matrix.use_cross }}" = "true" ]; then
+            cross build --locked --release --all-features --target ${{ matrix.target }}
+          else
+            cargo build --locked --release --all-features --target ${{ matrix.target }}
+          fi
+
+      - name: Prepare artifact directory
+        id: package
+        env:
+          BIN_NAME: ${{ env.BIN_NAME }}
+          RELEASE_VERSION: ${{ needs.context.outputs.version }}
+          RUST_TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          VERSION="$RELEASE_VERSION"
+          NAME="${BIN_NAME}-${VERSION}-${RUST_TARGET}"
+          SOURCE_COMMIT="$(git rev-parse HEAD)"
+          mkdir "$NAME"
+          printf 'sendmer_version=%s\nrust_target=%s\nsource_commit=%s\n' \
+            "$VERSION" "$RUST_TARGET" "$SOURCE_COMMIT" > "$NAME/BUILD-METADATA.txt"
+          test -s "$NAME/BUILD-METADATA.txt"
+          grep -Fqx "sendmer_version=$VERSION" "$NAME/BUILD-METADATA.txt"
+          grep -Fqx "rust_target=$RUST_TARGET" "$NAME/BUILD-METADATA.txt"
+          grep -Fqx "source_commit=$SOURCE_COMMIT" "$NAME/BUILD-METADATA.txt"
+          printf 'wordlist_notice=%s\n' "$(tr '\n' ' ' < shared/invitation/data/NOTICE.md)" >> "$NAME/BUILD-METADATA.txt"
+          grep -Eq '^wordlist_notice=.*Electronic Frontier Foundation' "$NAME/BUILD-METADATA.txt"
+
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${RUST_TARGET}/release/${BIN_NAME}.exe" "$NAME/"
+            test -s "$NAME/${BIN_NAME}.exe"
+            ASSET="$NAME.zip"
+          else
+            cp "target/${RUST_TARGET}/release/${BIN_NAME}" "$NAME/"
+            test -x "$NAME/${BIN_NAME}"
+            ASSET="$NAME.tar.gz"
+          fi
+
+          {
+            echo "directory=$NAME"
+            echo "asset=$ASSET"
+            echo "sbom=${ASSET}.spdx.json"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Generate target SBOM
+        uses: anchore/sbom-action@v0
+        env:
+          # Include every file shipped in the archive and request real file
+          # digests. Syft's default owned-by-package selection omits
+          # BUILD-METADATA.txt and may emit zero SHA-1 placeholders.
+          SYFT_FILE_METADATA_SELECTION: all
+          SYFT_FILE_METADATA_DIGESTS: sha256,sha1
+        with:
+          path: ${{ steps.package.outputs.directory }}
+          format: spdx-json
+          output-file: ${{ steps.package.outputs.sbom }}
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Package release archive
+        id: archive
+        env:
+          ARTIFACT_DIRECTORY: ${{ steps.package.outputs.directory }}
+          EXPECTED_ASSET: ${{ steps.package.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="$ARTIFACT_DIRECTORY"
+          ASSET="$EXPECTED_ASSET"
+          SBOM="${ASSET}.spdx.json"
+          test -s "$SBOM"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            powershell Compress-Archive "$NAME/*" "$NAME.zip"
+            test "$ASSET" = "$NAME.zip"
+          else
+            tar czf "$NAME.tar.gz" -C "$NAME" .
+            test "$ASSET" = "$NAME.tar.gz"
+          fi
+
+          test -s "$ASSET"
+          CHECKSUM="${ASSET}.sha256"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            HASH="$(powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '${ASSET}').Hash.ToLowerInvariant()")"
+            printf '%s  %s\n' "$HASH" "$(basename "$ASSET")" > "$CHECKSUM"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            shasum -a 256 "$ASSET" > "$CHECKSUM"
+          else
+            sha256sum "$ASSET" > "$CHECKSUM"
+          fi
+
+          test -s "$CHECKSUM"
+          CHECKSUM_HASH="$(awk '{ print $1 }' "$CHECKSUM")"
+          CHECKSUM_ASSET="$(awk '{ print $2 }' "$CHECKSUM")"
+          [[ "$CHECKSUM_HASH" =~ ^[0-9a-fA-F]{64}$ ]]
+          test "$CHECKSUM_ASSET" = "$(basename "$ASSET")"
+          {
+            echo "asset=$ASSET"
+            echo "checksum=$CHECKSUM"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Enrich and validate target SBOM
+        env:
+          RELEASE_VERSION: ${{ needs.context.outputs.version }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          RELEASE_ASSET: ${{ steps.archive.outputs.asset }}
+          RELEASE_CHECKSUM: ${{ steps.archive.outputs.checksum }}
+          RELEASE_SBOM: ${{ steps.package.outputs.sbom }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/validate-release-sbom.py \
+            "$RELEASE_ASSET" \
+            "$RELEASE_CHECKSUM" \
+            "$RELEASE_SBOM" \
+            --repository "$RELEASE_REPOSITORY" \
+            --version "$RELEASE_VERSION"
+
+      - name: Verify and run extracted binary
+        env:
+          RELEASE_ASSET: ${{ steps.archive.outputs.asset }}
+          RELEASE_VERSION: ${{ needs.context.outputs.version }}
+          SOURCE_COMMIT: ${{ needs.context.outputs.source }}
+          RUST_TARGET: ${{ matrix.target }}
+          USE_CROSS: ${{ matrix.use_cross }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set --
+          if [[ "$USE_CROSS" == "true" ]]; then set -- --qemu-aarch64; fi
+          python -B scripts/rehearse-release-asset.py "$RELEASE_ASSET" \
+            --version "$RELEASE_VERSION" --target "$RUST_TARGET" \
+            --commit "$SOURCE_COMMIT" "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install pinned installer-compatible Cosign
+        uses: sigstore/cosign-installer@v4.1.2
+        with:
+          cosign-release: v3.1.4
+      - name: Verify strictly local rehearsal signature and provenance
+        env:
+          RELEASE_ASSET: ${{ steps.archive.outputs.asset }}
+          SOURCE_COMMIT: ${{ needs.context.outputs.source }}
+          RUST_TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B scripts/rehearse-release-trust.py "$RELEASE_ASSET" \
+            --target "$RUST_TARGET" --commit "$SOURCE_COMMIT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  result:
+    name: No-publication rehearsal result
+    if: ${{ !cancelled() && needs.context.result != 'skipped' }}
+    needs: [context, crate-dry-run, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every rehearsal job to succeed
+        env:
+          CONTEXT: ${{ needs.context.result }}
+          CRATE: ${{ needs.crate-dry-run.result }}
+          BUILDS: ${{ needs.build.result }}
+          SOURCE: ${{ needs.context.outputs.source }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Source %s: context=%s crate-dry-run=%s five-target-builds=%s\n' "$SOURCE" "$CONTEXT" "$CRATE" "$BUILDS" >> "$GITHUB_STEP_SUMMARY"
+          test "$CONTEXT" = success
+          test "$CRATE" = success
+          test "$BUILDS" = success
+          echo 'Local ephemeral trust only. Official tag identity and installer verification remain separate.' >> "$GITHUB_STEP_SUMMARY"
