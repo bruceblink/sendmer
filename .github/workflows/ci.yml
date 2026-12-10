@@ -150,6 +150,11 @@ jobs:
         if: matrix.channel == 'stable' && runner.os != 'Windows'
         shell: bash
         run: python3 adapters/invitation/tests/cli_pty.py target/debug/sendmer invite
+      - name: Native Windows interactive invitation console smoke
+        if: matrix.channel == 'stable' && runner.os == 'Windows'
+        timeout-minutes: 8
+        shell: powershell
+        run: python -B adapters/invitation/tests/cli_pty.py target/debug/sendmer.exe invite
       - name: Isolated native invitation QUIC data-plane evidence
         if: matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && matrix.channel == 'stable'
         timeout-minutes: 5

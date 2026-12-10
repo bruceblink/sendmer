@@ -3,18 +3,22 @@
 import errno
 import json
 import os
-import pty
 import re
 import select
 import signal
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from pathlib import Path
 
 from control_link import ControlLink, self_test as control_link_self_test
+
+if os.name == "nt":
+    from win_console import Terminal as WindowsTerminal
+else:
+    import pty
+    import termios
 
 WINDOW = 60
 CONFIRM = b"Type ALLOW then Enter to authorize; any other input rejects:"
@@ -33,7 +37,7 @@ FAULT_RATE = 512 * 1024
 FAULT_IDLE_MS = 2000
 
 
-class Terminal:
+class PosixTerminal:
     def __init__(self, argv, env=None):
         self.master, self.slave = pty.openpty()
         self.initial = termios.tcgetattr(self.slave)
@@ -101,12 +105,20 @@ class Terminal:
             raise AssertionError("terminal attributes not restored")
 
 
+Terminal = WindowsTerminal if os.name == "nt" else PosixTerminal
+
+
 def fields(sender):
     sender.expect(WAIT)
     transcript = sender.transcript
-    address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)\r?\n", transcript)
-    pin = re.search(rb"Trusted pin: ([0-9a-f]{64})\r?\n", transcript)
-    code = re.search(rb"Six-word code \(secret; do not log\): ([a-z -]+)\r?\n", transcript)
+    if os.name == "nt":
+        address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)", transcript)
+        pin = re.search(rb"Trusted pin: ([0-9a-f]{64})(?![0-9a-f])", transcript)
+        code = re.search(rb"Six-word code \(secret; do not log\): ([a-z]+(?:[ -][a-z]+){5})(?![a-z])", transcript)
+    else:
+        address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)\r?\n", transcript)
+        pin = re.search(rb"Trusted pin: ([0-9a-f]{64})\r?\n", transcript)
+        code = re.search(rb"Six-word code \(secret; do not log\): ([a-z -]+)\r?\n", transcript)
     if address is None or pin is None or code is None:
         raise AssertionError("candidate publication fields unavailable")
     return address[1].decode(), pin[1].decode(), code[1]
@@ -432,13 +444,43 @@ def overlapping_recovery_paths(binary):
         assert not (root / "output").exists()
 
 
+def windows_overlapping_paths(binary):
+    # Windows CI does not assume developer mode or symlink privileges.
+    # Exercise native same-directory, ancestor and case alias rejection.
+    with tempfile.TemporaryDirectory(prefix="sendmer-win-overlap-") as tmp:
+        root = Path(tmp).resolve()
+        cache = root / "cache"
+        cache.mkdir()
+        (cache / "sentinel").write_bytes(b"fixture-sentinel")
+        for output, cache_arg in [
+            (cache, cache),
+            (cache / "v1" / "entry" / "output", cache),
+            (root / "output", root / "output" / "cache"),
+            (root / "CACHE" / "output", cache),
+        ]:
+            args = [*binary, "receive", "127.0.0.1:1", "12" * 32,
+                    str(output), "1024", "--resume", "--cache-dir",
+                    str(cache_arg), "--download-idle-timeout-ms", "10000"]
+            with Terminal(args) as receiver:
+                receiver.finish({2})
+                assert CODE not in receiver.transcript
+        assert (cache / "sentinel").read_bytes() == b"fixture-sentinel"
+        assert sorted(path.name for path in cache.iterdir()) == ["sentinel"]
+        assert not (root / "output").exists()
+
+
 def cancelled_and_expired(binary):
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-stop-") as tmp:
         root = Path(tmp)
         (root / "payload.bin").write_bytes(PAYLOAD)
         with Terminal(sender_command(binary, root)) as sender:
             sender.expect(WAIT)
-            os.kill(sender.process.pid, signal.SIGINT)
+            if os.name == "nt":
+                # Processed native console input generates Ctrl+C for the
+                # actual CLI; the in-console observer remains attached.
+                sender.type(b"\x03")
+            else:
+                os.kill(sender.process.pid, signal.SIGINT)
             sender.finish({130})
         with Terminal(sender_command(binary, root, "1")) as sender:
             sender.expect(WAIT)
@@ -447,7 +489,8 @@ def cancelled_and_expired(binary):
 
 def main():
     binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
-    control_link_self_test()
+    if os.name != "nt":
+        control_link_self_test()
     for mode in ["success", "empty", "sender-deny", "receiver-deny", "wrong-pin", "wrong-code"]:
         exchange(binary, mode)
         print(f"PASS {mode}", flush=True)
@@ -463,14 +506,18 @@ def main():
         print(f"PASS {mode} recovery sender={sender_resume} receiver={receiver_resume}", flush=True)
     invalid_recovery_cache(binary)
     print("PASS invalid recovery cache before authentication", flush=True)
-    overlapping_recovery_paths(binary)
-    print("PASS overlapping recovery paths before authentication", flush=True)
-    for allow_resume in (True, False):
-        fault_recovery(binary, allow_resume)
-        print(f"PASS real CLI idle fault recovery allowed={allow_resume}", flush=True)
-    for cut in (False, True):
-        control_network(binary, cut)
-        print(f"PASS independent control TCP network cut={cut}", flush=True)
+    if os.name == "nt":
+        windows_overlapping_paths(binary)
+        print("PASS native Windows overlapping recovery paths before authentication", flush=True)
+    else:
+        overlapping_recovery_paths(binary)
+        print("PASS overlapping recovery paths before authentication", flush=True)
+        for allow_resume in (True, False):
+            fault_recovery(binary, allow_resume)
+            print(f"PASS real CLI idle fault recovery allowed={allow_resume}", flush=True)
+        for cut in (False, True):
+            control_network(binary, cut)
+            print(f"PASS independent control TCP network cut={cut}", flush=True)
     cancelled_and_expired(binary)
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-input-") as tmp:
         with Terminal([*binary, "receive", "127.0.0.1:1", "12" * 32,

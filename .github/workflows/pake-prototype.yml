@@ -140,6 +140,12 @@ jobs:
         working-directory: adapters/invitation
         shell: bash
         run: python3 tests/cli_pty.py "$CARGO_TARGET_DIR/debug/sendmer-invitation-candidate"
+      - name: Verify native Windows terminal candidate transfer
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        working-directory: adapters/invitation
+        shell: powershell
+        run: python -B tests/cli_pty.py "$env:CARGO_TARGET_DIR/debug/sendmer-invitation-candidate.exe"
       - name: Verify isolated formatting
         run: cargo fmt --all -- --check
       - name: Verify RFC vector and real exchange
