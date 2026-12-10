@@ -1,6 +1,7 @@
 """Small Windows-only ctypes binding for the system ConPTY API."""
 import ctypes as c
 from ctypes import wintypes as w
+from contextlib import contextmanager
 
 K = c.WinDLL("kernel32", use_last_error=True)
 SIZE_T = c.c_size_t
@@ -11,9 +12,21 @@ WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 CREATE_SUSPENDED = 0x00000004
+STARTF_USESTDHANDLES = 0x00000100
+GENERIC_READ_WRITE = 0xC0000000
+FILE_SHARE_READ_WRITE = 3
+OPEN_EXISTING = 3
+INVALID_HANDLE_VALUE = c.c_void_p(-1).value
 PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+
+
+class SECURITY_ATTRIBUTES(c.Structure):
+    _fields_ = [
+        ("nLength", w.DWORD), ("lpSecurityDescriptor", VOID_P),
+        ("bInheritHandle", w.BOOL),
+    ]
 
 
 class COORD(c.Structure):
@@ -98,7 +111,12 @@ create_job = api("CreateJobObjectW", w.HANDLE, VOID_P, w.LPCWSTR)
 set_job = api("SetInformationJobObject", w.BOOL, w.HANDLE, c.c_int, VOID_P, w.DWORD)
 assign_job = api("AssignProcessToJobObject", w.BOOL, w.HANDLE, w.HANDLE)
 get_std_handle = api("GetStdHandle", w.HANDLE, w.DWORD)
+set_std_handle = api("SetStdHandle", w.BOOL, w.DWORD, w.HANDLE)
+create_file = api("CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD,
+                  c.POINTER(SECURITY_ATTRIBUTES), w.DWORD, w.DWORD, w.HANDLE)
 get_console_mode = api("GetConsoleMode", w.BOOL, w.HANDLE, DWORD_P)
+write_console = api("WriteConsoleW", w.BOOL, w.HANDLE, w.LPCWSTR, w.DWORD,
+                    DWORD_P, VOID_P)
 
 
 def require(result, operation):
@@ -118,9 +136,66 @@ def console_modes():
     modes = []
     for number in (-10, -11, -12):
         mode = w.DWORD()
-        require(get_console_mode(get_std_handle(number), c.byref(mode)), "GetConsoleMode")
+        require(get_console_mode(get_std_handle(number), c.byref(mode)),
+                f"GetConsoleMode({number})")
         modes.append(mode.value)
     return tuple(modes)
+
+
+@contextmanager
+def bind_console_handles():
+    # GitHub runners can start with redirected/invalid standard handles.
+    # Open the buffers of this process's already-attached ConPTY explicitly;
+    # never create a new console, redirect to pipes, or change its modes.
+    attributes = SECURITY_ATTRIBUTES(c.sizeof(SECURITY_ATTRIBUTES), None, True)
+    handles = []
+    old = [get_std_handle(number) for number in (-10, -11, -12)]
+    try:
+        for number, device in ((-10, "CONIN$"), (-11, "CONOUT$"), (-12, "CONOUT$")):
+            handle = create_file(device, GENERIC_READ_WRITE, FILE_SHARE_READ_WRITE,
+                                 c.byref(attributes), OPEN_EXISTING, 0, None)
+            require(handle not in (None, INVALID_HANDLE_VALUE), f"CreateFileW({device})")
+            handles.append(handle)
+            require(set_std_handle(number, handle), f"SetStdHandle({number})")
+        yield tuple(handles)
+    finally:
+        for number, previous in zip((-10, -11, -12), old):
+            set_std_handle(number, previous)
+        for handle in handles:
+            close_handle(handle)
+
+
+def console_message(handle, message):
+    text = message + "\r\n"
+    written = w.DWORD()
+    require(write_console(handle, text, len(text), c.byref(written), None), "WriteConsoleW")
+    require(written.value == len(text), "complete console message")
+
+
+def run_console_child(argv, handles):
+    """Use the same native console with explicit inheritable console handles."""
+    import subprocess
+
+    info = STARTUPINFO()
+    info.cb = c.sizeof(info)
+    info.dwFlags = STARTF_USESTDHANDLES
+    info.hStdInput, info.hStdOutput, info.hStdError = handles
+    proc = PROCESS_INFORMATION()
+    command = c.create_unicode_buffer(subprocess.list2cmdline(argv))
+    require(create_process(argv[0], command, None, None, True, 0,
+                           None, None, c.byref(info), c.byref(proc)),
+            "CreateProcessW(real CLI)")
+    try:
+        # This observer and the real child belong to the parent's kill-on-
+        # close job. The outer fixture enforces its bounded settlement.
+        require(wait_process(proc.hProcess, 0xFFFFFFFF) == WAIT_OBJECT_0,
+                "WaitForSingleObject(real CLI)")
+        status = w.DWORD()
+        require(exit_code(proc.hProcess, c.byref(status)), "GetExitCodeProcess(real CLI)")
+        return status.value
+    finally:
+        close_handle(proc.hThread)
+        close_handle(proc.hProcess)
 
 
 def job():

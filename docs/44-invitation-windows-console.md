@@ -81,3 +81,23 @@ actionlint 以及完整两套 CI 需要准确 head 远端验收；
 依赖、锁文件或版本。下一步完成 Windows 原生交互验收与合并，
 汇总剩余生产安全审查证据、确认发行边界，再进入五目标无上传发行
 演练及统一 0.14.0 版本收敛。不提前冻结、创建 Tag 或 Release。
+
+## 4. 首轮 Windows 失败及原生标准句柄修复（2026-12-10）
+
+PR #48 首个准确 head 13e9648df34f67a59dce52035ee7fbf0596c4a1a
+的 PAKE Windows stable job 148970156793 在新 native console 步骤失败。
+实际日志显示 Python observer 的 GetConsoleMode 返回 Win32 error 6，
+发生在真实 candidate CLI 启动之前；不能据此判定生产输入或授权逻辑失败。
+修复 observer 在已附着的原 ConPTY 内显式打开 CONIN$ 与 CONOUT$，
+取得三个可继承的真实控制台句柄并设置标准句柄；
+通过 CreateProcessW / STARTF_USESTDHANDLES 把它们交给原 CLI。
+保留同一原 console、原 kill-on-close Job、原退出码和三个 console mode
+逐项完全一致的恢复断言。固定状态 marker 经真实 WriteConsoleW 输出；
+不把管道当作控制台，不重新创建 console，不修改初始模式或生产 raw mode。
+退出时恢复 observer 自己的标准句柄并关闭 fixture-owned handles。
+参考 Microsoft Learn GetStdHandle、Console Handles 与 CreateFile：
+https://learn.microsoft.com/en-us/windows/console/getstdhandle
+https://learn.microsoft.com/en-us/windows/console/console-handles
+本地 Python AST、183 文件规模门禁和 Git diff 检查通过；
+本地无 Windows 内核，新的实际句柄绑定和所有原交互仍待准确 head CI。
+不扩大生产范围、不增加依赖、不修改版本。
