@@ -141,6 +141,30 @@ def receiver_command(binary, address, pin, root, resume=False):
     return args
 
 
+def reject_stale_sender_input(sender, receiver, sender_resume):
+    """A pre-prompt ALLOW must never advance the receiver to consent."""
+    deadline = time.monotonic() + WINDOW
+    rejected = False
+    while sender.process.poll() is None:
+        sender.read(0.05)
+        receiver.read(0.05)
+        assert CONFIRM not in receiver.transcript, "stale sender input advanced receiver consent"
+        if CONFIRM in sender.transcript and not rejected:
+            expected_policy = SENDER_RECOVERY if sender_resume else RECOVERY_DISABLED
+            assert expected_policy in sender.transcript
+            # Supply only a fresh rejection, never a fresh approval.
+            sender.type(b"\r")
+            rejected = True
+        assert time.monotonic() < deadline, "stale sender input did not settle"
+    sender.finish({3})
+    receiver.finish({3, 4})
+    # A console may reject stale/ambiguous input before printing the prompt;
+    # that is a safe refusal, not permission to accept an unseen summary.
+    assert b"Invitation rejected; no authorization." in sender.transcript
+    assert CONFIRM not in receiver.transcript
+    assert b"Verified signed receipt; sender completed." not in sender.transcript
+
+
 def exchange(binary, mode, sender_resume=False, receiver_resume=False):
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-") as tmp:
         root = Path(tmp).resolve()
@@ -151,8 +175,8 @@ def exchange(binary, mode, sender_resume=False, receiver_resume=False):
         output.mkdir()
         with Terminal(sender_command(binary, root, resume=sender_resume)) as sender:
             address, pin, code = fields(sender)
-            if mode == "sender-deny":
-                # Stale terminal typeahead must not accept an unseen summary.
+            if mode == "sender-stale":
+                # This is deliberately before the peer even authenticates.
                 sender.type(b"ALLOW\r")
             if mode == "wrong-pin":
                 pin = ("0" if pin[0] != "0" else "1") + pin[1:]
@@ -169,6 +193,8 @@ def exchange(binary, mode, sender_resume=False, receiver_resume=False):
                 if mode in {"wrong-pin", "wrong-code"}:
                     receiver.finish({4})
                     sender.finish({4})
+                elif mode == "sender-stale":
+                    reject_stale_sender_input(sender, receiver, sender_resume)
                 else:
                     sender.expect(CONFIRM)
                     expected_policy = SENDER_RECOVERY if sender_resume else RECOVERY_DISABLED
@@ -491,7 +517,7 @@ def main():
     binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
     if os.name != "nt":
         control_link_self_test()
-    for mode in ["success", "empty", "sender-deny", "receiver-deny", "wrong-pin", "wrong-code"]:
+    for mode in ["success", "empty", "sender-deny", "sender-stale", "receiver-deny", "wrong-pin", "wrong-code"]:
         exchange(binary, mode)
         print(f"PASS {mode}", flush=True)
     for mode, sender_resume, receiver_resume in [
@@ -500,6 +526,7 @@ def main():
         ("success", True, False),
         ("success", False, True),
         ("sender-deny", True, True),
+        ("sender-stale", True, True),
         ("receiver-deny", True, True),
     ]:
         exchange(binary, mode, sender_resume, receiver_resume)
