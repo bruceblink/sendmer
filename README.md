@@ -22,21 +22,21 @@ sendmer uses 256-bit node IDs, so tickets remain valid even if IP addresses chan
 
 ## Installation
 
-The pinned examples below target v0.14.0. Use them only after that exact immutable release is available. Until then, use the published v0.13.0 installer and version; a development branch is not a release.
+The pinned examples below target v0.14.1. Use them only after that exact immutable release is available. Until then, use the published v0.13.0 installer and version; a development branch is not a release.
 
 ### Windows (PowerShell)
 
 ```powershell
 # Pin both the installer and the release version
-$env:SENDMER_VERSION="v0.14.0"
-iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.ps1 -useb | iex
+$env:SENDMER_VERSION="v0.14.1"
+iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.ps1 -useb | iex
 ```
 
 For Git Bash, MSYS2, or Cygwin, use the shell installer instead. It requires `unzip`:
 
 ```bash
-export SENDMER_VERSION=v0.14.0
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
+export SENDMER_VERSION=v0.14.1
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.sh | bash
 ```
 
 The installer verifies the archive, SBOM, and SLSA provenance with Sigstore
@@ -61,8 +61,8 @@ After installation:
 The prebuilt macOS release supports Apple Silicon (ARM64) only. Run the installer in a native ARM64 shell; Intel and Rosetta x86_64 targets are unsupported.
 
 ```bash
-export SENDMER_VERSION=v0.14.0
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
+export SENDMER_VERSION=v0.14.1
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.sh | bash
 ```
 
 The installer verifies the archive, SBOM, and SLSA provenance before
@@ -100,7 +100,7 @@ The usual commands need only a path or a ticket. Use `sendmer send -h` or
 `sendmer receive -h` for the short help. Use `--help` instead of `-h` to see all
 advanced options. Existing options and their defaults remain unchanged.
 
-### Interactive single-file invitations (v0.14.0)
+### Interactive single-file invitations (v0.14.1)
 
 The release build includes the optional `invitation` Cargo feature. For a source build:
 

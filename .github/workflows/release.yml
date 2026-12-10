@@ -36,7 +36,7 @@ env:
 jobs:
   release-context:
     name: Resolve Release Tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       release_version: ${{ steps.version.outputs.version }}
     steps:
@@ -73,7 +73,7 @@ jobs:
   quality-gate:
     name: Release Quality Gate
     needs: release-context
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -134,7 +134,7 @@ jobs:
   create-release:
     name: Create GitHub Release
     needs: [release-context, quality-gate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     outputs:
@@ -292,9 +292,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: aarch64-unknown-linux-musl
             use_cross: true
           - os: macos-15
@@ -576,7 +576,7 @@ jobs:
     name: Publish immutable GitHub Release
     if: github.event_name == 'push' || (github.event.inputs.create_release == 'true' && github.event.inputs.upload_artifacts == 'true')
     needs: [release-context, create-release, build-release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -647,7 +647,7 @@ jobs:
   publish-crate:
     name: Publish crate to crates.io
     needs: [quality-gate, create-release, build-release, publish-release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     if: github.event_name == 'push' || github.event.inputs.publish_crate == 'true'
@@ -686,7 +686,7 @@ jobs:
     name: Release Run Summary
     if: ${{ !cancelled() }}
     needs: [release-context, quality-gate, create-release, build-release, publish-release, publish-crate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Write job results to summary
         env:

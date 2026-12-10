@@ -21,21 +21,21 @@ sendmer 使用 256 位节点 ID，因此 ticket 在 IP 地址变化后仍可继�
 
 ## 安装
 
-以下固定版本示例以 v0.14.0 为目标。仅在该不可变正式 Release 已存在后使用。在此之前使用已发布的 v0.13.0 安装器和版本；开发分支不是正式发行。
+以下固定版本示例以 v0.14.1 为目标。仅在该不可变正式 Release 已存在后使用。在此之前使用已发布的 v0.13.0 安装器和版本；开发分支不是正式发行。
 
 ### Windows（PowerShell）
 
 ```powershell
 # 固定安装器和发布版本
-$env:SENDMER_VERSION="v0.14.0"
-iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.ps1 -useb | iex
+$env:SENDMER_VERSION="v0.14.1"
+iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.ps1 -useb | iex
 ```
 
 Git Bash、MSYS2 或 Cygwin 请改用 shell 安装器，并确保已安装 `unzip`：
 
 ```bash
-export SENDMER_VERSION=v0.14.0
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
+export SENDMER_VERSION=v0.14.1
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.sh | bash
 ```
 
 安装器会在解压前使用 Sigstore 校验归档、SBOM 和 SLSA provenance。
@@ -60,8 +60,8 @@ C:\Users\<用户名>\.sendmer\bin\sendmer.exe
 macOS 预编译发布资产仅支持 Apple Silicon（ARM64）。请在原生 ARM64 Shell 中运行安装器；不支持 Intel 和 Rosetta x86_64 安装目标。
 
 ```bash
-export SENDMER_VERSION=v0.14.0
-curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.0/install.sh | bash
+export SENDMER_VERSION=v0.14.1
+curl -fsSL https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.sh | bash
 ```
 
 安装器会在安装前校验归档、SBOM 和 SLSA provenance。
@@ -98,7 +98,7 @@ cargo install sendmer --locked --all-features
 常规命令只需要文件路径或传输票据。使用 `sendmer send -h` 或 `sendmer receive -h`
 查看简短帮助。使用 `--help` 代替 `-h` 查看全部高级参数。已有参数和默认值保持不变。
 
-### 交互式单文件邀请（v0.14.0）
+### 交互式单文件邀请（v0.14.1）
 
 正式发行构建包含可选的 `invitation` Cargo 特性。源码构建：
 
