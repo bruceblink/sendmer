@@ -1,8 +1,9 @@
 """Bounded, byte-transparent loopback TCP fault fixture.
 
-The actual sender listens on IPv6 loopback at the same numeric port as
-this IPv4 listener. No offer, fingerprint, envelope, or data Ticket is
-rewritten. The fixture never logs the transferred bytes.
+The actual sender normally listens on IPv6 loopback at the same numeric
+port as this IPv4 listener. A separate network namespace also permits
+an IPv4 target at that port. No offer, fingerprint, envelope, or data
+Ticket is rewritten. The fixture never logs the transferred bytes.
 """
 import select
 import socket
@@ -14,7 +15,8 @@ MAX_DIRECTION_BYTES = 16384
 
 
 class ControlLink:
-    def __init__(self):
+    def __init__(self, target_host="::1"):
+        self.target_host = target_host
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self.listener.bind(("127.0.0.1", 0))
@@ -72,7 +74,7 @@ class ControlLink:
                     continue
                 with client:
                     assert address[0] == "127.0.0.1"
-                    with socket.create_connection(("::1", self.port), timeout=5) as sender:
+                    with socket.create_connection((self.target_host, self.port), timeout=5) as sender:
                         self._forward(client, sender)
                 return
         except (ConnectionResetError, BrokenPipeError):

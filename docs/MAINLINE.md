@@ -1203,6 +1203,27 @@ A9.2 的 PR #44 准确 head e062189a9c66d2ac0a5d2832696b7f89c3bd18f4
 下一切片 A9.3b 为独立数据 QUIC 故障，后续 Windows 原生控制台与发行验收；
 不提前冻结或发布。
 
+**E13.1-A9.3b v0.14.0 生产邀请独立 QUIC 数据链路弱网验收（候选，2026-12-10）**：
+A9.3a PR #45 准确 head 1edc615c3a988d0cdcd747f949ff481e72b0365c
+普通 CI 20/20、PAKE CI 4/4、Linux x86_64/ARM64/macOS ARM64
+实际控制 TCP 延迟及断连均通过，Rebase 合并 main
+2b1e5c455d8803d6c867c90363a3cd076e991c28，Git Tree 一致。
+新增 Linux 双独立 network namespace、专用 veth/netem，
+实际控制 TCP 通过不同 namespace 的 loopback socket 字节透明转发，
+原 QUIC Ticket 与协议不变、无主机网络故障；应用进程以非 root 及
+无 capability 方式运行。新增当前 CLI 双向 25 ms/5% 实际随机 loss、
+部分传输后双向 100% loss 4 s 再恢复及一次签名恢复测试，核对
+真实 qdisc packet/byte/drop、实际输出/回执/缓存/资源结算。
+Sprite 实际 UDP 延迟/断网及独立 TCP 自检通过；历史 A6 CLI 实际
+4 MiB+13 交付兼容性通过，最终 sender 162、receiver 75 drops；
+该证据非当前新 head 的恢复运行验收。
+选择仅在现有 Linux GNU stable CI 新增有界真机专项，不静默 skip；
+180 文件/格式/向量/语法通过，最新完整 CI 及两项新运行仍待验收。
+不修改生产协议、依赖、锁文件或版本。详见
+[42-invitation-quic-network.md](42-invitation-quic-network.md)。
+下一步继续剩余生产安全边界、Windows 原生终端与发行验收；
+其他系统和跨设备的独立数据故障仍有证据缺口，不提前发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
