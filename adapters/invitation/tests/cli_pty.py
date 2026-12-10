@@ -18,6 +18,9 @@ CONFIRM = b"Type ALLOW then Enter to authorize; any other input rejects:"
 CODE = b"Enter the six-word code locally (hidden), then Enter:"
 WAIT = b"Waiting for one authenticated peer..."
 PAYLOAD = b"sendmer interactive candidate terminal smoke"
+RECOVERY_DISABLED = b"Local policy: signed recovery disabled."
+SENDER_RECOVERY = b"Local policy: allow one signed recovery request"
+RECEIVER_RECOVERY = b"Local policy: request at most one signed recovery."
 
 
 class Terminal:
@@ -99,29 +102,42 @@ def fields(sender):
     return address[1].decode(), pin[1].decode(), code[1]
 
 
-def sender_command(binary, root, ttl="120"):
-    return [*binary, "send", "127.0.0.1:0", str(root / "payload.bin"),
+def sender_command(binary, root, ttl="120", resume=False):
+    args = [*binary, "send", "127.0.0.1:0", str(root / "payload.bin"),
             "1024", "1024", ttl, "--direct"]
+    if resume:
+        args.append("--allow-resume")
+    return args
 
 
-def exchange(binary, mode):
+def receiver_command(binary, address, pin, root, resume=False):
+    args = [*binary, "receive", address, pin, str(root / "output"),
+            "1024", "--direct"]
+    if resume:
+        args.extend(["--resume", "--cache-dir", str(root / "cache"),
+                     "--download-idle-timeout-ms", "10000"])
+    return args
+
+
+def exchange(binary, mode, sender_resume=False, receiver_resume=False):
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         source = root / "payload.bin"
         content = b"" if mode == "empty" else PAYLOAD
         source.write_bytes(content)
         output = root / "output"
         output.mkdir()
-        with Terminal(sender_command(binary, root)) as sender:
+        with Terminal(sender_command(binary, root, resume=sender_resume)) as sender:
             address, pin, code = fields(sender)
             if mode == "sender-deny":
                 # Stale terminal typeahead must not accept an unseen summary.
                 sender.type(b"ALLOW\r")
             if mode == "wrong-pin":
                 pin = ("0" if pin[0] != "0" else "1") + pin[1:]
-            with Terminal([*binary, "receive", address, pin, str(output),
-                           "1024", "--direct"]) as receiver:
+            with Terminal(receiver_command(binary, address, pin, root,
+                                           receiver_resume)) as receiver:
                 receiver.expect(CODE)
+                assert not (root / "cache").exists(), "cache created before authentication"
                 entered = code
                 if mode == "wrong-code":
                     entered = b"abacus abacus abacus abacus abacus abacus"
@@ -133,12 +149,17 @@ def exchange(binary, mode):
                     sender.finish({4})
                 else:
                     sender.expect(CONFIRM)
+                    expected_policy = SENDER_RECOVERY if sender_resume else RECOVERY_DISABLED
+                    assert expected_policy in sender.transcript, "incorrect sender policy"
                     sender.type(b"\r" if mode == "sender-deny" else b"ALLOW\r")
                     if mode == "sender-deny":
                         sender.finish({3})
                         receiver.finish({3, 4})
                     else:
                         receiver.expect(CONFIRM)
+                        expected_policy = RECEIVER_RECOVERY if receiver_resume else RECOVERY_DISABLED
+                        assert expected_policy in receiver.transcript, "incorrect receiver policy"
+                        assert not (root / "cache").exists(), "cache created before consent"
                         receiver.type(b"\r" if mode == "receiver-deny" else b"ALLOW\r")
                         if mode == "receiver-deny":
                             receiver.finish({3})
@@ -153,6 +174,24 @@ def exchange(binary, mode):
                 expected = [source.name] if mode in {"success", "empty"} else []
                 if sorted(path.name for path in output.iterdir()) != expected:
                     raise AssertionError("unexpected exported files")
+                if receiver_resume and expected:
+                    cache = root / "cache" / "v1"
+                    assert cache.is_dir(), "recovery mode did not use persistent cache"
+                    assert not list(cache.iterdir()), "completed cache entry retained"
+                else:
+                    assert not (root / "cache").exists(), "unexpected cache creation"
+
+
+def invalid_recovery_cache(binary):
+    with tempfile.TemporaryDirectory(prefix="sendmer-invalid-recovery-cache-") as tmp:
+        root = Path(tmp).resolve()
+        (root / "cache").write_bytes(b"fixture-sentinel")
+        with Terminal(receiver_command(binary, "127.0.0.1:1", "12" * 32,
+                                       root, True)) as receiver:
+            receiver.finish({2})
+            assert CODE not in receiver.transcript, "invalid cache reached code prompt"
+        assert (root / "cache").read_bytes() == b"fixture-sentinel"
+        assert not (root / "output").exists()
 
 
 def cancelled_and_expired(binary):
@@ -173,6 +212,18 @@ def main():
     for mode in ["success", "empty", "sender-deny", "receiver-deny", "wrong-pin", "wrong-code"]:
         exchange(binary, mode)
         print(f"PASS {mode}", flush=True)
+    for mode, sender_resume, receiver_resume in [
+        ("success", True, True),
+        ("empty", True, True),
+        ("success", True, False),
+        ("success", False, True),
+        ("sender-deny", True, True),
+        ("receiver-deny", True, True),
+    ]:
+        exchange(binary, mode, sender_resume, receiver_resume)
+        print(f"PASS {mode} recovery sender={sender_resume} receiver={receiver_resume}", flush=True)
+    invalid_recovery_cache(binary)
+    print("PASS invalid recovery cache before authentication", flush=True)
     cancelled_and_expired(binary)
     with tempfile.TemporaryDirectory(prefix="sendmer-invite-cli-input-") as tmp:
         with Terminal([*binary, "receive", "127.0.0.1:1", "12" * 32,

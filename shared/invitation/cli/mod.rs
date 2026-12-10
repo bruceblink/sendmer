@@ -9,7 +9,10 @@ use crate::invitation::{
     control::{ControlError, ControlOwner},
 };
 use args::{Command, ReceiveArgs, SendArgs};
-use sendmer::{AddrInfoOptions, ReceiveOptions, RelayModeOption, SendOptions};
+use sendmer::{
+    AddrInfoOptions, ReceiveCacheOptions, ReceiveOptions, ReceiveRetryPolicy, RelayModeOption,
+    SendOptions,
+};
 use std::io;
 use std::process::ExitCode;
 use std::sync::{
@@ -117,26 +120,56 @@ fn send(args: SendArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Outcome {
         },
         None,
     )?;
-    prepared
-        .confirm(|view| terminal::decide(view, stopped))?
-        .deliver()?;
+    let policy = if args.allow_resume {
+        "Local policy: allow one signed recovery request for this approved file."
+    } else {
+        "Local policy: signed recovery disabled."
+    };
+    let reserved = prepared.confirm(|view| terminal::decide(view, stopped, policy))?;
+    if args.allow_resume {
+        reserved.deliver_with_resume()?;
+    } else {
+        reserved.deliver()?;
+    }
     let _ = terminal::message("Verified signed receipt; sender completed.");
     Ok(())
 }
 
 fn receive(args: ReceiveArgs, owner: &ControlOwner, stopped: &AtomicBool) -> Outcome {
+    // Validate local settings before asking for the code or opening a
+    // connection. Never create the cache until an authorized Core receive.
+    let mut options = ReceiveOptions {
+        output_dir: Some(args.output),
+        relay_mode: relay(args.direct),
+        ..Default::default()
+    };
+    let recovery = args.resume.is_some();
+    if let Some(resume) = args.resume {
+        let cache = ReceiveCacheOptions::new(resume.cache);
+        cache.validate().map_err(|_| Failure::Usage)?;
+        options.receive_cache = Some(cache);
+        options.retry_policy = ReceiveRetryPolicy {
+            download_retry_limit: 1,
+            download_idle_timeout_ms: Some(resume.idle_timeout_ms),
+            ..Default::default()
+        };
+    }
+    let policy = if recovery {
+        "Local policy: request at most one signed recovery. Verified partial data may remain in the selected cache after failure or cancellation."
+    } else {
+        "Local policy: signed recovery disabled."
+    };
     let code = terminal::code(stopped).ok_or(Failure::Denied)?;
     let peer = owner.connect(args.address, &args.pin, &code)?;
     drop(code);
-    let reservation = peer.confirm(args.max_bytes.get(), |view| terminal::decide(view, stopped))?;
-    let received = reservation.receive_file(
-        ReceiveOptions {
-            output_dir: Some(args.output),
-            relay_mode: relay(args.direct),
-            ..Default::default()
-        },
-        None,
-    )?;
+    let reservation = peer.confirm(args.max_bytes.get(), |view| {
+        terminal::decide(view, stopped, policy)
+    })?;
+    let received = if recovery {
+        reservation.receive_file_with_resume(options, None)
+    } else {
+        reservation.receive_file(options, None)
+    }?;
     // Successful export is authoritative even if the receipt fails.
     // Never print remote-controlled paths, Ticket or raw errors.
     if received.receipt.is_err() {

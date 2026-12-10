@@ -37,3 +37,52 @@ fn both_roles_reject_redirected_terminal_before_network_or_file_access() {
     assert!(receive.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&receive.stderr).contains(&pin));
 }
+
+#[test]
+fn candidate_recovery_help_and_noninteractive_opt_in_match_root_cli() {
+    let help = run(&["--help"]);
+    assert!(help.status.success());
+    let help = String::from_utf8_lossy(&help.stderr);
+    assert!(help.contains("--allow-resume"));
+    assert!(help.contains("--resume --cache-dir"));
+    assert!(help.contains("--download-idle-timeout-ms"));
+    let send = run(&[
+        "send",
+        "127.0.0.1:0",
+        "missing",
+        "1",
+        "1",
+        "10",
+        "--allow-resume",
+    ]);
+    assert_eq!(send.status.code(), Some(3));
+    let pin = "12".repeat(32);
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("output");
+    let cache = root.path().join("cache");
+    let args = [
+        "receive",
+        "127.0.0.1:1",
+        &pin,
+        output.to_str().unwrap(),
+        "1",
+    ];
+    assert_eq!(
+        run(&[args.as_slice(), &["--resume"]].concat())
+            .status
+            .code(),
+        Some(2)
+    );
+    let flags = [
+        "--resume",
+        "--cache-dir",
+        cache.to_str().unwrap(),
+        "--download-idle-timeout-ms",
+        "1000",
+    ];
+    let result = run(&[args.as_slice(), &flags].concat());
+    assert_eq!(result.status.code(), Some(3));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(&pin));
+    assert!(!output.exists());
+    assert!(!cache.exists());
+}

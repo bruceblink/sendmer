@@ -129,9 +129,9 @@ pub fn code(stopped: &AtomicBool) -> Option<crate::invitation::short_code::Short
     crate::invitation::short_code::ShortCode::parse(&text).ok()
 }
 
-pub fn decide(view: &ConfirmationView, stopped: &AtomicBool) -> Decision {
+pub fn decide(view: &ConfirmationView, stopped: &AtomicBool, recovery: &str) -> Decision {
     let prompt = format!(
-        "Authenticated peer fingerprint: {}\r\nApproved file: {} bytes\r\nTM1 root: {}\r\nOne regular file; its name is not included in this summary.\r\nType ALLOW then Enter to authorize; any other input rejects:",
+        "Authenticated peer fingerprint: {}\r\nApproved file: {} bytes\r\nTM1 root: {}\r\nOne regular file; its name is not included in this summary.\r\n{recovery}\r\nType ALLOW then Enter to authorize; any other input rejects:",
         hex(&view.peer_fingerprint),
         view.summary.size,
         hex(&view.summary.root_hash),

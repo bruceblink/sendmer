@@ -52,6 +52,9 @@ fn invitation_is_discoverable_and_help_retains_attribution() {
     let help = String::from_utf8_lossy(&output.stderr);
     assert!(help.contains("sendmer invite send"));
     assert!(help.contains("sendmer invite receive"));
+    assert!(help.contains("--allow-resume"));
+    assert!(help.contains("--resume --cache-dir"));
+    assert!(help.contains("--download-idle-timeout-ms"));
     assert!(help.contains("Electronic Frontier Foundation"));
     assert!(help.contains("https://creativecommons.org/licenses/by/4.0/"));
     assert!(!help.contains("sendmer-invitation-candidate"));
@@ -89,4 +92,64 @@ fn both_invitation_roles_require_interactive_terminal_before_side_effects() {
     assert!(output.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&output.stderr).contains(&pin));
     assert!(!target.exists());
+}
+
+#[cfg(feature = "invitation")]
+#[test]
+fn recovery_arguments_fail_closed_before_network_or_cache_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("not-created-output");
+    let cache = dir.path().join("not-created-cache");
+    let pin = "12".repeat(32);
+    let base = [
+        "invite",
+        "receive",
+        "127.0.0.1:1",
+        &pin,
+        target.to_str().unwrap(),
+        "1",
+    ];
+    for flags in [
+        &["--resume"][..],
+        &["--allow-resume"],
+        &["--cache-dir", cache.to_str().unwrap()],
+        &[
+            "--resume",
+            "--cache-dir",
+            cache.to_str().unwrap(),
+            "--download-idle-timeout-ms",
+            "999",
+        ],
+    ] {
+        let output = run(&[base.as_slice(), flags].concat());
+        assert_eq!(output.status.code(), Some(2));
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(&pin));
+    }
+    let flags = [
+        "--resume",
+        "--cache-dir",
+        cache.to_str().unwrap(),
+        "--download-idle-timeout-ms",
+        "1000",
+        "--direct",
+    ];
+    let output = run(&[base.as_slice(), &flags].concat());
+    assert_eq!(output.status.code(), Some(3));
+    assert!(output.stdout.is_empty());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains(&pin));
+    assert!(!target.exists());
+    assert!(!cache.exists());
+
+    let output = run(&[
+        "invite",
+        "send",
+        "127.0.0.1:0",
+        "missing",
+        "1",
+        "1",
+        "10",
+        "--allow-resume",
+    ]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("Six-word code"));
 }
