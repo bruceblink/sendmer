@@ -8,6 +8,10 @@ use crate::invitation::short_code::ShortCode;
 #[path = "invitation_resume_tests/provider.rs"]
 mod provider;
 
+#[cfg(unix)]
+#[path = "invitation_resume_tests/worker.rs"]
+mod worker;
+
 use provider::{Requests, fixture_provider, missing};
 use sendmer::{
     EventEmitter, ReceiveCacheOptions, ReceiveOptions, ReceiveRetryPolicy, RelayModeOption,

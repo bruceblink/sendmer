@@ -77,6 +77,14 @@ impl ControlOwner {
         })
     }
 
+    // A test-only observation of the real resource counters. No lease
+    // can be created or released through this fixture.
+    #[cfg(all(test, feature = "invitation", unix))]
+    pub fn fixture_usage(&self) -> (usize, usize, usize) {
+        let (connections, ksf) = self.budget.usage();
+        (connections, ksf, self.budget.shares())
+    }
+
     /// Bind only the explicitly chosen local address. Port zero requests
     /// an OS-selected port; the offer always contains the actual port.
     pub fn listen(
