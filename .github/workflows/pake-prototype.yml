@@ -20,6 +20,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'src/core/**'
+      - 'src/bin/cli/invitation_resume_tests.rs'
+      - 'src/bin/cli/invitation_resume_tests/**'
       - 'src/lib.rs'
   push:
     branches:
@@ -39,6 +41,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'src/core/**'
+      - 'src/bin/cli/invitation_resume_tests.rs'
+      - 'src/bin/cli/invitation_resume_tests/**'
       - 'src/lib.rs'
 
 permissions:

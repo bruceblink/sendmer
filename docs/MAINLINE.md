@@ -7,9 +7,9 @@
 ## 0. v0.14.0 正式发行收敛计划（2026-12-09）
 
 本轮唯一发行目标为 **v0.14.0**，停止 v0.13.1 补丁版本发行准备。
-功能开发基线为未发布 0.13.1；A11.2 候选将根 Cargo 版本、三个锁文件、
-双语安装示例及发布说明统一收敛至 0.14.0，待准确 head 全量验收。
-不创建中间正式 Tag，不将候选误称为已交付生产功能。
+功能开发基线为未发布 0.13.1；A11.2 已将根 Cargo 版本、三个锁文件、
+双语安装示例及发行说明收敛至 0.14.0。正式发行由仓库所有者手动启动；
+自动研发流程不得创建 Tag、Release 或上传 crate。
 
 发行范围：保留 v0.13.0 既有直接 Ticket/目录传输和已验收恢复、TM1 修复；
 新增手工地址定位、可信完整指纹、六词短口令、双方明确确认、单普通文件实际传输。
@@ -30,13 +30,23 @@
    Sigstore、SBOM、provenance、crates.io dry-run，核验 immutable release 配置和凭证。
    全部前置门禁通过后才进入正式 Tag/Release 授权与发布流程。
 
-当前正式发行基线仍为 v0.13.0。已合并 PR #49 的准确 head
-1429ecf7fe4a9247e825af1dd5b6274afe70945d 常规 CI 20/20、PAKE CI 4/4；
+当前正式发行基线仍为 v0.13.0。PR #49 的常规 CI 20/20、PAKE CI 4/4；
 原生 Windows/Unix CLI、独立控制 TCP/Linux 数据 QUIC、真实资源压力、
-签名等待与严格发送结算已取得工程回归证据。现进入 A11.2 版本收敛，
-五目标无上传演练和 crate dry-run 未完成。远端 v0.14.0 Tag 与 crate
-尚不存在，immutable release 配置仍待有权只读核验。不得提前正式发布，
-或以本地 rehearsal 信任材料替代正式 tag 绑定的签名、provenance 及安装验收。
+签名等待与严格发送结算已取得工程回归证据。PR #50 已完成版本收敛，
+准确 head f1b3c66249660c964b1d3f3b232118756cfb28ae 的常规 CI 20/20、
+PAKE CI 4/4 和五目标无上传演练 8/8（含 crate dry-run）通过；
+合并后 main d84cae5a6eba14de8a7549026f3e50bfef39f4ff 的 Git Tree 与候选一致。
+main 常规 CI 首次 Linux GNU nightly 失败，同 SHA 单作业复跑后 20/20，
+PAKE CI 4/4。不得把复跑通过视为间歇性失败根因已修复。
+
+当前追加发布前置验收切片：保留真实 signed-resume 撤销语义及原断言，
+增加脱敏阶段诊断和 Linux GNU stable/nightly 重复门禁；发布候选源代码
+变更重新触发无上传发行演练；仓库配置检查仅在可信 main 只读执行。
+须取得最新准确候选的完整 CI、PAKE、五目标演练及合并后门禁证据，
+不以旧提交证据代替本切片验收。仓库级 immutable release 和凭证配置
+须以实际 preflight 结果为准，凭证存在不等于 registry 发布权限有效。
+正式 Tag、Release、crate 发布和 tag 绑定的正式信任链由仓库所有者
+发起后按既有正式 workflow 验收，不以本地 rehearsal 信任材料代替。
 
 ## 1. 术语表与命名约定
 

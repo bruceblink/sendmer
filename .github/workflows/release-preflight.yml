@@ -1,0 +1,32 @@
+name: release configuration preflight (read only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-preflight.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/check-release-config.sh'
+      - 'Cargo.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configuration:
+    # Release credentials are never exposed to pull requests or other refs.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify immutable releases and required credential presence
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ADMIN_TOKEN: ${{ secrets.RELEASE_ADMIN_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        shell: bash
+        run: bash scripts/check-release-config.sh

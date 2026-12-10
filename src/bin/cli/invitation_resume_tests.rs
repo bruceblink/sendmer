@@ -99,7 +99,8 @@ struct Events {
 impl EventEmitter for Events {
     fn emit(&self, event: &TransferEventEnvelope) {
         if matches!(event.event, TransferEventData::Started) {
-            self.starts.fetch_add(1, Ordering::Relaxed);
+            let count = self.starts.fetch_add(1, Ordering::Relaxed) + 1;
+            eprintln!("signed-resume mode={} core-start={count}", self.mode.name());
         }
         if !event.event.is_terminal() {
             return;
@@ -108,6 +109,24 @@ impl EventEmitter for Events {
         terminals.push(event.clone());
         let count = terminals.len();
         drop(terminals);
+        match &event.event {
+            TransferEventData::Failed { error } => eprintln!(
+                "signed-resume mode={} core-terminal={count} failed code={:?} phase={:?} retryable={}",
+                self.mode.name(),
+                error.code,
+                error.phase,
+                error.retryable
+            ),
+            TransferEventData::Completed => eprintln!(
+                "signed-resume mode={} core-terminal={count} completed",
+                self.mode.name()
+            ),
+            TransferEventData::Cancelled => eprintln!(
+                "signed-resume mode={} core-terminal={count} cancelled",
+                self.mode.name()
+            ),
+            _ => unreachable!("only terminal events are recorded"),
+        }
         if count == 1 {
             assert!(matches!(&event.event, TransferEventData::Failed { error }
                 if error.code == TransferErrorCode::Timeout
@@ -173,12 +192,21 @@ fn resume_receiver_worker() {
     };
     let result = if mode == Mode::RevokeAfterGrant {
         reservation.receive_fixture_with_resume(options, Some(events.clone()), || {
+            eprintln!("signed-resume mode={} grant-verified", mode.name());
             mark(&root, "grant-verified");
             wait(&root, "continue-grant");
         })
     } else {
         reservation.receive_file_with_resume(options, Some(events.clone()))
     };
+    // Never format ReceivedFile, Ticket, error chains, or paths here.
+    eprintln!(
+        "signed-resume mode={} result-error={:?} starts={} terminals={}",
+        mode.name(),
+        result.as_ref().err(),
+        events.starts.load(Ordering::Relaxed),
+        events.terminals.lock().unwrap().len()
+    );
     match mode {
         Mode::Success | Mode::RevokeCommitted => {
             let received = result.unwrap();
@@ -252,6 +280,7 @@ impl Process {
                     "--ignored",
                     "--test-threads=1",
                     "--quiet",
+                    "--nocapture",
                 ])
                 .env_remove("IROH_SECRET")
                 .env_remove("SENDMER_DISABLE_RECOVERY_SNAPSHOT")
@@ -272,6 +301,27 @@ impl Process {
             .unwrap();
         drop(stdin);
         child
+    }
+
+    // A child that already exited cannot reach another barrier. Report the
+    // actual exit status instead of masking it behind the parent deadline.
+    fn wait_barrier(&mut self, root: &Path, name: &str) {
+        let deadline = Instant::now() + WINDOW;
+        while !root.join(name).exists() {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                // Check again: the child may have marked it just before exit.
+                assert!(
+                    root.join(name).exists(),
+                    "receiver exited before fixture barrier {name}: {status}"
+                );
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fixture barrier not reached: {name}"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn finish(&mut self) {
@@ -308,7 +358,12 @@ impl Drop for RevokeOnPanic<'_, '_> {
     }
 }
 
-fn advance_or_revoke(published: &PublishedControl<'_>, root: &Path, mode: Mode) {
+fn advance_or_revoke(
+    published: &PublishedControl<'_>,
+    root: &Path,
+    mode: Mode,
+    child: &mut Process,
+) {
     if mode == Mode::RevokeBefore {
         published.revoke().unwrap();
         return;
@@ -316,17 +371,17 @@ fn advance_or_revoke(published: &PublishedControl<'_>, root: &Path, mode: Mode) 
     mark(root, "continue-first");
     match mode {
         Mode::RevokeAfterGrant => {
-            wait(root, "grant-verified");
+            child.wait_barrier(root, "grant-verified");
             assert!(!root.join("second-settled").exists());
             published.revoke().unwrap();
         }
         Mode::RevokeRunning => {
-            wait(root, "second-stalled");
+            child.wait_barrier(root, "second-stalled");
             assert!(!root.join("second-settled").exists());
             published.revoke().unwrap();
         }
         Mode::RevokeCommitted => {
-            wait(root, "second-settled");
+            child.wait_barrier(root, "second-settled");
             published.revoke().unwrap();
         }
         _ => {}
@@ -373,13 +428,17 @@ fn scenario(mode: Mode) {
                 }
             })
         });
-        wait(root.path(), "first-settled");
+        child.wait_barrier(root.path(), "first-settled");
         // The child is paused at a trusted local test barrier after the real
         // first cleanup. No child store is open while we inspect this cache.
         let (verified, expected) = rt.block_on(missing(root.path(), &ticket));
+        eprintln!(
+            "signed-resume mode={} first-reopened-bytes={verified}",
+            mode.name()
+        );
         assert!(verified >= 512 * 1024);
         assert!(!root.path().join("output/payload.bin").exists());
-        advance_or_revoke(&published, root.path(), mode);
+        advance_or_revoke(&published, root.path(), mode, &mut child);
         let result = delivery.join().unwrap();
         assert_eq!(
             result,

@@ -26,12 +26,15 @@ const PAYLOAD: &str = ".sendmer/entry/00000000";
 
 async fn wait_provider(root: &Path, name: &str) {
     // A failed child must not indefinitely hold the real provider.
-    let _ = tokio::time::timeout(Duration::from_secs(8), async {
+    let result = tokio::time::timeout(Duration::from_secs(8), async {
         while !root.join(name).exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await;
+    if result.is_err() {
+        eprintln!("signed-resume provider barrier timed out: {name}");
+    }
 }
 
 pub(super) type Requests = Arc<Mutex<Vec<GetRequest>>>;
@@ -53,6 +56,11 @@ async fn observe(
                 if message.request.hash == hash && message.request != metadata {
                     data_requests.push((message.connection_id, message.request_id));
                     records.lock().unwrap().push(message.request.clone());
+                    eprintln!(
+                        "signed-resume mode={} provider-data-request={}",
+                        mode.name(),
+                        data_requests.len()
+                    );
                 }
                 let _ = message.tx.send(Ok(())).await;
             }
@@ -65,6 +73,12 @@ async fn observe(
                 {
                     if budgets[index] >= 1024 * 1024 {
                         stalled[index] = true;
+                        eprintln!(
+                            "signed-resume mode={} provider-stall={} permitted-bytes={}",
+                            mode.name(),
+                            index + 1,
+                            budgets[index]
+                        );
                         if index == 0 {
                             // Wait for the child's real idle-timeout terminal,
                             // not a fabricated failure or synthetic progress.
