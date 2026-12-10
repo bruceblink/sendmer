@@ -206,8 +206,16 @@ impl PublishedControl<'_> {
     }
 
     pub fn revoke(&self) -> Result<(), ControlError> {
-        self.stopped.store(true, Ordering::Release);
-        self.publication.revoke().map_err(Into::into)
+        // Linearize revocation in the Registry before stopping the Wire
+        // and Worker. Otherwise their cleanup can consume the accepted
+        // authorization as Used before the revoke transition gets its lock.
+        let result = self.publication.revoke();
+        // A late, unsuccessful revoke must not cancel a share whose
+        // authenticated receipt has already consumed its authorization.
+        if result != Err(AdmissionError::Used) {
+            self.stopped.store(true, Ordering::Release);
+        }
+        result.map_err(Into::into)
     }
 
     /// One nonblocking accept tick. Reserve before accept, never spawn a
