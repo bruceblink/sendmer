@@ -49,6 +49,52 @@ def workflow_contract():
     print("release rehearsal workflow parity and read-only contract passed")
 
 
+def preflight_contract():
+    workflow = (ROOT / ".github/workflows/release-preflight.yml").read_text()
+    assert "branches: [main]" in workflow
+    assert "if: github.ref == 'refs/heads/main'" in workflow
+    assert "  contents: read" in workflow and "persist-credentials: false" in workflow
+    for forbidden in ("pull_request", "contents: write", "id-token: write",
+                      "attestations: write", "git push", "git tag", "cargo publish",
+                      "gh release", "actions/upload-artifact"):
+        assert forbidden not in workflow
+    script = ROOT / "scripts/check-release-config.sh"
+    with tempfile.TemporaryDirectory(prefix="sendmer-config-preflight-") as tmp:
+        gh = Path(tmp) / "gh"
+        gh.write_text(
+            '#!/bin/bash\n'
+            'test "$*" = "api --method GET repos/bruceblink/sendmer/immutable-releases" || exit 9\n'
+            'test "$GH_TOKEN" = "$EXPECTED_TOKEN" || exit 10\n'
+            'test "$MOCK_SETTINGS" != error || exit 11\n'
+            'printf "%s" "$MOCK_SETTINGS"\n'
+        )
+        gh.chmod(0o700)
+        base = os.environ | {
+            "PATH": f"{tmp}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "bruceblink/sendmer",
+            "GITHUB_TOKEN": "fixture-default",
+            "RELEASE_ADMIN_TOKEN": "fixture-admin",
+            "CARGO_REGISTRY_TOKEN": "fixture-crate",
+            "EXPECTED_TOKEN": "fixture-admin",
+            "MOCK_SETTINGS": '{"enabled":true}',
+        }
+        for overrides, success in (
+            ({}, True),
+            ({"RELEASE_ADMIN_TOKEN": "", "EXPECTED_TOKEN": "fixture-default"}, True),
+            ({"RELEASE_ADMIN_TOKEN": "", "GITHUB_TOKEN": ""}, False),
+            ({"MOCK_SETTINGS": '{"enabled":false}'}, False),
+            ({"MOCK_SETTINGS": "error"}, False),
+            ({"MOCK_SETTINGS": "invalid-json"}, False),
+            ({"CARGO_REGISTRY_TOKEN": ""}, False),
+        ):
+            result = subprocess.run(["bash", str(script)], env=base | overrides,
+                                    capture_output=True, text=True)
+            assert (result.returncode == 0) == success, overrides
+            for secret in ("fixture-default", "fixture-admin", "fixture-crate"):
+                assert secret not in result.stdout + result.stderr
+    print("trusted-main read-only release configuration contract passed")
+
+
 def load_asset_checker():
     spec = importlib.util.spec_from_file_location(
         "asset_rehearsal", ROOT / "scripts/rehearse-release-asset.py"
@@ -164,5 +210,6 @@ def archive_contract():
 
 if __name__ == "__main__":
     workflow_contract()
+    preflight_contract()
     metadata_line_endings_contract()
     archive_contract()

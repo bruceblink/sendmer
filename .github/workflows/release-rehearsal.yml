@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - 'Cargo.toml'
+      - 'src/**'
+      - 'shared/**'
+      - 'adapters/**'
+      - 'tests/**'
+      - 'scripts/**'
       - 'Cargo.lock'
       - 'adapters/invitation/Cargo.lock'
       - 'tests/pake-prototype/Cargo.lock'
