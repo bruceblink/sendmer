@@ -324,6 +324,7 @@ async fn real_idle_failure_reopens_cache_and_second_call_uses_exact_missing_rang
             records[1] == missing,
             "second provider request must match actual reopened missing ranges"
         );
+        drop(records);
     }
     {
         let events = events.0.lock().unwrap();
@@ -337,6 +338,7 @@ async fn real_idle_failure_reopens_cache_and_second_call_uses_exact_missing_rang
         );
         assert!(matches!(&terminals[1].event, TransferEventData::Completed));
         assert_ne!(terminals[0].session_id, terminals[1].session_id);
+        drop(events);
     }
     // Router shutdown owns the BlobsProtocol store shutdown.
     router.shutdown().await.unwrap();
