@@ -8,6 +8,7 @@ only its private interfaces. Both application processes drop host privileges.
 import argparse
 import os
 import random
+import re
 import sys
 import tempfile
 import time
@@ -16,7 +17,8 @@ from pathlib import Path
 from cli_pty import (
     ATTEMPT_COMPLETED, ATTEMPT_STARTED, ATTEMPT_TIMEOUT, CODE, CONFIRM,
     FAULT_BYTES, FAULT_IDLE_MS, FAULT_RATE, RECEIVER_RECOVERY, SENDER_RECOVERY,
-    Terminal, fields, verify_fault_outcome, wait_partial_cache,
+    Terminal, fields, snapshot_record, snapshot_verified, verify_fault_outcome,
+    wait_partial_cache,
 )
 from quic_netns import NetPair, check_namespace, self_test
 
@@ -53,10 +55,11 @@ def unprivileged(binary, uid, gid):
     ]
 
 
-def actual_outage(pair, root, sender, receiver):
+def actual_outage(pair, root, sender, receiver, link):
     first = wait_partial_cache(root, sender, receiver)
     assert not list((root / "output").iterdir())
     initial = pair.evidence()
+    initial_control = tuple(link.forwarded)
     # No application process is paused. Only the two private data interfaces
     # lose packets. The TCP control bridge uses their independent loopbacks.
     pair.configure("loss", "100%")
@@ -68,7 +71,32 @@ def actual_outage(pair, root, sender, receiver):
         assert not list((root / "output").iterdir()), "output visible during data outage"
     finally:
         pair.configure("delay", "25ms")
-    return first, initial, blocked
+    return first, initial, blocked, initial_control
+
+
+def safe_failure_evidence(pair, root, sender, receiver, link, initial_control):
+    # Print only known fixed markers, enum-shaped categories, counts, and
+    # fixture counters. Never dump a PTY transcript, Ticket, code or raw error.
+    for peer in (sender, receiver):
+        peer.read(0)
+    events = receiver.transcript
+    categories = re.findall(
+        rb"Receive failure category: ([A-Za-z]+/[A-Za-z]+/retryable=(?:true|false))\.",
+        events,
+    )
+    record = snapshot_record(root / "cache")
+    verified = snapshot_verified(record) if record is not None else None
+    print(
+        "QUIC_FAILURE"
+        f" sender_exit={sender.process.poll()} receiver_exit={receiver.process.poll()}"
+        f" starts={events.count(ATTEMPT_STARTED)} idle={events.count(ATTEMPT_TIMEOUT)}"
+        f" completed={events.count(ATTEMPT_COMPLETED)}"
+        f" categories={[item.decode('ascii') for item in categories]}"
+        f" verified_bytes={verified}"
+        f" control_before={initial_control} control_now={tuple(link.forwarded)}"
+        f" data_counters={pair.evidence()}",
+        flush=True,
+    )
 
 
 def transfer(pair, root, binary, content, outage, historical):
@@ -106,10 +134,17 @@ def transfer(pair, root, binary, content, outage, historical):
                 if not historical:
                     receiver.expect(ATTEMPT_STARTED)
                 first = initial = blocked = None
-                if outage:
-                    first, initial, blocked = actual_outage(pair, root, sender, receiver)
-                receiver.finish({0})
-                sender.finish({0})
+                initial_control = tuple(link.forwarded)
+                try:
+                    if outage:
+                        first, initial, blocked, initial_control = actual_outage(
+                            pair, root, sender, receiver, link
+                        )
+                    receiver.finish({0})
+                    sender.finish({0})
+                except AssertionError:
+                    safe_failure_evidence(pair, root, sender, receiver, link, initial_control)
+                    raise
                 link.check()
                 assert code not in receiver.transcript
                 assert b"Verified signed receipt; sender completed." in sender.transcript
@@ -129,7 +164,12 @@ def transfer(pair, root, binary, content, outage, historical):
         if outage:
             assert initial[0]["bytes"] + final[0]["bytes"] >= len(content)
             assert initial[0]["packets"] > 0 and final[0]["packets"] > 0
-            print(f"DATA_OUTAGE initial={initial} blocked={blocked} restored={final}", flush=True)
+            # The only subsequent frames on the unchanged control stream
+            # are one 73-byte ResumeRequest/Grant and the 73-byte Receipt.
+            # Count bytes without decoding any secret or signature.
+            delta = tuple(now - before for now, before in zip(link.forwarded, initial_control))
+            assert delta == (146, 73), f"unexpected recovery control byte counts: {delta}"
+            print(f"DATA_OUTAGE initial={initial} blocked={blocked} restored={final} control_delta={delta}", flush=True)
         else:
             assert final[0]["bytes"] >= len(content)
             assert final[0]["packets"] > 0 and final[1]["packets"] > 0

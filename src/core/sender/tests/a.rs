@@ -195,6 +195,7 @@ async fn provider_progress_task_stops_when_sender_shutdown_is_signaled() {
     let (_event_sender, progress_rx) = EventSender::channel(8, provider_event_mask(None, None));
     let (transfer_status_tx, _transfer_status_rx) = watch::channel(SenderTransferStatus::Idle);
     let (shutdown_signal_tx, shutdown_signal_rx) = watch::channel(false);
+    let (receiver_slot_tx, _receiver_slot_rx) = watch::channel(true);
     let progress_task = tokio::spawn(show_provide_progress_with_provider_tracker(
         progress_rx,
         TransferEventEmitter::new(None, Role::Sender),
@@ -204,6 +205,7 @@ async fn provider_progress_task_stops_when_sender_shutdown_is_signaled() {
         ProviderProgressControl {
             max_upload_rate_bytes_per_sec: None,
             max_receivers: None,
+            receiver_slot_tx,
             shutdown_signal_rx,
         },
     ));
@@ -239,6 +241,7 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
         EventSender::channel(8, provider_event_mask(None, max_receivers));
     let (transfer_status_tx, _transfer_status_rx) = watch::channel(SenderTransferStatus::Idle);
     let (_shutdown_signal_tx, shutdown_signal_rx) = watch::channel(false);
+    let (receiver_slot_tx, mut receiver_slot_rx) = watch::channel(true);
     let progress_task = tokio::spawn(show_provide_progress_with_provider_tracker(
         progress_rx,
         TransferEventEmitter::new(None, Role::Sender),
@@ -248,6 +251,7 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
         ProviderProgressControl {
             max_upload_rate_bytes_per_sec: None,
             max_receivers,
+            receiver_slot_tx,
             shutdown_signal_rx,
         },
     ));
@@ -259,6 +263,7 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
         })
         .await
         .expect("first connection should be admitted");
+    assert!(!*receiver_slot_rx.borrow_and_update());
     let error = event_sender
         .client_connected(|| ClientConnected {
             connection_id: 2,
@@ -267,11 +272,31 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
         .await
         .expect_err("second connection should be rejected");
     assert!(matches!(error, ProgressError::Limit { .. }));
+    assert!(!*receiver_slot_rx.borrow_and_update());
+
+    // An unrelated close cannot release the actual admitted connection.
+    event_sender
+        .connection_closed(|| ConnectionClosed { connection_id: 99 })
+        .await
+        .expect("unknown close is harmless");
+    event_sender
+        .client_connected(|| ClientConnected {
+            connection_id: 3,
+            endpoint_id: None,
+        })
+        .await
+        .expect_err("the original connection still owns the slot");
+    assert!(!*receiver_slot_rx.borrow_and_update());
 
     event_sender
         .connection_closed(|| ConnectionClosed { connection_id: 1 })
         .await
         .expect("closing a connection should release its slot");
+    tokio::time::timeout(Duration::from_secs(1), receiver_slot_rx.changed())
+        .await
+        .expect("provider slot observation timed out")
+        .unwrap();
+    assert!(*receiver_slot_rx.borrow_and_update());
     event_sender
         .client_connected(|| ClientConnected {
             connection_id: 2,
@@ -279,12 +304,14 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
         })
         .await
         .expect("a later connection should reuse the released slot");
+    assert!(!*receiver_slot_rx.borrow_and_update());
 
     drop(event_sender);
     progress_task
         .await
         .expect("progress task should join")
         .expect("progress task should shut down cleanly");
+    assert!(receiver_slot_rx.has_changed().is_err());
 }
 
 fn sample_addr() -> iroh::EndpointAddr {

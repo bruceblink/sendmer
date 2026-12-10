@@ -1224,6 +1224,22 @@ Sprite 实际 UDP 延迟/断网及独立 TCP 自检通过；历史 A6 CLI 实际
 下一步继续剩余生产安全边界、Windows 原生终端与发行验收；
 其他系统和跨设备的独立数据故障仍有证据缺口，不提前发布。
 
+**E13.1-A9.3b 独立 QUIC 断网恢复修复（候选，2026-12-10）**：
+PR #46 首个准确 head 6a9f17a9e08c5174ed8e3c99a1181f63a779722c
+普通 CI 19/20、PAKE CI 4/4；当前正式 CLI 25 ms/5% loss 实际通过
+（发送 112、接收 65 drops），4 秒独立数据断网恢复接收退出 4，原日志
+不足以确认唯一根因。审查发现本地 endpoint 关闭不等于原发送 provider
+已收到 ConnectionClosed；若旧连接仍占唯一槽，立即启动恢复可能被拒绝。
+新增真实 provider capacity 只读观察、原签名请求验证及消费后等待原
+Worker 的实际槽位释放再发 Grant；持续检查原 control/stop/revoke/deadline，
+不扩大 max_receivers=1、不提早释放旧连接、不重发许可、不延长期限。
+新增实际 QUIC slot 观察和事件通道容量回归、脱敏 enum 错误诊断及
+故障 fixture 摘要，严格验证一次 Request/Grant/Receipt 实际控制字节增量。
+本地格式/180 文件/协议向量/真实隔离网络自检通过，整包 Cargo I/O
+超时 124；最新完整 CI 与实际断网恢复待验收。详见
+[42-invitation-quic-network.md](42-invitation-quic-network.md) 第 4 节。
+不提前合并、冻结协议或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
