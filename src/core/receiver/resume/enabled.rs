@@ -1,0 +1,234 @@
+//! Opt-in checked receive and one consuming retry seam.
+use super::{ReceiveContext, RecoveryAttempt, RecoveryTerminalState};
+use crate::core::receiver::{
+    entry::{ReceiveFileExpectation, receive_expected_attempt},
+    errors::receive_failure,
+};
+use crate::core::{
+    events::{AppHandle, TransferErrorCode, TransferPhase, classified_transfer_error},
+    options::ReceiveOptions,
+    receive_cache::ReceiveCacheLease,
+    results::ReceiveResult,
+    shutdown::with_shutdown_deadline,
+    storage::load_fs_store,
+};
+use iroh_blobs::{
+    BlobFormat, Hash, HashAndFormat,
+    api::{Store, remote::LocalInfo},
+    protocol::GetRequest,
+};
+use std::{path::PathBuf, time::Duration};
+use tokio::sync::watch;
+
+pub(super) fn eligible_failure(
+    context: &ReceiveContext,
+    terminal: RecoveryTerminalState,
+    error: &anyhow::Error,
+) -> bool {
+    // Only the explicit transfer idle watchdog is accepted initially.
+    // Generic retryable protocol errors can include local quota/storage
+    // failures; never infer eligibility from their fallback classification.
+    context.expected.is_some()
+        && context.active_staging_dir.is_none()
+        && eligible_timeout(terminal, error)
+}
+
+fn eligible_timeout(terminal: RecoveryTerminalState, error: &anyhow::Error) -> bool {
+    terminal == RecoveryTerminalState::Failed
+        && classified_transfer_error(error).is_some_and(|details| {
+            details.code == TransferErrorCode::Timeout
+                && details.phase == TransferPhase::Transferring
+                && details.retryable
+        })
+}
+
+pub(super) fn recovery_error() -> anyhow::Error {
+    receive_failure(
+        anyhow::anyhow!("receive recovery evidence unavailable"),
+        TransferErrorCode::Filesystem,
+        TransferPhase::Preparing,
+        false,
+        "receive recovery evidence unavailable",
+    )
+}
+
+fn recovery_input_error() -> anyhow::Error {
+    receive_failure(
+        anyhow::anyhow!("invalid receive recovery input"),
+        TransferErrorCode::InvalidInput,
+        TransferPhase::Preparing,
+        false,
+        "invalid receive recovery input",
+    )
+}
+
+pub(super) async fn inspect_local(db: &Store, hash: HashAndFormat) -> anyhow::Result<LocalInfo> {
+    tokio::time::timeout(Duration::from_secs(2), db.remote().local(hash))
+        .await
+        .map_err(|_| recovery_error())?
+        .map_err(|_| recovery_error())
+}
+
+pub(in crate::core::receiver) struct ResumeProof {
+    pub(super) entry: PathBuf,
+    verified: u64,
+    missing: GetRequest,
+}
+
+impl ResumeProof {
+    pub(super) fn new(entry: PathBuf, local: &LocalInfo) -> Option<Self> {
+        let verified = local.local_bytes();
+        if verified == 0 || local.is_complete() {
+            return None;
+        }
+        Some(Self {
+            entry,
+            verified,
+            missing: local.missing(),
+        })
+    }
+
+    pub(super) fn matches(&self, local: &LocalInfo) -> bool {
+        !local.is_complete()
+            && local.local_bytes() == self.verified
+            && local.missing() == self.missing
+    }
+}
+
+/// The existing Core receive result used by the opt-in adapter seam.
+pub type CheckedReceiveResult = anyhow::Result<ReceiveResult>;
+
+/// Non-cloneable local evidence from a settled checked receive.
+///
+/// Does not contain a Ticket, signing key, snapshot assertion, or network permission.
+/// Only a trusted adapter may consume this after verifying its original grant.
+pub struct ReceiveRecoveryEvidence {
+    options: ReceiveOptions,
+    expected: ReceiveFileExpectation,
+    ticket_digest: Hash,
+    proof: ResumeProof,
+}
+
+async fn reopen(
+    options: &ReceiveOptions,
+    expected: ReceiveFileExpectation,
+    proof: ResumeProof,
+) -> anyhow::Result<ResumeProof> {
+    let cache = options.receive_cache.as_ref().ok_or_else(recovery_error)?;
+    let hash = HashAndFormat {
+        hash: Hash::from_bytes(expected.root_hash),
+        format: BlobFormat::HashSeq,
+    };
+    let lease = ReceiveCacheLease::open(cache, hash)?;
+    if lease.entry_dir() != proof.entry {
+        return Err(recovery_error());
+    }
+    let db: Store = load_fs_store(lease.entry_dir()).await?.into();
+    // Observe the reopened verified ranges, never recovery.json or progress.
+    // A concurrent writer or late store update must not change the evidence.
+    let result = inspect_local(&db, hash).await.and_then(|local| {
+        if proof.matches(&local) {
+            Ok(proof)
+        } else {
+            Err(recovery_error())
+        }
+    });
+    let shutdown = with_shutdown_deadline("recovery evidence store shutdown", async {
+        db.shutdown().await.map_err(anyhow::Error::from)
+    })
+    .await;
+    drop(db);
+    shutdown?;
+    lease.preserve()?;
+    result
+}
+
+fn explicit_paths(options: &ReceiveOptions) -> bool {
+    options
+        .output_dir
+        .as_ref()
+        .is_some_and(|path| path.is_absolute())
+        && options
+            .receive_cache
+            .as_ref()
+            .is_some_and(|cache| cache.root_dir.is_absolute())
+}
+
+/// First checked attempt, opt-in only.
+///
+/// The primary result remains authoritative. An evidence token requires a
+/// settled retryable transfer idle timeout and an actually reopenable partial cache. No user cancellation grants a retry.
+/// Absolute output/cache paths avoid changing targets across attempts.
+pub async fn receive_expected_file_recoverable(
+    ticket: &str,
+    options: ReceiveOptions,
+    expected: ReceiveFileExpectation,
+    events: AppHandle,
+    cancellation: Option<watch::Receiver<bool>>,
+) -> (CheckedReceiveResult, Option<ReceiveRecoveryEvidence>) {
+    if !explicit_paths(&options) {
+        return (Err(recovery_input_error()), None);
+    }
+    let mut mode = RecoveryAttempt::Capture;
+    let result = receive_expected_attempt(
+        ticket,
+        &options,
+        expected,
+        events,
+        cancellation.clone(),
+        &mut mode,
+    )
+    .await;
+    let evidence = if let RecoveryAttempt::Settled(proof) = mode
+        && result.is_err()
+        && !super::super::entry::cancellation_requested(cancellation.as_ref())
+    {
+        reopen(&options, expected, proof)
+            .await
+            .ok()
+            .filter(|_| !super::super::entry::cancellation_requested(cancellation.as_ref()))
+            .map(|proof| ReceiveRecoveryEvidence {
+                options,
+                expected,
+                ticket_digest: Hash::new(ticket.as_bytes()),
+                proof,
+            })
+    } else {
+        None
+    };
+    (result, evidence)
+}
+
+/// Consume exactly one local evidence token.
+///
+/// The adapter must first verify the original signed ResumeGrant.
+/// Revalidate identical missing ranges under the new exclusive cache lease before sending any payload request.
+/// No further evidence token is produced by this call.
+pub async fn resume_expected_file(
+    ticket: &str,
+    evidence: ReceiveRecoveryEvidence,
+    events: AppHandle,
+    cancellation: Option<watch::Receiver<bool>>,
+) -> anyhow::Result<ReceiveResult> {
+    let ReceiveRecoveryEvidence {
+        options,
+        expected,
+        ticket_digest,
+        proof,
+    } = evidence;
+    if Hash::new(ticket.as_bytes()) != ticket_digest {
+        return Err(recovery_input_error());
+    }
+    receive_expected_attempt(
+        ticket,
+        &options,
+        expected,
+        events,
+        cancellation,
+        &mut RecoveryAttempt::Resume(proof),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests;

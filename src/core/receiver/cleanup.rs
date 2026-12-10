@@ -20,6 +20,25 @@ pub(super) async fn cleanup_failed_receive(
     context: &mut ReceiveContext,
     terminal: RecoveryTerminalState,
 ) -> anyhow::Result<()> {
+    let (shutdown, storage) = cleanup_failed_receive_parts(context, terminal).await;
+    finalize_cleanup(shutdown, storage)
+}
+
+/// Resume eligibility requires both the actual shutdown and cache settlement.
+/// Legacy receive retains its historical primary-error/cleanup behavior.
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub(super) async fn cleanup_failed_receive_strict(
+    context: &mut ReceiveContext,
+    terminal: RecoveryTerminalState,
+) -> anyhow::Result<()> {
+    let (shutdown, storage) = cleanup_failed_receive_parts(context, terminal).await;
+    combine_cleanup_results(shutdown, storage)
+}
+
+async fn cleanup_failed_receive_parts(
+    context: &mut ReceiveContext,
+    terminal: RecoveryTerminalState,
+) -> (anyhow::Result<()>, anyhow::Result<()>) {
     #[cfg(not(feature = "persistent-recovery"))]
     let _ = terminal;
     #[cfg(feature = "persistent-recovery")]
@@ -38,7 +57,7 @@ pub(super) async fn cleanup_failed_receive(
     let storage_cleanup_result =
         finalize_receive_storage_after_store_cleanup(context, false, preserve_uncached_storage)
             .await;
-    finalize_cleanup(shutdown_result, storage_cleanup_result)
+    (shutdown_result, storage_cleanup_result)
 }
 
 pub(super) const fn should_preserve_uncached_storage(

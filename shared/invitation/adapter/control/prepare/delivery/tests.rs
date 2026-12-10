@@ -129,6 +129,7 @@ fn receiver_worker() {
             | "bad-receipt"
             | "late-close"
             | "grant-success"
+            | "resume-enabled-success"
             | "grant-replay"
             | "grant-forged"
             | "grant-disabled"
@@ -145,12 +146,18 @@ fn receiver_worker() {
         .unwrap()
         .confirm(1024, |_| Decision::Allow)
         .unwrap();
-    if matches!(mode.as_str(), "success" | "empty" | "late-close") {
+    if matches!(
+        mode.as_str(),
+        "success" | "empty" | "late-close" | "resume-enabled-success"
+    ) {
         let emitter: AppHandle = (mode == "late-close")
             .then(|| Arc::new(CloseOnCompleted(owner.clone())) as Arc<dyn EventEmitter>);
-        let received = reservation
-            .receive_file(receive_options(&root), emitter)
-            .unwrap();
+        let received = if mode == "resume-enabled-success" {
+            reservation.receive_file_with_resume(receive_options(&root), emitter)
+        } else {
+            reservation.receive_file(receive_options(&root), emitter)
+        }
+        .unwrap();
         assert_eq!(received.result.file_path, root.join("output/payload.bin"));
         if mode == "late-close" {
             assert_eq!(received.receipt, Err(ControlError::Closed));
@@ -341,13 +348,18 @@ fn scenario(mode: &str) {
             Decision::Allow
         })
         .unwrap();
-    let result = if mode.starts_with("grant-") && mode != "grant-disabled" {
+    let result = if (mode.starts_with("grant-") && mode != "grant-disabled")
+        || mode == "resume-enabled-success"
+    {
         reservation.deliver_with_resume()
     } else {
         reservation.deliver()
     };
     receiver.finish();
-    let complete = matches!(mode, "success" | "empty" | "grant-success");
+    let complete = matches!(
+        mode,
+        "success" | "empty" | "grant-success" | "resume-enabled-success"
+    );
     if complete {
         assert_eq!(result, Ok(()));
     } else if matches!(mode, "bad-receipt" | "grant-forged") {
@@ -375,7 +387,12 @@ fn scenario(mode: &str) {
     );
     if matches!(
         mode,
-        "success" | "empty" | "late-close" | "bad-receipt" | "grant-success"
+        "success"
+            | "empty"
+            | "late-close"
+            | "bad-receipt"
+            | "grant-success"
+            | "resume-enabled-success"
     ) {
         verify_output(root.path(), mode == "empty");
     }
@@ -409,4 +426,9 @@ fn live_signed_grant_rejects_replay_forgery_and_disabled_policy() {
     scenario("grant-replay");
     scenario("grant-forged");
     scenario("grant-disabled");
+}
+
+#[test]
+fn opted_in_receive_success_does_not_require_resume_grant() {
+    scenario("resume-enabled-success");
 }

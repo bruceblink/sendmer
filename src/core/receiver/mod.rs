@@ -12,6 +12,7 @@ mod policy;
 mod prepare;
 #[cfg(feature = "persistent-recovery")]
 mod recovery;
+mod resume;
 mod retry;
 mod shutdown;
 #[cfg(feature = "manifest")]
@@ -24,6 +25,11 @@ pub use entry::receive_with_events_and_cancellation;
 pub use entry::receive_with_limits;
 pub use entry::receive_with_limits_and_cancellation;
 pub use entry::{ReceiveFileExpectation, receive_expected_file};
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub use resume::{
+    CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
+    resume_expected_file,
+};
 
 const RECEIVE_TEMP_DIR_PREFIX: &str = ".sendmer-recv-";
 

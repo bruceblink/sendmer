@@ -316,8 +316,8 @@ impl ReceiverAttempt {
     }
 
     // No raw signing key or arbitrary signing service crosses the adapter.
-    // The real Core recovery eligibility gate is not connected yet.
-    #[cfg(all(test, feature = "invitation"))]
+    // Only the original opened delivery uses this fixed-purpose signature.
+    #[cfg(feature = "invitation")]
     pub(crate) fn sign_resume_request(&self, parts: &[&[u8]]) -> [u8; 64] {
         sign_proof(&self.key, &self.context, 7, parts)
     }

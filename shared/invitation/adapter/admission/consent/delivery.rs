@@ -175,7 +175,6 @@ impl OpenedTicket {
         self.summary
     }
 
-    #[cfg(test)]
     pub(crate) fn resume_request(&self) -> Result<[u8; 64], AdmissionError> {
         check_deadline(self.deadline)?;
         Ok(self
@@ -183,7 +182,6 @@ impl OpenedTicket {
             .sign_resume_request(&self.binding.resume_parts(&[])))
     }
 
-    #[cfg(test)]
     pub(crate) fn verify_resume_grant(
         &self,
         request: &[u8; 64],
