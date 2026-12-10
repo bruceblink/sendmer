@@ -123,3 +123,17 @@ Windows 原生控制台可能在清理历史输入时直接 fail closed。
 新增 portable fixture 状态机 3/3（提示后拒绝、提示前拒绝、
 错误推进接收端授权必须失败）通过；仅测试 fixture，不修改生产逻辑。
 最新全量真实交互与 CI 待复验。
+
+
+## 6. 最终 A10 验收与合并（2026-12-10）
+
+PR #48 准确 head f62436dc4994a4e1582e4025808b7cb64f825753
+常规 CI 48495365972 20/20、PAKE CI 48495365900 4/4 通过。
+根 Windows MSVC stable 148976317530、GNU stable 148976317535
+实际原生控制台步骤通过；独立 candidate 148976197607 实际 17 项
+场景全部通过，包括 stale 拒绝、明确拒绝、恢复 opt-in、路径保护、
+Ctrl+C、过期和三项 native console mode 恢复。
+Rebase 合并 main 0d33c6c1d99526fbaa303b6e13d70d44e383ea4f，
+Git Tree 1e4563697bfa3550c4f692cb73e4bcd6865a6ce2 完全一致。
+本阶段已验收，不将 Windows 正常 recovery opt-in 交付解释为
+实际独立数据断网恢复。继续最终安全审查与发行演练。

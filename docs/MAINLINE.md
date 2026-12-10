@@ -1275,6 +1275,23 @@ CLI 的 stdin/stdout/stderr 模式恢复，专用 kill-on-close Job Object
 完成后汇总剩余普通安全审查、进入五目标无上传发行演练及版本收敛；
 不提前冻结、创建 Tag 或 Release。
 
+**E13.1-A11.1 v0.14.0 最终安全审查：发送资源严格结算（候选，2026-12-10）**：
+A10 PR #48 准确 head f62436dc4994a4e1582e4025808b7cb64f825753
+普通 CI 20/20、PAKE CI 4/4、Windows MSVC/GNU 与独立候选真实
+原生控制台交互全部通过，Rebase 合并 main
+0d33c6c1d99526fbaa303b6e13d70d44e383ea4f，Git Tree 一致。
+审查发现旧 sender cleanup 仅记录目录删除错误并返回路由关闭结果；
+邀请 Worker 不应把该情况报告为完整结算成功。
+新增 checked close/cancel 组合接缝，路由关闭与实际目录删除均须
+成功，失败固定 Internal/Finalizing Failed、原 Worker.join 关闭
+budget；保持原公开直接 Ticket 关闭行为、NotFound 幂等和原关闭期限。
+新增两个实际 Core/文件系统清理错误回归；Rust 1.91/1.99.1 的
+独立实际 NotADirectory 探针与 183 文件/格式/向量通过，完整新
+Core 运行待最新 CI。上游 store.shutdown 日志型错误边界不变。
+详见 [45-invitation-checked-settlement.md](45-invitation-checked-settlement.md)。
+下一步收敛安全证据，统一版本与双语说明，五目标无上传发行演练；
+正式 Tag 尚不存在，immutable release 设置仍需有权核验，不提前发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。

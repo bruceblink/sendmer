@@ -120,9 +120,9 @@ fn report_failure(ready: &SyncSender<Ready>, error: ControlError) {
 
 async fn settle_handle(handle: SendHandle, complete: bool) -> Settled {
     if complete {
-        handle.close().await
+        handle.close_checked().await
     } else {
-        handle.cancel().await
+        handle.cancel_checked().await
     }
     .map_err(|_| ControlError::Cleanup)?;
     Ok(complete)
