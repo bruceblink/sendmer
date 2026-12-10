@@ -1167,6 +1167,23 @@ e98f2025589b4b62db464f8964bd8171f7932b5b，Git Tree 一致。
 资源压力、剩余安全审查、Windows 原生控制台及发行演练仍开放；
 不提前冻结协议、更新版本或发布。
 
+**E13.1-A9.2 v0.14.0 真实邀请资源压力与服务槽位复用（候选，2026-12-10）**：
+A9.1 的 PR #43 准确 head ccecec2bad984473370b60cc240c257ece9ec38c
+普通 CI 20/20、PAKE CI 4/4，Linux/macOS 目录别名及终端、
+Windows MSVC 目录隔离和大小写测试通过，经 Rebase 合并至 main
+d8a51eb8928c2f739081045fa3b651610ce7d999，Git Tree 一致。
+新增四项真实回环 TCP/PAKE/Core 资源压力回归：4 connection/2 KSF
+联合饱和与额外拒绝、接收 KSF 耗尽在 Hello 前关闭、单邀请五次真实
+失败后的第六次准入限流且其他邀请正常、真实 share 饱和拒绝第二
+文件准备且无 Core 事件，原 Worker 实际 join 后可复用。
+严格核对拒绝后的真实资源计数、恢复认证、撤销/owner close 后 join
+及实际 Core 终态。只改测试与文档，不改生产限额、密码参数、协议或依赖。
+Sprite Rust 1.91/1.99.1 生命周期各 32/32、177 文件/格式/向量通过；
+新增真实压力测试待最新 CI，本地 Cargo I/O 超时 124。
+详见 [40-invitation-resource-pressure.md](40-invitation-resource-pressure.md)。
+下一切片 A9.3 为生产弱网压力及协议剩余边界，之后 Windows 原生控制台
+和跨平台发行演练；不提前冻结协议、修改版本或发布。
+
 T13.1 输入评估见 [`04-text-batch-input-evaluation.md`](04-text-batch-input-evaluation.md)。当前
 已冻结 UTF-8 字节规则、链接处理、`shared-text.txt` 映射、批量 TM1 复用、历史脱敏和验收条件。
 1 MiB 单条文本候选上限仍需安全评审和真实窗口性能测试后冻结。
