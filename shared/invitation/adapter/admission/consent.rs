@@ -131,6 +131,13 @@ impl DirectorySummary {
     }
 }
 
+#[path = "directory_consent.rs"]
+mod directory_consent;
+pub use directory_consent::{
+    AwaitingDirectoryReceiverDecision, DirectoryAuthorized, DirectoryConfirmationView,
+    DirectoryReceiverAuthorized, DirectoryReceiverConfirmation, DirectorySenderConfirmation,
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Decision {
     Allow,

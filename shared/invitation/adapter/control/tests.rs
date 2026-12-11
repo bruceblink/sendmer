@@ -1,4 +1,5 @@
 use super::*;
+use crate::invitation::admission::consent::{DirectoryConfirmationView, DirectorySummary};
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::sync::mpsc;
@@ -7,6 +8,14 @@ use std::thread;
 const SUMMARY: FileSummary = FileSummary {
     size: 131_085,
     root_hash: [42; 32],
+};
+const DIRECTORY: DirectorySummary = DirectorySummary {
+    entry_count: 3,
+    file_count: 2,
+    total_size_bytes: 100,
+    manifest_bytes: 50,
+    manifest_digest: [7; 32],
+    payload_root_digest: [8; 32],
 };
 const TEST_WINDOW: Duration = Duration::from_secs(30);
 
@@ -29,6 +38,11 @@ fn accept<'a>(published: &'a PublishedControl<'_>) -> Incoming<'a> {
 
 fn allow(view: &ConfirmationView) -> Decision {
     assert_eq!(view.summary, SUMMARY);
+    Decision::Allow
+}
+
+fn allow_directory(view: &DirectoryConfirmationView) -> Decision {
+    assert_eq!(view.summary, DIRECTORY);
     Decision::Allow
 }
 
@@ -73,6 +87,41 @@ fn real_tcp_authentication_and_consent_retain_original_connections() {
     assert_eq!(sender.budget.usage(), (0, 0));
     assert_eq!(receiver.budget.usage(), (0, 0));
     assert!(matches!(published.poll(), Err(ControlError::Revoked)));
+}
+
+#[test]
+fn directory_tcp_confirmation_binds_fixed_summary_and_both_approvals() {
+    let sender = ControlOwner::new().unwrap();
+    let receiver = ControlOwner::new().unwrap();
+    let published = listen(&sender);
+    let pin = published.offer().fingerprint();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::scope(|scope| {
+        let receiver = &receiver;
+        let published = &published;
+        let worker = scope.spawn(move || {
+            let auth = receiver
+                .connect(published.local_addr(), &pin, published.short_code())
+                .unwrap();
+            let reservation = auth
+                .confirm_directory(3, 2, 100, 50, allow_directory)
+                .unwrap();
+            done_tx.send(reservation.view().unwrap()).unwrap();
+            reservation
+        });
+        let reservation = accept(published)
+            .authenticate()
+            .unwrap()
+            .confirm_directory(DIRECTORY, allow_directory)
+            .unwrap();
+        let view = done_rx.recv_timeout(TEST_WINDOW).unwrap();
+        assert_eq!(view.summary, reservation.summary());
+        assert_eq!(reservation.check_live(), Ok(()));
+        drop(reservation);
+        drop(worker.join().unwrap());
+    });
+    assert_eq!(sender.budget.usage(), (0, 0));
+    assert_eq!(receiver.budget.usage(), (0, 0));
 }
 
 #[test]

@@ -35,6 +35,7 @@ pub(super) enum Kind {
     ResumeGrant = 12,
     Offer = 13,
     Hello = 14,
+    DirectorySummary = 15,
 }
 
 impl Kind {
@@ -48,6 +49,10 @@ impl Kind {
             Self::SenderApproval | Self::ReceiverApproval => 65,
             Self::Summary => {
                 12 + crate::invitation::admission::consent::SUMMARY_BYTES
+                    + crate::invitation::TAG_BYTES
+            }
+            Self::DirectorySummary => {
+                12 + crate::invitation::admission::consent::DIRECTORY_SUMMARY_BYTES
                     + crate::invitation::TAG_BYTES
             }
             Self::Offer => OFFER_BYTES,

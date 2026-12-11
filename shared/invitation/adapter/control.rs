@@ -13,8 +13,9 @@ use crate::invitation::{
     admission::{
         AdmissionError, AdmissionOwner, Authenticated, PublishedInvitation,
         consent::{
-            Authorized, ConfirmationView, Decision, FileSummary, ReceiverAuthenticated,
-            ReceiverAuthorized, SUMMARY_BYTES,
+            Authorized, ConfirmationView, DIRECTORY_SUMMARY_BYTES, Decision, DirectoryAuthorized,
+            DirectoryConfirmationView, DirectoryReceiverAuthorized, DirectorySummary, FileSummary,
+            ReceiverAuthenticated, ReceiverAuthorized, SUMMARY_BYTES,
         },
     },
     bootstrap::{HELLO_BYTES, OFFER_BYTES, Offer, PinnedOffer},
@@ -336,6 +337,34 @@ impl<'a> SenderControl<'a> {
             wire: self.wire,
         })
     }
+
+    /// 使用真实 TM1 目录摘要完成独立的双方确认流程。
+    pub fn confirm_directory(
+        mut self,
+        summary: DirectorySummary,
+        local: impl FnOnce(&DirectoryConfirmationView) -> Decision,
+    ) -> Result<SenderDirectoryReservation<'a>, ControlError> {
+        self.check_live()?;
+        let (sealed, sender) = self.auth.prepare_directory_summary(summary)?;
+        let mut body = [0; 12 + DIRECTORY_SUMMARY_BYTES + crate::invitation::TAG_BYTES];
+        body[..12].copy_from_slice(&sealed.nonce);
+        if sealed.ciphertext.len() != body.len() - 12 {
+            return Err(ControlError::Frame);
+        }
+        body[12..].copy_from_slice(&sealed.ciphertext);
+        self.wire.write(Kind::DirectorySummary, &body)?;
+        let (approval, next) = sender.decide(local)?;
+        self.wire.write(Kind::SenderApproval, &approval)?;
+        let next = next.ok_or(AdmissionError::Rejected)?;
+        let response = self.wire.read::<65>(Kind::ReceiverApproval)?;
+        let authorization = next.authorize(&response)?;
+        self.wire.boundary()?;
+        authorization.check_live()?;
+        Ok(SenderDirectoryReservation {
+            authorization,
+            wire: self.wire,
+        })
+    }
 }
 
 pub struct ReceiverControl<'a> {
@@ -367,6 +396,42 @@ impl<'a> ReceiverControl<'a> {
             wire: self.wire,
         })
     }
+
+    /// 接收目录摘要并按本地条目、文件、字节和清单配额完成确认。
+    pub fn confirm_directory(
+        mut self,
+        max_entries: u64,
+        max_files: u64,
+        max_total_size_bytes: u64,
+        max_manifest_bytes: u64,
+        local: impl FnOnce(&DirectoryConfirmationView) -> Decision,
+    ) -> Result<ReceiverDirectoryReservation<'a>, ControlError> {
+        let body = self
+            .wire
+            .read::<{ 12 + DIRECTORY_SUMMARY_BYTES + crate::invitation::TAG_BYTES }>(
+                Kind::DirectorySummary,
+            )?;
+        let sealed = Sealed {
+            nonce: body[..12].try_into().map_err(|_| ControlError::Frame)?,
+            ciphertext: body[12..].to_vec(),
+        };
+        let receiver = self.auth.receive_directory_summary(
+            sealed,
+            max_entries,
+            max_files,
+            max_total_size_bytes,
+            max_manifest_bytes,
+        )?;
+        let approval = self.wire.read::<65>(Kind::SenderApproval)?;
+        self.wire.check()?;
+        let (response, next) = receiver.decide(&approval, local)?;
+        self.wire.write(Kind::ReceiverApproval, &response)?;
+        let authorization = next.ok_or(AdmissionError::Rejected)?;
+        Ok(ReceiverDirectoryReservation {
+            authorization,
+            wire: self.wire,
+        })
+    }
 }
 
 /// The original control connection and authorization remain owned together.
@@ -387,6 +452,23 @@ impl SenderReservation<'_> {
     }
 }
 
+/// 已确认的目录摘要和原始控制连接，仍不暴露 Ticket。
+pub struct SenderDirectoryReservation<'a> {
+    authorization: DirectoryAuthorized<'a>,
+    wire: Wire<'a>,
+}
+
+impl SenderDirectoryReservation<'_> {
+    pub const fn summary(&self) -> DirectorySummary {
+        self.authorization.summary()
+    }
+
+    pub fn check_live(&self) -> Result<(), ControlError> {
+        self.wire.boundary()?;
+        self.authorization.check_live().map_err(Into::into)
+    }
+}
+
 pub struct ReceiverReservation<'a> {
     authorization: ReceiverAuthorized,
     wire: Wire<'a>,
@@ -395,6 +477,18 @@ pub struct ReceiverReservation<'a> {
 impl ReceiverReservation<'_> {
     /// Local decision only; not evidence of sender acceptance or delivery.
     pub fn view(&self) -> Result<ConfirmationView, ControlError> {
+        self.wire.boundary()?;
+        self.authorization.view().map_err(Into::into)
+    }
+}
+
+pub struct ReceiverDirectoryReservation<'a> {
+    authorization: DirectoryReceiverAuthorized,
+    wire: Wire<'a>,
+}
+
+impl ReceiverDirectoryReservation<'_> {
+    pub fn view(&self) -> Result<DirectoryConfirmationView, ControlError> {
         self.wire.boundary()?;
         self.authorization.view().map_err(Into::into)
     }
