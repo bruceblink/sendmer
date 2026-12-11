@@ -1,6 +1,6 @@
 # P13.1-IndependentImport：独立内容目录导入与资源基准
 
-状态：候选。基线为已验收 main 4e945767595e5347fd8662012b8b8abaefeff946，
+状态：已验收并合并。原候选起始基线为 main 4e945767595e5347fd8662012b8b8abaefeff946，
 Git Tree 552e0c33e5ced6853b8510806df547cf61fd38ac。主线普通 CI
 48719763547 20/20、PAKE CI 48719763566 4/4；R13.1-DualPath 已完成。
 
@@ -66,7 +66,7 @@ verified_store_bytes 是验证之后的 store 普通文件逻辑长度，不是
 相同配置只把 pattern 改为 repeated-v1，可形成配对数据。必须记录真实
 平台、源码、工具链及负载，不能用小规模推断十万独立 blob 性能。
 
-## 4. 当前证据和验收
+## 4. 候选构建前的本地证据
 
 Sprite Linux x86_64：独立 std-only Rust 生成器测试 2/2（其中实际
 生成并验证 100000 种不同的八字节 payload），Python 证据 runner
@@ -76,3 +76,41 @@ checkpoint 资源采样算法不变。当前完整 Cargo 编译在限时探测�
 要求完整普通 CI 20/20、PAKE 4/4、相关原生 benchmark 实际三 checkpoint
 及两 paired import 记录全部通过并核对原始证据，再执行 Rebase 与
 主线独立复验。本轮保持 v0.14.1，不创建 Tag、Release 或发布 crate。
+
+## 5. 实际原生基准与合并后验收（2026-12-11）
+
+首次候选编译失败，原因是 sender_import 格式字符串缺少导入预算参数。
+修订 head a29f5a15ff409ef7051f718bef455398f13c518f 补齐该参数，
+并保留新编号计划。候选常规 CI 48732862132 20/20、PAKE
+48732860157 4/4、原生基准 48732860143 通过。
+
+Windows Server 2025 x86_64 MSVC、Rust 1.100.1，实际 PR checkout 为
+a16022395c8c7929c48980eafaf41d1690cbe519，Git Tree
+3da166915116a3e4f0133234afe1e85a89be2be5 与候选一致。
+[原始工件 16496147661](https://github.com/bruceblink/sendmer/actions/runs/48732860143/artifacts/16496147661)：
+ZIP SHA-256 795235b11a795ff567a79c8d961103b7ea5d7ab4fed78d8c5e5f0ce446b73689；
+report SHA-256 8018f04c8439bbe7e34c8ad0e3e20e0d36352efe385615b9e46faaf4399e4e16。
+原始构建/五组测试日志长度、SHA-256、实际 workload 与通过记录已核对。
+
+旧检查点三组平均时间：1 MiB 7.365 ms、1 GiB 6.236 ms、十万相同
+内容逻辑条目 571.611 ms。实际配对文件导入为两组各 1000 个 64 字节
+文件、无导入预算覆盖：
+
+| 指标 | repeated-v1 | unique-v1 |
+| --- | ---: | ---: |
+| 不同 payload 数量 | 1 | 1000 |
+| setup ms | 635.072 | 932.275 |
+| CPU ms | 1156.250 | 1328.125 |
+| 峰值工作集字节 | 35356672 | 36175872 |
+| 校验后 store 逻辑字节 | 1112815 | 1112815 |
+| verify ms | 304.821 | 985.465 |
+| close ms | 82.526 | 826.210 |
+
+这是一组原生配对观测，不代表统计性能排名、实际磁盘分配或十万独立
+文件实测。保留检查点和新导入的不同契约。详细证据见
+[候选资源记录](https://github.com/bruceblink/sendmer/pull/56#issuecomment-7612945560)。
+
+Rebase main 18a8d5f8c1514b6e0e1456d0b2fdc2902a2d55fa 的 Git Tree
+与候选一致，独立常规 CI 48733953243 20/20、PAKE 48733953096 4/4。
+[最终验收](https://github.com/bruceblink/sendmer/pull/56#issuecomment-7615463594)。
+P13.1-IndependentImport 已退出，保持 v0.14.1，不创建新发行。

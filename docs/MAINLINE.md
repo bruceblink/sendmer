@@ -7,7 +7,7 @@
 ## 0. 当前执行状态
 
 - 正式版本、已验收主线及已完成能力：[01 项目基线与架构](plan/01-project-baseline.md)。
-- **当前唯一开发任务：P13.1-IndependentImport，[PR #56](https://github.com/bruceblink/sendmer/pull/56)。** 先修复编译错误并完成原生资源基准，再进入下一阶段。详细阻塞、验证门禁及退出条件见 [04 性能与资源收尾](plan/04-performance-and-resources.md)。
+- **当前唯一开发任务：A13.1-A 局域网发现公告参考契约。** P13.1-IndependentImport 已完成候选、原生基准及合并后主线验收；见 [04 性能与资源收尾](plan/04-performance-and-resources.md)。进入 [05 局域网发现](plan/05-local-discovery.md)，先验收有界编解码与安全边界，再进入实际 IPv4 multicast；不提前启动生产网络服务。
 - S14.1、R13.1-DualPath 已验收；E13.1 单普通文件邀请已发布。保留回归门禁，不重新启动已完成的阶段。实体设备、物理网络及断电实验不阻塞一般研发，未执行不等于通过。
 
 ## 1. 计划文件与阅读顺序
@@ -17,8 +17,8 @@
 | 01 | [01-project-baseline.md](plan/01-project-baseline.md) | 当前版本、产品边界、架构、已验收能力 |
 | 02 | [02-core-contracts.md](plan/02-core-contracts.md) | 现有核心接口、安全、事件与恢复契约 |
 | 03 | [03-quality-and-release.md](plan/03-quality-and-release.md) | 统一工程验收、合并与发布规则 |
-| 04 | [04-performance-and-resources.md](plan/04-performance-and-resources.md) | 当前：P13.1 性能与资源收尾 |
-| 05 | [05-local-discovery.md](plan/05-local-discovery.md) | 下一阶段：A13.1 / D13.1 局域网发现 |
+| 04 | [04-performance-and-resources.md](plan/04-performance-and-resources.md) | 已验收：P13.1 性能与资源收尾 |
+| 05 | [05-local-discovery.md](plan/05-local-discovery.md) | 当前：A13.1 / D13.1 局域网发现 |
 | 06 | [06-secure-invitation-extension.md](plan/06-secure-invitation-extension.md) | E13.2 目录安全邀请 |
 | 07 | [07-text-and-batch-input.md](plan/07-text-and-batch-input.md) | T13.1 文本、链接与批量输入 |
 | 08 | [08-interoperability-and-mobile.md](plan/08-interoperability-and-mobile.md) | I13.1 接入、互通与移动端评估 |
