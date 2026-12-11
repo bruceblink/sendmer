@@ -11,6 +11,9 @@ on:
       - 'tests/recovery-benchmark-runner.py'
       - 'src/core/receive_cache/snapshot/tests.rs'
       - 'src/core/receive_cache/snapshot.rs'
+      - 'src/core/test_resources.rs'
+      - 'src/core/sender/tests/import_scale.rs'
+      - 'src/core/sender/tests/import_scale/**'
 
 permissions:
   contents: read
@@ -40,10 +43,10 @@ jobs:
           python-version: "3.13"
       - name: Validate the benchmark evidence runner
         run: python -B tests/recovery-benchmark-runner.py
-      - name: Run three actual native workloads
+      - name: Run three checkpoint workloads and paired native import smoke
         shell: pwsh
         run: |
-          python -B scripts/run-recovery-benchmark.py "$env:RUNNER_TEMP/sendmer-recovery-benchmark" --profile baseline --expected-host x86_64-pc-windows-msvc
+          python -B scripts/run-recovery-benchmark.py "$env:RUNNER_TEMP/sendmer-recovery-benchmark" --profile baseline --include-import-smoke --expected-host x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload raw logs and verified resource samples
         if: always()

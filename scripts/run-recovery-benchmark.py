@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run the real ignored P13.1 checkpoint benchmark in fresh native test processes.
 
-The baseline reuses the published workload sizes, with a corrected Collection
-layout (including metadata). The result is not network throughput, a unique-file
-import benchmark, or a power-loss durability test.
+The checkpoint baseline retains the published identical-content workloads.
+Optional paired sender imports use real independent filesystem files and a
+separate evidence contract. Neither measures network throughput or power-loss
+durability.
 """
 
 from __future__ import annotations
@@ -21,6 +22,21 @@ import sys
 
 TEST_NAME = "core::receive_cache::snapshot::tests::recovery_checkpoint_resource_baseline"
 CONTRACT = "complete-collection-layout-v2"
+IMPORT_TEST_NAME = "core::sender::tests::import_scale::sender_import_resource_baseline"
+IMPORT_CONTRACT = "filesystem-collection-content-v1"
+IMPORT_SMOKE = tuple(
+    {"id": f"import-{pattern}", "pattern": pattern, "files": 1000, "file_bytes": 64}
+    for pattern in ("repeated-v1", "unique-v1")
+)
+IMPORT_SCOPE = {
+    "setup": "actual sender setup, including filesystem import and router initialization; fixture generation excluded",
+    "cpu": "process CPU delta during sender setup",
+    "rss": "process lifetime peak at setup return, including fixture preparation; separate process per case",
+    "disk": "logical store file lengths after sync and content verification; not allocated blocks or peak disk",
+    "verification": "read real collection and every distinct blob, compare names, lengths, hashes and completeness",
+    "cleanup": "checked sender close and absence of owned store; not power-loss durability",
+}
+
 MIB = 1024 * 1024
 BASELINE = (
     {"id": "single-1mib", "files": 1, "file_bytes": MIB, "iterations": 2},
@@ -194,6 +210,77 @@ def run_case(executable, root, output, workload):
     return result
 
 
+def parse_import_metrics(log, workload):
+    if len(re.findall(r"(?m)^running 1 test\s*$", log)) != 1 or len(re.findall(
+        r"(?m)^test result: ok\. 1 passed; 0 failed; 0 ignored;", log
+    )) != 1:
+        raise ValueError("Expected one passing exact import benchmark")
+    records = re.findall(r"(?m)\bsender_import (pattern=[^\r\n]+)$", log)
+    if len(records) != 1:
+        raise ValueError("Expected exactly one import metrics record")
+    fields = {}
+    for field in records[0].split():
+        key, sep, value = field.partition("=")
+        if not sep or key in fields:
+            raise ValueError("Malformed or duplicate import metric")
+        fields[key] = value
+    integers = ("files", "file_bytes", "distinct_payloads", "logical_payload_bytes",
+                "setup_peak_rss_bytes", "verified_store_bytes")
+    timings = ("setup_ms", "setup_cpu_ms", "verify_ms", "close_ms")
+    if set(fields) != set(integers + timings + ("pattern", "import_budget_bytes")):
+        raise ValueError("Unexpected import metrics schema")
+    if fields["pattern"] != workload["pattern"] or fields["import_budget_bytes"] != "None":
+        raise ValueError("Import pattern or budget differs from request")
+    result = {"pattern": fields["pattern"], "import_budget_bytes": None}
+    for key in integers:
+        if not re.fullmatch(r"[0-9]+", fields[key]):
+            raise ValueError(f"Invalid import integer: {key}")
+        result[key] = int(fields[key])
+    for key in timings:
+        value = float(fields[key])
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid import timing: {key}")
+        result[key] = value
+    expected = {"files": workload["files"], "file_bytes": workload["file_bytes"],
+                "distinct_payloads": workload["files"] if workload["pattern"] == "unique-v1" else 1,
+                "logical_payload_bytes": workload["files"] * workload["file_bytes"]}
+    if any(result[key] != value for key, value in expected.items()):
+        raise ValueError("Actual import workload differs from request")
+    if min(result["setup_peak_rss_bytes"], result["verified_store_bytes"]) <= 0:
+        raise ValueError("Required import resource sample missing")
+    return result
+
+
+def import_workload_env(workload):
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("SENDMER_BENCH_IMPORT_")}
+    env.update({
+        "SENDMER_BENCH_IMPORT_FILES": str(workload["files"]),
+        "SENDMER_BENCH_IMPORT_FILE_BYTES": str(workload["file_bytes"]),
+        "SENDMER_BENCH_IMPORT_PATTERN": workload["pattern"],
+        "CARGO_TERM_COLOR": "never",
+    })
+    return env
+
+
+def run_import_case(executable, root, output, workload):
+    command = [str(executable), IMPORT_TEST_NAME, "--exact", "--ignored",
+               "--nocapture", "--test-threads=1"]
+    log = output / (workload["id"] + ".log")
+    code = run_logged(command, root, log, 300, import_workload_env(workload))
+    result = {"workload": workload, "status": "failed", "log": evidence(log, code)}
+    if code != 0:
+        result["error"] = "benchmark timed out" if code is None else f"test process exited {code}"
+        return result
+    try:
+        result["metrics"] = parse_import_metrics(read_text(log), workload)
+    except (ValueError, OverflowError) as error:
+        result["error"] = str(error)
+        return result
+    result["status"] = "passed"
+    return result
+
+
 def save_report(output, report):
     temporary = output / "report.json.tmp"
     temporary.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -204,6 +291,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Fresh evidence directory, outside the repository")
     parser.add_argument("--profile", choices=("smoke", "baseline"), default="baseline")
+    parser.add_argument("--include-import-smoke", action="store_true",
+                        help="Also measure paired real 1000-file imports in independent test processes")
     parser.add_argument("--expected-host", help="Required exact rustc host, e.g. x86_64-pc-windows-msvc")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -214,6 +303,9 @@ def main():
     workloads = BASELINE if args.profile == "baseline" else SMOKE
     report = {"schema_version": 1, "benchmark_contract": CONTRACT, "profile": args.profile,
               "scope": SCOPE, "status": "failed", "workloads": workloads, "cases": []}
+    if args.include_import_smoke:
+        report["sender_import"] = {"benchmark_contract": IMPORT_CONTRACT, "scope": IMPORT_SCOPE,
+                                   "workloads": IMPORT_SMOKE, "cases": []}
     save_report(output, report)
     try:
         report["provenance"] = provenance(root, args.expected_host)
@@ -242,12 +334,23 @@ def main():
             report["cases"].append(result)
             save_report(output, report)
             print(json.dumps(result, allow_nan=False), flush=True)
+        if args.include_import_smoke:
+            for workload in IMPORT_SMOKE:
+                result = run_import_case(executable, root, output, workload)
+                report["sender_import"]["cases"].append(result)
+                save_report(output, report)
+                print(json.dumps(result, allow_nan=False), flush=True)
         initial = report["provenance"]
         if (capture(["git", "rev-parse", "HEAD"], root) != initial["commit"]
                 or capture(["git", "rev-parse", "HEAD^{tree}"], root) != initial["tree"]
                 or (initial["working_tree_clean"] and capture(["git", "status", "--porcelain"], root))):
             raise RuntimeError("Source identity or clean working tree changed during measurement")
-        if len(report["cases"]) == len(workloads) and all(case["status"] == "passed" for case in report["cases"]):
+        checkpoints_ok = len(report["cases"]) == len(workloads) and all(
+            case["status"] == "passed" for case in report["cases"])
+        imports = report.get("sender_import", {}).get("cases", [])
+        imports_ok = not args.include_import_smoke or (
+            len(imports) == len(IMPORT_SMOKE) and all(case["status"] == "passed" for case in imports))
+        if checkpoints_ok and imports_ok:
             report["status"] = "passed"
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         report["error"] = str(error)

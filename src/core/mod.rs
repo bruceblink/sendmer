@@ -14,6 +14,8 @@ pub mod results;
 pub mod sender;
 mod shutdown;
 mod storage;
+#[cfg(test)]
+mod test_resources;
 mod transport;
 pub use transport::endpoint_secret;
 pub mod types;

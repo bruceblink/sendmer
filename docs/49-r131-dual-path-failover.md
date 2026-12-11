@@ -1,6 +1,6 @@
 # R13.1-DualPath：隔离双链路路由切换验收
 
-状态：候选；拓扑自检通过，当前正式 CLI 的第三项真实网络场景待准确候选 CI。
+状态：已验收并合并，实际主线独立 CI 全部通过。
 
 基线为已验收 main f38f05d9dfea4ff1f04d117acb3f0f5b8e914183，
 Git Tree 5de249bb15bf3a298a6e6f92321bd0634b00e367。
@@ -84,3 +84,24 @@ lo、spr0 保持不变。这只证明拓扑和计数机制，不是当前 CLI �
 本切片不创建新版本、Tag、Release 或 crate 发布。完整 CI 及实际
 DATA_PATH_FAILOVER 日志通过、代码审查和合并后主线复验均完成后，
 才能将候选标为通过。
+
+## 5. 候选及合并后实际验收（2026-12-11）
+
+[PR #55](https://github.com/bruceblink/sendmer/pull/55) 候选
+b13b648f774880ccd226519816225e6be4900fa7 的普通 CI 48708974809
+20/20、PAKE CI 48708974843 4/4。Linux GNU stable job
+149727191741 实际完成原两个网络场景和新的 DualPath 场景。
+DualPath 切换前已验证 1016356 字节，主链路切断后双向转发量为零，
+备用发送/反向增量分别为 3343758/52873 字节，原控制增量 (73,0)，
+切换开始至两端结算 6191 ms。完整文件、签名及资源断言通过。
+
+Rebase 合并 main 4e945767595e5347fd8662012b8b8abaefeff946，
+Sprite 实测 Git Tree 552e0c33e5ced6853b8510806df547cf61fd38ac
+与候选一致。[主线常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48719763547)
+20/20、[主线 PAKE](https://github.com/bruceblink/sendmer/actions/runs/48719763566) 4/4。
+[主线实际网络 job](https://github.com/bruceblink/sendmer/actions/runs/48719763547/job/149763025131)
+三个场景再次全部通过。DualPath 切换前已验证 1049123 字节，
+主链路切断后双向转发零字节，备用发送/反向增量 3306598/48619 字节，
+控制增量 (73,0)，结算 6125 ms。两轮源内容 SHA-256 均为
+cae5b4e6ffb4b8ebd64d3ac825e7520b11bc905f2ff3de0655599f2afa4fb5ce。
+正式切片验收完成；物理网络切换、真实双设备及断电仍未执行。
