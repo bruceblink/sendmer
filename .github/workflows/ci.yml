@@ -167,6 +167,16 @@ jobs:
             cargo test --locked --all-features --lib core::receiver::tests::a::cancelled_legacy_export_cleans_staging_after_store_shutdown -- --exact
             cargo test --locked --all-features --lib core::receiver::tests::b::cancelled_manifest_export_cleans_staging_after_store_shutdown -- --exact
           done
+      - name: Repeat revoked-ticket receive on Windows MSVC beta
+        if: matrix.target.toolchain == 'x86_64-pc-windows-msvc' && matrix.channel == 'beta'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            echo "Revoked ticket receive attempt $attempt/5"
+            cargo test --locked --all-features --lib core::results::tests::send_handle_cancel_revokes_ticket_for_later_receives -- --exact --nocapture
+          done
       - name: Native missing-range recovery evidence
         if: matrix.channel == 'stable'
         run: cargo test --locked --all-features --test cli recovery_ranges::persistent_receive_cache_proves_actual_missing_range_request -- --exact --nocapture

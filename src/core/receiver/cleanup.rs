@@ -35,6 +35,14 @@ pub(super) async fn cleanup_failed_receive_strict(
     combine_cleanup_results(shutdown, storage)
 }
 
+#[cfg_attr(
+    test,
+    tracing::instrument(
+        name = "receive_failure_cleanup",
+        target = "sendmer::revocation_regression",
+        skip_all
+    )
+)]
 async fn cleanup_failed_receive_parts(
     context: &mut ReceiveContext,
     terminal: RecoveryTerminalState,

@@ -210,6 +210,14 @@ async fn receive_internal(
     Ok(result)
 }
 
+#[cfg_attr(
+    test,
+    tracing::instrument(
+        name = "receive_prepare",
+        target = "sendmer::revocation_regression",
+        skip_all
+    )
+)]
 async fn prepare_receive_context(
     ticket_str: &str,
     options: &ReceiveOptions,

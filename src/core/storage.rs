@@ -19,6 +19,14 @@ pub fn unique_temp_dir(prefix: &str) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg_attr(
+    test,
+    tracing::instrument(
+        name = "load_store",
+        target = "sendmer::revocation_regression",
+        skip_all
+    )
+)]
 pub async fn load_fs_store(path: &Path) -> anyhow::Result<FsStore> {
     tokio::fs::create_dir_all(path).await?;
     FsStore::load(path)
