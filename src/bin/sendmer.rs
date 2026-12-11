@@ -20,6 +20,7 @@ mod cli_update;
 // API. Shared code is compiled once for this binary, without a package cycle.
 #[cfg(feature = "invitation")]
 #[path = "../../shared/invitation/adapter/directory_summary.rs"]
+#[allow(dead_code)]
 mod directory_summary;
 #[cfg(feature = "invitation")]
 #[path = "../../shared/invitation/adapter/mod.rs"]
