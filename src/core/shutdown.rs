@@ -11,6 +11,7 @@ use std::time::Duration;
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 在固定期限内执行关闭操作，并保留底层错误上下文。
+#[cfg_attr(test, tracing::instrument(name = "resource_shutdown", target = "sendmer::revocation_regression", skip_all, fields(operation = label)))]
 pub async fn with_shutdown_deadline<T, F>(label: &'static str, future: F) -> anyhow::Result<T>
 where
     F: Future<Output = anyhow::Result<T>>,

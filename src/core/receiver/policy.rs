@@ -22,6 +22,7 @@ pub(super) fn download_backoff(
 ///
 /// The caller decides which retry loop handles the returned error, so timeouts
 /// reuse the same cleanup and retry behavior as connection or protocol failures.
+#[cfg_attr(test, tracing::instrument(name = "receive_phase", target = "sendmer::revocation_regression", skip_all, fields(phase = ?transfer_phase, operation = phase, deadline_ms = ?timeout.map(|value| value.as_millis()))))]
 pub(super) async fn await_receive_phase<T, F>(
     timeout: Option<Duration>,
     transfer_phase: TransferPhase,

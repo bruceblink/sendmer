@@ -176,6 +176,14 @@ impl DownloadPlan {
     }
 }
 
+#[cfg_attr(
+    test,
+    tracing::instrument(
+        name = "receive_environment",
+        target = "sendmer::revocation_regression",
+        skip_all
+    )
+)]
 async fn prepare_env(
     ticket: &BlobTicket,
     options: &ReceiveOptions,
