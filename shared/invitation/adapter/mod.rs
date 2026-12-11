@@ -9,6 +9,7 @@ pub mod admission;
 pub mod bootstrap;
 pub mod control;
 mod crypto;
+pub mod directory_summary;
 mod entropy;
 #[path = "../lifecycle/mod.rs"]
 mod lifecycle;
