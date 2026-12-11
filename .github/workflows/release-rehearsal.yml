@@ -42,7 +42,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        startsWith(github.head_ref, 'release/')) ||
       (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -83,7 +83,7 @@ jobs:
   crate-dry-run:
     name: Crate package and publish dry-run
     needs: context
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -113,9 +113,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: aarch64-unknown-linux-musl
             use_cross: true
           - os: macos-15
@@ -303,7 +303,7 @@ jobs:
     name: No-publication rehearsal result
     if: ${{ !cancelled() && needs.context.result != 'skipped' }}
     needs: [context, crate-dry-run, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Require every rehearsal job to succeed
         env:

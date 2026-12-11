@@ -10,11 +10,12 @@ from pathlib import Path
 import re
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "0" * 40
-VERSION = "v0.14.0"
+VERSION = "v" + tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 TARGETS = {
     "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
     "aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu",
@@ -24,7 +25,16 @@ TARGETS = {
 def workflow_contract():
     release = (ROOT / ".github/workflows/release.yml").read_text()
     rehearsal = (ROOT / ".github/workflows/release-rehearsal.yml").read_text()
-    assert set(re.findall(r"^            target: (\S+)$", rehearsal, re.M)) == TARGETS
+    matrix_pattern = r"^          - os: (\S+)\n            target: (\S+)$"
+    formal_matrix = re.findall(matrix_pattern, release, re.M)
+    rehearsal_matrix = re.findall(matrix_pattern, rehearsal, re.M)
+    assert {target for _, target in rehearsal_matrix} == TARGETS
+    assert len(formal_matrix) == len(rehearsal_matrix) == len(TARGETS)
+    assert formal_matrix == rehearsal_matrix, "rehearsal runner matrix diverged from formal release"
+    gate = release[release.index("  quality-gate:"):release.index("  create-release:")]
+    for command in ("bash tests/release-version.sh", "bash tests/release-assets.sh",
+                    "python3 -B tests/release-notes.py", "python3 -B tests/release-rehearsal.py"):
+        assert command in gate, f"formal quality gate omitted {command}"
     start = release.index("      - name: Build binary\n", release.index("  build-release:"))
     end = release.index("      - name: Install Cosign\n", start)
     expected = release[start:end].replace("needs.create-release.outputs.release_version",
