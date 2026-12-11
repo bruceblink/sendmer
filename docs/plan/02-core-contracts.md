@@ -1,0 +1,83 @@
+# 02 核心接口与安全契约
+
+## 4.1 生命周期、取消与资源所有权
+
+- `SendHandle` 是发送会话的 opaque 所有者，负责 `status`、`cancel` 和 `close`；兼容用旧 API
+  不应成为新消费者的首选。
+- `SendHandle::cancel` 是主动撤销：它先唤醒并停止 provider，再关闭 router，因此旧 Ticket
+  只在 router 存活期间有效；Ticket 是 bearer capability，不代表账号、持久 ACL 或撤销列表。
+- sender 关闭时依次停止 router/progress/store，释放文件句柄后再删除临时目录。生产邀请使用 checked close/cancel，要求实际资源结算和目录删除均成功；保持旧直接 Ticket close/cancel 兼容语义。参见 [严格结算](../45-invitation-checked-settlement.md)。
+- receive 取消、失败和成功都必须有单一终态；清理失败保留原始业务错误并附加清理上下文。
+- 单个接收方完成或中止不会终止整个 sender 会话，CLI 默认持续共享到用户主动停止。
+
+## 4.2 接收、路径和数据完整性
+
+- 下载阶段在同一次 receive 中复用已验证范围，并按策略重连；连接、元数据和下载空闲超时均
+  可配置，未配置时保持底层默认行为。
+- 导出先写入输出目录内的 staging，确认全部 `Done` 后再提交最终根；流提前结束视为失败。
+- 冲突策略固定为 `fail`：已有文件、目录或符号链接不覆盖、不合并、不自动重命名。
+- 导出提交使用平台 no-replace 原语；路径 traversal、绝对路径、symlink 逃逸和多顶层根均拒绝。
+- Legacy Collection 只表示常规文件。空目录、空子目录和符号链接在 Legacy 发送端明确拒绝，不静默丢失。显式启用 TM1 可表示空目录及可移植元数据；符号链接和特殊文件仍按现有安全规则拒绝。参见 [TM1 设计](../V0_10_MANIFEST_DESIGN.md) 和 [当前用户契约](../../README_ZH.md)。
+
+## 4.3 上传速率上限
+
+- `SendOptions::max_upload_rate_bytes_per_sec` 和 CLI `--max-upload-rate` 接受非零 bytes/s；未设置
+  表示不启用 throttle 路径。
+- provider 的 throttle 事件按实际 chunk `size` 在一个共享时间线中调度，所有接收方共享同一
+  sender 总上限。
+- 限速只覆盖文件 payload，不承诺包含 Bao、QUIC 或 relay 开销；拥塞、磁盘和对端速度可以让
+  实际吞吐低于配置值。
+- 本版本不提供每个 peer 独立配额、运行中动态调速或接收端 sleep 限速。
+
+## 4.4 事件信封与结构化错误
+
+事件 schema `1` 的稳定字段如下：
+
+| 字段 | 规则 |
+| --- | --- |
+| `schema_version` | 固定为 `1`，它不是 crate 版本 |
+| `session_id` | 独立随机 128 位标识，不从 ticket、hash 或网络身份派生 |
+| `sequence` | 每个会话从 `1` 严格递增，消费者以它判断顺序 |
+| `timestamp_ms` | Unix epoch 毫秒，仅用于展示和跨进程关联 |
+| `role` | `sender` 或 `receiver`，同一会话固定为首条事件的角色 |
+| `phase` | `preparing`、`connecting`、`metadata`、`transferring`、`exporting`、`finalizing` |
+| `event` | `started`、`progress`、`file_names` 或唯一终态 |
+
+`completed`、`failed`、`cancelled` 三种终态互斥且只发出一次。公开错误码包括
+`invalid_input`、`connection_failed`、`timeout`、`remote_rejected`、`transfer_interrupted`、
+`target_conflict`、`filesystem` 和 `internal`。事件不得包含完整 ticket、绝对路径、私钥、
+relay token 或底层连接标识。`file_names` 只能携带使用 `/` 分隔的相对逻辑路径；空组件、`.`、
+`..`、绝对路径、Windows 驱动器限定路径（drive-qualified path）和反斜杠名称会在事件发射、
+反序列化或 JSON 序列化前拒绝，拒绝信息不回显原始名称。核心 tracing 的失败与清理诊断只记录
+稳定的阶段、错误类别、重试属性和尝试次数，不记录源路径、输出路径、ticket 或底层连接错误文本；
+发送模式、规模和进度等非敏感运行元数据可以保留。
+
+## 4.5 持久接收缓存
+
+- 未显式配置缓存时使用进程级临时 store，结束后清理；显式启用时按内容 hash 和 blob 格式
+  选择缓存条目。
+- `manifest.json` 只保存布局/schema 版本、缓存键、创建或刷新时间和 TTL；不保存完整 ticket、
+  发送方地址、最终绝对路径或 GUI 历史。
+- 同一条目使用非阻塞排他锁；缓存根维护锁和条目锁遵循固定顺序，进程崩溃后由操作系统
+  释放句柄。
+- 失败、超时或取消后保留已验证数据；后续进程通过 `local().missing()` 请求缺失范围；成功
+  原子导出后删除对应条目。
+- prune 只删除已过期、schema 已知且未被占用的条目；活动、损坏、未知或未来 schema 数据保留。
+- `recovery.json` 是 schema 1 的辅助记录，绑定缓存键、更新时间、传输总字节数和
+  RecoverySnapshot。区间坐标按根 hash sequence、collection metadata、各子 blob 的顺序展开，
+  使用实际缺失 BAO chunk 的补集，末块裁剪至已验证尺寸；processed_bytes 仅是进度记录。
+  旧快照仅在 TTL、角色、键、schema、范围和终态有效且范围仍被当前 store 覆盖时作为可信摘要。
+  恢复请求始终由 iroh store 生成，不根据快照跳过数据。新接收生成新事件会话 ID。
+- 快照最多 1 MiB、8192 个区间；周期检查点约每秒一次，并在重试和终态时刷新。
+  条目锁内同目录临时文件同步后原子替换，Unix 额外同步目录；不保证所有平台断电持久性。
+  不支持的快照 schema 保留至条目正常清理，损坏的受支持快照可重建，快照错误不删除 blob。
+  环境变量 `SENDMER_DISABLE_RECOVERY_SNAPSHOT=1` 禁用快照读写，不禁用持久缓存。
+- 跨进程恢复仍要求有效 ticket；存在缺失数据时需要可重新连接的发送端。已完整缓存可以重新导出，
+  但不提供任意内容的离线下载或永久会话。
+
+
+## 5. 安全邀请边界
+
+已发布 E13.1 仅允许交互式单普通文件，完整指纹通过独立可信渠道核对；六词短口令不替代定位或信任。双方明确批准后交付真实加密 Ticket；显式双方 opt-in 的签名恢复至多一次，绑定原会话、身份、授权和原期限，不提前释放 provider 槽或扩大权限。单独的直接 Ticket/二维码仍是 bearer capability。生产参数、错误脱敏、资源和撤销边界以[安全审查记录](../39-invitation-security-boundaries.md)、[严格结算](../45-invitation-checked-settlement.md)及[发布版用户契约](../../README_ZH.md)为依据。未取得独立第三方审计证据，不宣称已完成外部密码学审计。
+
+[返回主线索引](../MAINLINE.md)
