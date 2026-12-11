@@ -17,6 +17,7 @@ UUID_V4 = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
 HEX_64 = re.compile(r"^[0-9a-f]{64}$")
+DIRECTORY_SUMMARY_BYTES = 99
 
 
 def read_fixture(name: str) -> dict[str, object]:
@@ -31,6 +32,41 @@ def compact_size(value: dict[str, object]) -> int:
     """按网络传输形式估算 JSON 字节数，不依赖格式化空白。"""
     encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     return len(encoded.encode("utf-8"))
+
+
+def encode_directory_summary(value: dict[str, object]) -> bytes:
+    """Encode the E13.2-B candidate without changing the production protocol."""
+    fields = (
+        "schema_version",
+        "manifest_schema_version",
+        "root_kind",
+        "entry_count",
+        "file_count",
+        "total_size_bytes",
+        "manifest_bytes",
+        "manifest_digest",
+        "payload_root_digest",
+    )
+    assert set(value) == set(fields)
+    assert value["schema_version"] == 1
+    assert value["manifest_schema_version"] == 1
+    assert value["root_kind"] == "directory"
+    integers = [
+        value["entry_count"],
+        value["file_count"],
+        value["total_size_bytes"],
+        value["manifest_bytes"],
+    ]
+    assert all(isinstance(item, int) and 0 <= item < 2**64 for item in integers)
+    assert HEX_64.fullmatch(str(value["manifest_digest"]))
+    assert HEX_64.fullmatch(str(value["payload_root_digest"]))
+    encoded = bytearray([1, 1, 2])
+    for item in integers:
+        encoded.extend(item.to_bytes(8, "big"))
+    encoded.extend(bytes.fromhex(str(value["manifest_digest"])))
+    encoded.extend(bytes.fromhex(str(value["payload_root_digest"])))
+    assert len(encoded) == DIRECTORY_SUMMARY_BYTES
+    return bytes(encoded)
 
 
 def check_common(value: dict[str, object]) -> None:
@@ -48,6 +84,7 @@ def main() -> None:
     ticket_payload = read_fixture("invitation_ticket_payload_v1.json")
     fingerprint_vector = read_fixture("invitation_fingerprint_vector_v1.json")
     summary = read_fixture("invitation_summary_v1.json")
+    directory_summary = read_fixture("directory_summary_candidate_v1.json")
 
     check_common(discovery)
     check_common(qr)
@@ -74,6 +111,11 @@ def main() -> None:
     fields = {"schema_version", "root_kind", "file_count", "total_size_bytes", "content_hash"}
     assert set(summary) == fields
     assert summary == {field: ticket_payload[field] for field in fields}
+
+    encoded = encode_directory_summary(directory_summary)
+    changed = dict(directory_summary)
+    changed["total_size_bytes"] += 1
+    assert encode_directory_summary(changed) != encoded
 
     assert fingerprint_vector["schema_version"] == 1
     assert fingerprint_vector["domain"] == "sendmer/invitation-fingerprint/v1"
