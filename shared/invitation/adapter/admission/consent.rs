@@ -14,6 +14,7 @@ use pakery_crypto::Sha256Hash;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const SUMMARY_BYTES: usize = 50;
+pub const DIRECTORY_SUMMARY_BYTES: usize = 99;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileSummary {
@@ -49,6 +50,81 @@ impl FileSummary {
     }
 
     fn digest(self) -> [u8; 32] {
+        Sha256Hash::digest(&self.encode())
+            .try_into()
+            .expect("SHA-256 size")
+    }
+}
+
+/// 目录邀请使用的固定长度摘要。字段全部来自已验证的 TM1 清单和 Core 根身份。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectorySummary {
+    pub entry_count: u64,
+    pub file_count: u64,
+    pub total_size_bytes: u64,
+    pub manifest_bytes: u64,
+    pub manifest_digest: [u8; 32],
+    pub payload_root_digest: [u8; 32],
+}
+
+impl DirectorySummary {
+    pub fn encode(self) -> [u8; DIRECTORY_SUMMARY_BYTES] {
+        let mut output = [0_u8; DIRECTORY_SUMMARY_BYTES];
+        output[..3].copy_from_slice(&[1, 1, 2]);
+        for (index, value) in [
+            self.entry_count,
+            self.file_count,
+            self.total_size_bytes,
+            self.manifest_bytes,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let start = 3 + index * 8;
+            output[start..start + 8].copy_from_slice(&value.to_be_bytes());
+        }
+        output[35..67].copy_from_slice(&self.manifest_digest);
+        output[67..].copy_from_slice(&self.payload_root_digest);
+        output
+    }
+
+    /// 按接收端配额解码目录摘要，所有超限输入都在网络副作用前拒绝。
+    pub fn decode(
+        bytes: &[u8],
+        max_entries: u64,
+        max_files: u64,
+        max_total_size_bytes: u64,
+        max_manifest_bytes: u64,
+    ) -> Result<Self, AdmissionError> {
+        if bytes.len() != DIRECTORY_SUMMARY_BYTES || bytes[..3] != [1, 1, 2] {
+            return Err(Error::Summary.into());
+        }
+        let entry_count = u64::from_be_bytes(bytes[3..11].try_into().map_err(|_| Error::Summary)?);
+        let file_count = u64::from_be_bytes(bytes[11..19].try_into().map_err(|_| Error::Summary)?);
+        let total_size_bytes =
+            u64::from_be_bytes(bytes[19..27].try_into().map_err(|_| Error::Summary)?);
+        let manifest_bytes =
+            u64::from_be_bytes(bytes[27..35].try_into().map_err(|_| Error::Summary)?);
+        if file_count > entry_count
+            || entry_count > max_entries
+            || file_count > max_files
+            || total_size_bytes > max_total_size_bytes
+            || manifest_bytes > max_manifest_bytes
+        {
+            return Err(Error::Summary.into());
+        }
+        Ok(Self {
+            entry_count,
+            file_count,
+            total_size_bytes,
+            manifest_bytes,
+            manifest_digest: bytes[35..67].try_into().map_err(|_| Error::Summary)?,
+            payload_root_digest: bytes[67..].try_into().map_err(|_| Error::Summary)?,
+        })
+    }
+
+    /// 返回完整 99 字节摘要的 SHA-256，用于双方批准和 Ticket 绑定。
+    pub fn digest(self) -> [u8; 32] {
         Sha256Hash::digest(&self.encode())
             .try_into()
             .expect("SHA-256 size")

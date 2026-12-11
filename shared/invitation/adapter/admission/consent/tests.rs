@@ -7,6 +7,15 @@ const SUMMARY: FileSummary = FileSummary {
     root_hash: [42; 32],
 };
 
+const DIRECTORY: DirectorySummary = DirectorySummary {
+    entry_count: 3,
+    file_count: 2,
+    total_size_bytes: 100,
+    manifest_bytes: 50,
+    manifest_digest: [7; 32],
+    payload_root_digest: [8; 32],
+};
+
 fn authenticate<'a>(p: &'a PublishedInvitation<'_>) -> (Authenticated<'a>, ReceiverAuthenticated) {
     let receiver = PinnedOffer::parse(&p.offer().encode(), &p.offer().fingerprint(), 0)
         .unwrap()
@@ -164,6 +173,43 @@ fn malformed_summary_and_receiver_local_limit_are_fail_closed() {
     }
     assert_eq!(
         FileSummary::decode(&bytes[..49], SUMMARY.size),
+        Err(Error::Summary.into())
+    );
+}
+
+/// 目录摘要的固定格式和每项本地配额都必须在确认前校验。
+#[test]
+fn directory_summary_encoding_and_limits_fail_closed() {
+    let bytes = DIRECTORY.encode();
+    assert_eq!(bytes.len(), DIRECTORY_SUMMARY_BYTES);
+    assert_eq!(
+        DirectorySummary::decode(&bytes, 3, 2, 100, 50),
+        Ok(DIRECTORY)
+    );
+    assert_eq!(
+        DirectorySummary::decode(&bytes[..DIRECTORY_SUMMARY_BYTES - 1], 3, 2, 100, 50),
+        Err(Error::Summary.into())
+    );
+    for limits in [
+        (2, 2, 100, 50),
+        (3, 1, 100, 50),
+        (3, 2, 99, 50),
+        (3, 2, 100, 49),
+    ] {
+        assert_eq!(
+            DirectorySummary::decode(&bytes, limits.0, limits.1, limits.2, limits.3),
+            Err(Error::Summary.into())
+        );
+    }
+    let mut malformed = bytes;
+    malformed[11..19].copy_from_slice(&4_u64.to_be_bytes());
+    assert_eq!(
+        DirectorySummary::decode(&malformed, 3, 4, 100, 50),
+        Err(Error::Summary.into())
+    );
+    malformed[..3].copy_from_slice(&[1, 1, 3]);
+    assert_eq!(
+        DirectorySummary::decode(&malformed, 3, 2, 100, 50),
         Err(Error::Summary.into())
     );
 }

@@ -1,3 +1,4 @@
+use crate::invitation::admission::consent::{DIRECTORY_SUMMARY_BYTES, DirectorySummary};
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
 use sendmer::{
@@ -5,83 +6,52 @@ use sendmer::{
     manifest::{ManifestEntryKind, TransferManifest},
 };
 
-pub const BYTES: usize = 99;
+pub const BYTES: usize = DIRECTORY_SUMMARY_BYTES;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DirectorySummary {
-    pub entry_count: u64,
-    pub file_count: u64,
-    pub total_size_bytes: u64,
-    pub manifest_bytes: u64,
-    pub manifest_digest: [u8; 32],
-    pub payload_root_digest: [u8; 32],
+/// 从 Core 句柄读取真实 TM1 导入结果，保持摘要与同一次导入一致。
+pub fn from_handle(handle: &SendHandle) -> anyhow::Result<DirectorySummary> {
+    let prepared = handle
+        .manifest_summary()
+        .ok_or_else(|| anyhow::anyhow!("directory summary requires a TM1 manifest"))?;
+    anyhow::ensure!(prepared.root_kind == EntryType::Directory);
+    Ok(DirectorySummary {
+        entry_count: prepared.entry_count,
+        file_count: prepared.file_count,
+        total_size_bytes: prepared.total_size_bytes,
+        manifest_bytes: prepared.manifest_bytes,
+        manifest_digest: prepared.manifest_digest,
+        payload_root_digest: *handle.hash().as_bytes(),
+    })
 }
 
-impl DirectorySummary {
-    /// 从 Core 句柄读取真实 TM1 导入结果，禁止适配器重新扫描目录。
-    pub fn from_handle(handle: &SendHandle) -> anyhow::Result<Self> {
-        let prepared = handle
-            .manifest_summary()
-            .ok_or_else(|| anyhow::anyhow!("directory summary requires a TM1 manifest"))?;
-        anyhow::ensure!(prepared.root_kind == EntryType::Directory);
-        Ok(Self {
-            entry_count: prepared.entry_count,
-            file_count: prepared.file_count,
-            total_size_bytes: prepared.total_size_bytes,
-            manifest_bytes: prepared.manifest_bytes,
-            manifest_digest: prepared.manifest_digest,
-            payload_root_digest: *handle.hash().as_bytes(),
-        })
-    }
-
-    pub fn from_manifest(
-        manifest: &TransferManifest,
-        payload_root_digest: [u8; 32],
-    ) -> anyhow::Result<Self> {
-        anyhow::ensure!(manifest.root.kind == ManifestEntryKind::Directory);
-        let bytes = manifest.to_json_bytes()?;
-        let file_count = manifest
+/// 测试和适配层辅助函数，按已验证的 TM1 清单计算候选摘要。
+pub fn from_manifest(
+    manifest: &TransferManifest,
+    payload_root_digest: [u8; 32],
+) -> anyhow::Result<DirectorySummary> {
+    anyhow::ensure!(manifest.root.kind == ManifestEntryKind::Directory);
+    let bytes = manifest.to_json_bytes()?;
+    let file_count = manifest
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == ManifestEntryKind::File)
+        .count() as u64;
+    Ok(DirectorySummary {
+        entry_count: manifest.entries.len() as u64,
+        file_count,
+        total_size_bytes: manifest
             .entries
             .iter()
-            .filter(|entry| entry.kind == ManifestEntryKind::File)
-            .count() as u64;
-        Ok(Self {
-            entry_count: manifest.entries.len() as u64,
-            file_count,
-            total_size_bytes: manifest
-                .entries
-                .iter()
-                .filter_map(|entry| entry.payload.as_ref())
-                .try_fold(0_u64, |total, payload| {
-                    total
-                        .checked_add(payload.size)
-                        .ok_or_else(|| anyhow::anyhow!("directory payload size overflow"))
-                })?,
-            manifest_bytes: bytes.len() as u64,
-            manifest_digest: Sha256Hash::digest(&bytes).try_into().expect("SHA-256 size"),
-            payload_root_digest,
-        })
-    }
-
-    pub fn encode(self) -> [u8; BYTES] {
-        let mut output = [0_u8; BYTES];
-        output[..3].copy_from_slice(&[1, 1, 2]);
-        for (index, value) in [
-            self.entry_count,
-            self.file_count,
-            self.total_size_bytes,
-            self.manifest_bytes,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let start = 3 + index * 8;
-            output[start..start + 8].copy_from_slice(&value.to_be_bytes());
-        }
-        output[35..67].copy_from_slice(&self.manifest_digest);
-        output[67..].copy_from_slice(&self.payload_root_digest);
-        output
-    }
+            .filter_map(|entry| entry.payload.as_ref())
+            .try_fold(0_u64, |total, payload| {
+                total
+                    .checked_add(payload.size)
+                    .ok_or_else(|| anyhow::anyhow!("directory payload size overflow"))
+            })?,
+        manifest_bytes: bytes.len() as u64,
+        manifest_digest: Sha256Hash::digest(&bytes).try_into().expect("SHA-256 size"),
+        payload_root_digest,
+    })
 }
 
 #[cfg(test)]
@@ -102,7 +72,7 @@ mod tests {
             },
             entries: vec![],
         };
-        let summary = DirectorySummary::from_manifest(&manifest, [7; 32]).unwrap();
+        let summary = from_manifest(&manifest, [7; 32]).unwrap();
         assert_eq!(summary.entry_count, 0);
         assert_eq!(summary.file_count, 0);
         assert_eq!(summary.total_size_bytes, 0);
@@ -129,7 +99,7 @@ mod tests {
         .await
         .unwrap();
 
-        let summary = DirectorySummary::from_handle(&handle).unwrap();
+        let summary = from_handle(&handle).unwrap();
         assert_eq!(summary.entry_count, 2);
         assert_eq!(summary.file_count, 2);
         assert_eq!(summary.total_size_bytes, 6);
