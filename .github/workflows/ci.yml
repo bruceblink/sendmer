@@ -156,6 +156,17 @@ jobs:
             echo "Parallel CLI regression attempt $attempt/2"
             cargo test --locked --all-features --bin sendmer
           done
+      - name: Repeat export cancellation cleanup on affected nightly platforms
+        if: matrix.channel == 'nightly' && (matrix.target.toolchain == 'aarch64-unknown-linux-gnu' || matrix.target.toolchain == 'x86_64-pc-windows-gnu')
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            echo "Export cancellation cleanup attempt $attempt/5"
+            cargo test --locked --all-features --lib core::receiver::tests::a::cancelled_legacy_export_cleans_staging_after_store_shutdown -- --exact
+            cargo test --locked --all-features --lib core::receiver::tests::b::cancelled_manifest_export_cleans_staging_after_store_shutdown -- --exact
+          done
       - name: Native missing-range recovery evidence
         if: matrix.channel == 'stable'
         run: cargo test --locked --all-features --test cli recovery_ranges::persistent_receive_cache_proves_actual_missing_range_request -- --exact --nocapture

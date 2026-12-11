@@ -19,5 +19,8 @@ use n0_future::StreamExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
+pub(in crate::core) mod export_test_barrier;
+
 include!("export.rs");
 include!("paths.rs");

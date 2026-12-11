@@ -499,6 +499,10 @@ where
 {
     let mut seen_done = false;
     while let Some(item) = stream.next().await {
+        #[cfg(test)]
+        if !matches!(&item, ExportProgressItem::Error(_)) {
+            export_test_barrier::pause_before_progress().await;
+        }
         match item {
             ExportProgressItem::Size(_) | ExportProgressItem::CopyProgress(_) => {
                 // This library version does not expose export progress to the caller.

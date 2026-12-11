@@ -1,25 +1,10 @@
 use super::super::cleanup::shutdown_receive_store_and_cleanup_staging;
 use crate::core::events::{EventEmitter, Role, TransferEvent, TransferPhase};
+pub(super) use crate::core::filesystem::export_test_barrier::cancel_after_export_progress;
 use crate::core::progress::{ReceiverProgressReporter, TransferEventEmitter};
 use iroh_blobs::Hash;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
-use std::task::{Context, Poll, Waker};
-
-pub(super) fn poll_once_then_drop<F, T>(export: F)
-where
-    F: Future<Output = anyhow::Result<T>>,
-{
-    let mut export = Box::pin(export);
-    let mut task_context = Context::from_waker(Waker::noop());
-
-    assert!(
-        matches!(export.as_mut().poll(&mut task_context), Poll::Pending),
-        "the export should suspend while the real blob store handles its request"
-    );
-    drop(export);
-}
 
 pub(super) fn find_staging_dir(output_dir: &Path) -> PathBuf {
     let mut staging_dirs = std::fs::read_dir(output_dir)
@@ -45,6 +30,11 @@ pub(super) async fn finish_cancelled_export_cleanup(
     output_dir: &Path,
 ) {
     assert!(staging_dir.is_dir(), "staging exists before cancellation");
+    assert_eq!(active_staging_dir.as_deref(), Some(staging_dir));
+    assert!(
+        !output_dir.join("root.bin").exists(),
+        "cancelled export has not committed its root before cleanup"
+    );
     shutdown_receive_store_and_cleanup_staging(db, active_staging_dir)
         .await
         .expect("drain and shut down store before staging cleanup");
