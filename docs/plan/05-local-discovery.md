@@ -15,8 +15,9 @@
 - [x] A13.1-A：确认威胁模型、字段、资源/频率上限、时钟与过期、畸形消息及稳定错误；编解码/负向 fixture 通过。
   - 独立候选参考契约及编解码测试见 [51-a131-discovery-announcement-contract.md](../51-a131-discovery-announcement-contract.md)。沿用原 64 个小写十六进制字符（256 bit）的完整指纹字段，短指纹仅展示；不得以公告自动建立可信 pin。
   - PR #58 候选及合并后主线各 20/20，实际 15×7 项公告测试各通过；[最终验收](https://github.com/bruceblink/sendmer/pull/58#issuecomment-7616109041)。
-- [ ] A13.1-B：IPv4 UDP multicast，按接口显式启停、有界发送/接收，禁止全局扫描或后台静默启动；隔离网络测试。
+- [x] A13.1-B：IPv4 UDP multicast，按接口显式启停、有界发送/接收，禁止全局扫描或后台静默启动；隔离网络测试。
   - 实现、独立锁、真实隔离 socket 证据和验收门禁见 [52-a131-ipv4-multicast-adapter.md](../52-a131-ipv4-multicast-adapter.md)。本阶段仅一个显式 Linux owner/接口；跨接口统一注册、去重、过期、资源预算在 C 处理，其他平台 socket 尚未实现。
+  - 2026-12-11 合并主线 `6b9ea39` 的 CI 运行 `48757960084` 成功。Linux stable job 执行独立 package 格式、Clippy、MSRV 测试和私有网络命名空间 multicast 验收。macOS 本地未运行 Linux namespace 测试，不能替代该远端证据。
 - [ ] A13.1-C：会话内候选注册、去重、自发排除、过期及并发容量边界；不把重复公告当可信授权。
 - [ ] A13.1-D：评估并实现经批准的已知局域网端点 HTTP 注册回退；权限拒绝/不可达时保留手工地址、独立可信指纹、适用 QR 或直接 Ticket 入口。
 - [ ] A13.1-E：接入原 E13.1 受保护邀请，公告短指纹、标签和 LocalSend fingerprint 不能替代独立可信完整指纹、PAKE 和双方确认。保护邀请 QR 与 bearer Ticket QR 保持独立。

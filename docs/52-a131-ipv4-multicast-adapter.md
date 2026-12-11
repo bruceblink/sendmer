@@ -1,5 +1,7 @@
 # A13.1-B：独立 IPv4 UDP multicast 适配器
 
+状态：2026-12-11 已完成主线验收。实现保持独立 `publish = false` package，未接入正式 CLI、自动信任或 Core 传输。
+
 状态：候选，未接入正式 CLI。基线 ffb4ca811bdcebb5b8437d788912ff578b2f5e20，
 Git Tree 4da4f06d788e4036a4c19dce58273573c11fb5e4。
 PR #58 候选及合并后主线各 20/20，A13.1-A 已验收。
@@ -100,3 +102,9 @@ MSRV 实际测试和真实隔离 multicast；不增加普通 CI 矩阵，不删�
 PAKE 与资源基准仍按已有触发范围，不重复无关验证。通过完整适用
 候选 CI、普通审查、Rebase、代码树核对及独立 main 验收后关闭 B，
 进入 C 的候选注册与单调过期。正式 CLI 与发布版本不变。
+
+主线提交 `6b9ea39` 的 GitHub Actions 运行 `48757960084` 已通过质量门、
+独立 package 格式和 Clippy、MSRV 测试及 Linux GNU stable 私有网络命名空间
+multicast 验收。该运行覆盖显式发布、取消、畸形与超大报文、每 owner 接收预算、
+未选接口和清理检查。macOS 本地没有 Linux namespace 权限，因此本地只完成 Rust
+格式、8 项公告契约、独立 package 测试和示例构建，未将本地结果当作隔离网络证据。
