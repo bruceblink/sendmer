@@ -1,6 +1,6 @@
 //! A13.1-A reference-contract acceptance; not a socket or trust test.
 
-#[path = "support/discovery_contract.rs"]
+#[path = "../shared/discovery/announcement.rs"]
 mod discovery_contract;
 
 use discovery_contract::{Announcement, DiscoveryError, MAX_ANNOUNCEMENT_BYTES, MAX_TTL_MS};
@@ -227,5 +227,31 @@ fn expiry_uses_explicit_time_and_bounded_remaining_lifetime() {
     assert!(matches!(
         announcement.encode(EXPIRY),
         Err(DiscoveryError::Expired)
+    ));
+}
+
+#[test]
+fn explicit_public_fields_use_the_same_validation() {
+    let decoded = Announcement::decode(FIXTURE, NOW).unwrap();
+    let explicit = Announcement::new(
+        decoded.invitation_id().to_owned(),
+        decoded.expires_at_ms(),
+        decoded.sender_label().to_owned(),
+        decoded.device_fingerprint().to_owned(),
+        decoded.control_port(),
+        NOW,
+    )
+    .unwrap();
+    assert!(decoded == explicit);
+    assert!(matches!(
+        Announcement::new(
+            decoded.invitation_id().to_owned(),
+            decoded.expires_at_ms(),
+            decoded.sender_label().to_owned(),
+            decoded.device_fingerprint().to_owned(),
+            0,
+            NOW,
+        ),
+        Err(DiscoveryError::InvalidPort)
     ));
 }
