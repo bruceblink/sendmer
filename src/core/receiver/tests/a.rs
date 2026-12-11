@@ -1,7 +1,7 @@
 use super::super::entry::receive_with_events;
 use super::support::{
-    RecordingEmitter, assert_cached_payload, find_staging_dir, finish_cancelled_export_cleanup,
-    poll_once_then_drop,
+    RecordingEmitter, assert_cached_payload, cancel_after_export_progress, find_staging_dir,
+    finish_cancelled_export_cleanup,
 };
 use crate::core::events::{TransferErrorCode, TransferEventData, TransferPhase};
 use crate::core::filesystem::{export_atomically, get_export_path, validate_path_component};
@@ -190,12 +190,13 @@ async fn cancelled_legacy_export_cleans_staging_after_store_shutdown() {
     let collection: Collection = std::iter::once(("root.bin", payload_hash)).collect();
     let mut active_staging_dir = None;
 
-    poll_once_then_drop(export_atomically(
+    cancel_after_export_progress(export_atomically(
         &db,
         collection,
         &output_dir,
         &mut active_staging_dir,
-    ));
+    ))
+    .await;
     let staging_dir = find_staging_dir(&output_dir);
     assert_cached_payload(&db, payload_hash, payload_size as usize, 0x5a).await;
     finish_cancelled_export_cleanup(&mut active_staging_dir, &staging_dir, &db, &output_dir).await;

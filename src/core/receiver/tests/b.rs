@@ -8,7 +8,8 @@ use super::super::limits::{
 };
 #[cfg(feature = "manifest")]
 use super::support::{
-    assert_cached_payload, find_staging_dir, finish_cancelled_export_cleanup, poll_once_then_drop,
+    assert_cached_payload, cancel_after_export_progress, find_staging_dir,
+    finish_cancelled_export_cleanup,
 };
 use crate::core::events::{TransferErrorCode, TransferPhase, classified_transfer_error};
 #[cfg(unix)]
@@ -75,13 +76,14 @@ async fn cancelled_manifest_export_cleans_staging_after_store_shutdown() {
     let collection: Collection = std::iter::once((collection_name, payload_hash)).collect();
     let mut active_staging_dir = None;
 
-    poll_once_then_drop(export_manifest_atomically(
+    cancel_after_export_progress(export_manifest_atomically(
         &db,
         &collection,
         &manifest,
         &output_dir,
         &mut active_staging_dir,
-    ));
+    ))
+    .await;
     let staging_dir = find_staging_dir(&output_dir);
     assert_cached_payload(&db, payload_hash, payload_size as usize, 0xa5).await;
     finish_cancelled_export_cleanup(&mut active_staging_dir, &staging_dir, &db, &output_dir).await;

@@ -29,6 +29,8 @@ second-stalled。Quinn stable_id 仅在连接生命周期内稳定，底层为�
 4. 候选普通 CI 20/20、PAKE 4/4 及合并后主线验收必须通过。
    无上传演练保持仅针对未发布版本，不重新发布或复跑 v0.14.1 正式 Release。
 
+PR #52 已通过候选普通 CI 20/20、PAKE 4/4 并合并，Linux GNU stable 实际复用 provider 键后仍通过原恢复屏障。主线 c132dbe8a25eb811efa2366f0f0a9114c069ed41 的 PAKE 与发布配置通过，普通 CI 48687642309 为 18/20；两个 nightly 平台在导出取消测试的首次 poll 假定失败。追加 S14.1-B：仅在测试构建中使用真实 FsStore 导出进度屏障，保留 Legacy/TM1 取消与 staging 清理断言，并在受影响平台重复验证。完整候选与合并后主线门禁未通过前不关闭 S14.1。
+
 S14.1 验收后再恢复 R13.1/P13.1 未覆盖的真实跨设备和网络切换研究；
 局域网发现、批量/文本、桌面端及互通先按现有设计边界评估，
 不在本切片添加生产功能。详情见 [48-v0141-post-release-stabilization.md](48-v0141-post-release-stabilization.md)。
