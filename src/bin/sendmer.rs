@@ -19,6 +19,9 @@ mod cli_update;
 // This module belongs to the executable crate, not sendmer's published library
 // API. Shared code is compiled once for this binary, without a package cycle.
 #[cfg(feature = "invitation")]
+#[path = "../../shared/invitation/adapter/directory_summary.rs"]
+mod directory_summary;
+#[cfg(feature = "invitation")]
 #[path = "../../shared/invitation/adapter/mod.rs"]
 pub mod invitation;
 #[cfg(feature = "invitation")]
