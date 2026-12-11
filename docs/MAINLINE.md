@@ -33,9 +33,22 @@ PR #52 已通过候选普通 CI 20/20、PAKE 4/4 并合并，Linux GNU stable �
 
 PR #53 的常规 CI 20/20、PAKE 4/4 和两个 nightly 平台导出取消专项 20/20 已通过并合并；main 8d52164024bc60caabaaa7c32f5ba90b209b1901 的真实 Git Tree 与候选一致。主线 PAKE 4/4 与导出取消重复门禁通过，但 Windows MSVC beta 的撤销 Ticket 测试超过原 2 秒总期限。追加 S14.1-C：仅在测试构建记录接收、连接及有序清理阶段的脱敏耗时，增加准确专项重复门禁，不改变任何期限或断言；在取得阶段证据前不判定根因，不提前关闭稳定性阶段。
 
-S14.1 验收后再恢复 R13.1/P13.1 未覆盖的真实跨设备和网络切换研究；
-局域网发现、批量/文本、桌面端及互通先按现有设计边界评估，
-不在本切片添加生产功能。详情见 [48-v0141-post-release-stabilization.md](48-v0141-post-release-stabilization.md)。
+**S14.1 验收完成（2026-12-11）**：PR #54 候选常规 CI 20/20、PAKE 4/4 通过并 Rebase 合并。
+实际 main 为 f38f05d9dfea4ff1f04d117acb3f0f5b8e914183，Git Tree
+5de249bb15bf3a298a6e6f92321bd0634b00e367 与候选一致。合并后常规 CI
+48695925041 20/20、PAKE CI 48695924935 4/4；签名恢复 10/10、完整 CLI
+4/4、Legacy/TM1 导出取消 20/20、撤销 Ticket 5/5。后者实测 0.23–0.72 s，
+未复现历史 2 秒总调用超时。保留全部诊断及门禁，历史超时根因仍未确定。
+详情见 [48-v0141-post-release-stabilization.md](48-v0141-post-release-stabilization.md)。
+
+**当前研发切片 R13.1-DualPath（2026-12-11）**：基于现有独立 Linux namespace QUIC
+故障验收，新增传输中创建备用 veth 并切换路由的真实实验。保留原地址、Ticket、
+两端进程及控制 TCP，不允许因切换产生新的 Core attempt 或 signed resume；
+实际切断主链路后备用链路必须承载可测量的双向流量，核对签名回执、原始内容、
+缓存与资源清理。详见 [49-r131-dual-path-failover.md](49-r131-dual-path-failover.md)。
+本轮仅验证同一主机的隔离路由切换，不宣称验证 QUIC connection ID 迁移、实体双设备、
+Wi-Fi/热点、Windows 网络切换或断电持久性。不提前修改生产协议、默认期限、
+依赖和版本。完整当前候选及合并后 CI 通过后验收该切片。
 
 ## 0.1 v0.14.0 历史发行收敛计划（2026-12-09）
 

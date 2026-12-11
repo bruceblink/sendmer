@@ -6,6 +6,7 @@ only its private interfaces. Both application processes drop host privileges.
 """
 
 import argparse
+import hashlib
 import os
 import random
 import re
@@ -21,6 +22,7 @@ from cli_pty import (
     wait_partial_cache,
 )
 from quic_netns import NetPair, check_namespace, self_test
+from quic_failover import FailoverPair, failover_self_test
 
 
 def prepare_root(root, uid, gid):
@@ -99,7 +101,7 @@ def safe_failure_evidence(pair, root, sender, receiver, link, initial_control):
     )
 
 
-def transfer(pair, root, binary, content, outage, historical):
+def transfer(pair, root, binary, content, outage, historical, failover=False):
     with pair.control() as link:
         limit = str(len(content))
         send = [*binary, "send", f"127.0.0.1:{link.port}", str(root / "payload.bin"),
@@ -133,13 +135,20 @@ def transfer(pair, root, binary, content, outage, historical):
                 receiver.type(b"ALLOW\r")
                 if not historical:
                     receiver.expect(ATTEMPT_STARTED)
-                first = initial = blocked = None
+                first = initial = blocked = switched_at = None
                 initial_control = tuple(link.forwarded)
                 try:
                     if outage:
                         first, initial, blocked, initial_control = actual_outage(
                             pair, root, sender, receiver, link
                         )
+                    if failover:
+                        first = wait_partial_cache(root, sender, receiver)
+                        assert not list((root / "output").iterdir())
+                        initial_control = tuple(link.forwarded)
+                        switched_at = time.monotonic()
+                        initial = pair.switch()
+                        assert sender.process.poll() is None and receiver.process.poll() is None
                     receiver.finish({0})
                     sender.finish({0})
                 except AssertionError:
@@ -161,7 +170,24 @@ def transfer(pair, root, binary, content, outage, historical):
         final = pair.evidence()
         # Veth is the only cross-namespace data path. Require actual packet
         # and byte evidence, not just successful application exit codes.
-        if outage:
+        if failover:
+            backup = pair.backup_since_cut()
+            assert initial[0]["bytes"] >= 512 * 1024, "primary did not carry partial payload"
+            assert backup[0]["bytes"] >= 256 * 1024, "backup did not carry substantial traffic"
+            assert all(row["packets"] > 0 for row in backup)
+            assert all(row["bytes"] == 0 for row in final), "primary forwarded after cut"
+            delta = tuple(now - before for now, before in zip(link.forwarded, initial_control))
+            # The same control connection carries only the final signed Receipt.
+            # No new Core attempt or signed ResumeRequest/Grant is allowed here.
+            assert delta == (73, 0), f"unexpected failover control byte counts: {delta}"
+            print(
+                f"DATA_PATH_FAILOVER verified_before={snapshot_verified(first)} "
+                f"primary={initial} blocked_primary={final} backup_after_cut={backup} "
+                f"payload_sha256={hashlib.sha256(content).hexdigest()} "
+                f"control_delta={delta} switch_to_settlement_ms={int((time.monotonic() - switched_at) * 1000)}",
+                flush=True,
+            )
+        elif outage:
             assert initial[0]["bytes"] + final[0]["bytes"] >= len(content)
             assert initial[0]["packets"] > 0 and final[0]["packets"] > 0
             # The only subsequent frames on the unchanged control stream
@@ -178,18 +204,22 @@ def transfer(pair, root, binary, content, outage, historical):
         assert all(count > 0 for count in link.forwarded)
 
 
-def scenario(args, binary, outage):
+def scenario(args, binary, outage, failover=False):
     with tempfile.TemporaryDirectory(prefix="sendmer-quic-netem-") as tmp:
         root = Path(tmp).resolve()
         content = prepare_root(root, args.uid, args.gid)
-        with NetPair(args.outer_netns) as pair:
-            if outage:
+        pair_type = FailoverPair if failover else NetPair
+        with pair_type(args.outer_netns) as pair:
+            if outage or failover:
                 pair.configure("delay", "25ms")
             else:
                 # Random kernel loss is measured, not inferred from settings.
                 pair.configure("delay", "25ms", "loss", "5%")
-            transfer(pair, root, binary, content, outage, args.historical_smoke)
-    print(f"PASS independent QUIC data network outage={outage} historical={args.historical_smoke}", flush=True)
+            transfer(pair, root, binary, content, outage, args.historical_smoke, failover)
+    print(
+        f"PASS independent QUIC data network outage={outage} failover={failover} "
+        f"historical={args.historical_smoke}", flush=True,
+    )
 
 
 def main():
@@ -206,6 +236,7 @@ def main():
     assert os.geteuid() == 0, "fixture requires isolated network privileges"
     check_namespace(args.outer_netns)
     self_test(args.outer_netns)
+    failover_self_test(args.outer_netns)
     if args.self_test_only:
         return
     assert args.uid is not None and args.gid is not None and args.binary
@@ -214,6 +245,7 @@ def main():
     scenario(args, binary, False)
     if not args.historical_smoke:
         scenario(args, binary, True)
+        scenario(args, binary, False, failover=True)
 
 
 if __name__ == "__main__":
