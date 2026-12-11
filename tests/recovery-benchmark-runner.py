@@ -55,6 +55,47 @@ class BenchmarkRunnerTests(unittest.TestCase):
             with self.subTest(new=new), self.assertRaises(ValueError):
                 runner.parse_metrics(LOG.replace(old, new), WORKLOAD)
 
+    def test_import_distinctness_and_metric_contract(self):
+        workload = runner.IMPORT_SMOKE[1]
+        record = ("sender_import pattern=unique-v1 files=1000 file_bytes=64 distinct_payloads=1000 "
+                  "logical_payload_bytes=64000 import_budget_bytes=None setup_ms=5.000 setup_cpu_ms=0.000 "
+                  "setup_peak_rss_bytes=4096 verified_store_bytes=128000 verify_ms=2.000 close_ms=1.000")
+        log = "running 1 test\n" + record + "\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+        self.assertEqual(runner.parse_import_metrics(log, workload)["distinct_payloads"], 1000)
+        for old, new in (
+            ("distinct_payloads=1000", "distinct_payloads=1"),
+            ("logical_payload_bytes=64000", "logical_payload_bytes=0"),
+            ("pattern=unique-v1", "pattern=repeated-v1"),
+            ("import_budget_bytes=None", "import_budget_bytes=Some(1)"),
+            ("setup_cpu_ms=0.000", "setup_cpu_ms=nan"),
+            ("verified_store_bytes=128000", "verified_store_bytes=0"),
+            ("running 1 test", "running 0 tests"),
+            ("0 failed", "1 failed"),
+            (record, record + "\n" + record),
+        ):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                runner.parse_import_metrics(log.replace(old, new), workload)
+
+    def test_import_environment_and_failure_are_fail_closed(self):
+        workload = runner.IMPORT_SMOKE[0]
+        with patch.dict(os.environ, {"SENDMER_BENCH_IMPORT_MEMORY_BYTES": "1",
+                                    "SENDMER_BENCH_IMPORT_FILES": "9"}):
+            env = runner.import_workload_env(workload)
+        self.assertEqual(env["SENDMER_BENCH_IMPORT_FILES"], "1000")
+        self.assertNotIn("SENDMER_BENCH_IMPORT_MEMORY_BYTES", env)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, code in enumerate([1, None, 0]):
+                output = root / str(index)
+                output.mkdir()
+                def run_logged(_command, _root, log, _timeout, _env):
+                    log.write_text("missing actual import result", encoding="utf-8")
+                    return code
+                with patch.object(runner, "run_logged", side_effect=run_logged):
+                    result = runner.run_import_case(root / "test", root, output, workload)
+                self.assertEqual(result["status"], "failed")
+                self.assertEqual(result["log"]["sha256"], runner.digest_file(output / result["log"]["file"]))
+
     def test_exact_test_artifact_not_stale_glob(self):
         def artifact(path, name="sendmer", kind=None, test=True):
             return json.dumps({"reason": "compiler-artifact", "target": {
