@@ -25,8 +25,8 @@ fn view(
 }
 
 pub struct DirectorySenderConfirmation<'a> {
-    auth: Authenticated<'a>,
-    summary: DirectorySummary,
+    pub(crate) auth: Authenticated<'a>,
+    pub(crate) summary: DirectorySummary,
 }
 
 impl<'a> Authenticated<'a> {
@@ -135,11 +135,11 @@ impl<'a> AwaitingDirectoryReceiverDecision<'a> {
 
 /// 已完成双方确认的目录授权状态，不直接暴露 Ticket。
 pub struct DirectoryAuthorized<'a> {
-    pub(super) confirmation: DirectorySenderConfirmation<'a>,
+    pub(crate) confirmation: DirectorySenderConfirmation<'a>,
     #[cfg(feature = "invitation")]
     /// 保留双方签名，后续 Ticket 交付切片会将其加入传输绑定。
     #[allow(dead_code)]
-    pub(super) approvals: [[u8; 65]; 2],
+    pub(crate) approvals: [[u8; 65]; 2],
 }
 
 impl DirectoryAuthorized<'_> {
@@ -178,8 +178,8 @@ impl Drop for DirectoryAuthorized<'_> {
 }
 
 pub struct DirectoryReceiverConfirmation {
-    auth: ReceiverAuthenticated,
-    summary: DirectorySummary,
+    pub(crate) auth: ReceiverAuthenticated,
+    pub(crate) summary: DirectorySummary,
 }
 
 impl ReceiverAuthenticated {
@@ -255,11 +255,11 @@ impl DirectoryReceiverConfirmation {
 }
 
 pub struct DirectoryReceiverAuthorized {
-    pub(super) confirmation: DirectoryReceiverConfirmation,
+    pub(crate) confirmation: DirectoryReceiverConfirmation,
     #[cfg(feature = "invitation")]
     /// 保留双方签名，后续接收交付切片会使用同一授权记录。
     #[allow(dead_code)]
-    pub(super) approvals: [[u8; 65]; 2],
+    pub(crate) approvals: [[u8; 65]; 2],
 }
 
 impl DirectoryReceiverAuthorized {

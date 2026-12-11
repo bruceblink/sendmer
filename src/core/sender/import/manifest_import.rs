@@ -244,24 +244,41 @@ pub(super) async fn import_manifest(
         temp_tag,
         file_count,
         size,
-        manifest_summary: Some(crate::core::results::PreparedManifestSummary {
-            root_kind: match manifest.root.kind {
-                ManifestEntryKind::File => crate::core::types::EntryType::File,
-                ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
-            },
-            entry_count: u64::try_from(manifest.entries.len())
-                .map_err(|_| anyhow::anyhow!("manifest entry count exceeds u64 range"))?,
+        manifest_summary: Some(prepared_manifest_summary(
+            &manifest,
             file_count,
-            total_size_bytes: size,
-            manifest_bytes: manifest_bytes_len,
+            size,
+            manifest_bytes_len,
             manifest_digest,
-        }),
-        manifest_root_kind: Some(match manifest.root.kind {
-            ManifestEntryKind::File => crate::core::types::EntryType::File,
-            ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
-        }),
+        )?),
+        manifest_root_kind: Some(manifest_root_kind(&manifest)),
         _collection: collection,
     })
+}
+
+fn prepared_manifest_summary(
+    manifest: &TransferManifest,
+    file_count: u64,
+    size: u64,
+    manifest_bytes: u64,
+    manifest_digest: [u8; 32],
+) -> anyhow::Result<crate::core::types::PreparedManifestSummary> {
+    Ok(crate::core::types::PreparedManifestSummary {
+        root_kind: manifest_root_kind(manifest),
+        entry_count: u64::try_from(manifest.entries.len())
+            .map_err(|_| anyhow::anyhow!("manifest entry count exceeds u64 range"))?,
+        file_count,
+        total_size_bytes: size,
+        manifest_bytes,
+        manifest_digest,
+    })
+}
+
+const fn manifest_root_kind(manifest: &TransferManifest) -> crate::core::types::EntryType {
+    match manifest.root.kind {
+        ManifestEntryKind::File => crate::core::types::EntryType::File,
+        ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
+    }
 }
 
 struct ManifestSource {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::invitation::admission::consent::DirectorySummary;
 use crate::invitation::control::prepare::{Decision, FileSummary};
 use crate::invitation::control::{ControlOwner, PublishedControl, SenderControl};
 use crate::invitation::short_code::ShortCode;
@@ -45,6 +46,13 @@ fn options() -> SendOptions {
         max_total_size_bytes: NonZeroU64::new(1024),
         max_import_memory_bytes: NonZeroU64::new(1024),
         ..Default::default()
+    }
+}
+
+fn directory_options() -> SendOptions {
+    SendOptions {
+        max_files: NonZeroU64::new(4),
+        ..options()
     }
 }
 
@@ -107,6 +115,14 @@ fn verify_output(root: &Path, empty: bool) {
     assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
 }
 
+fn verify_directory_output(root: &Path) {
+    let output = root.join("output").join("directory");
+    assert_eq!(std::fs::read(output.join("one.bin")).unwrap(), b"one");
+    assert_eq!(std::fs::read(output.join("two.bin")).unwrap(), b"two");
+    assert!(output.join("empty").is_dir());
+    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
+}
+
 // Only the parent fixture supplies public control location, a trusted pin
 // and the synthetic local code via stdin. No Ticket crosses this boundary
 // other than the actual encrypted invitation connection.
@@ -123,7 +139,8 @@ fn receiver_worker() {
     assert!(
         matches!(
             mode.as_str(),
-            "success"
+            "directory-success"
+                | "success"
                 | "empty"
                 | "wrong-size"
                 | "wrong-root"
@@ -148,6 +165,20 @@ fn receiver_worker() {
     } else {
         1024
     };
+    if mode == "directory-success" {
+        let reservation = owner
+            .connect(address, &pin, &code)
+            .unwrap()
+            .confirm_directory(8, 4, 1024, 8 * 1024 * 1024, |_| Decision::Allow)
+            .unwrap();
+        let received = reservation
+            .receive_directory(receive_options(&root), None)
+            .unwrap();
+        assert!(received.result.file_path.ends_with("directory"));
+        assert_eq!(received.receipt, Ok(()));
+        verify_directory_output(&root);
+        return;
+    }
     let reservation = owner
         .connect(address, &pin, &code)
         .unwrap()
@@ -411,10 +442,55 @@ fn scenario(mode: &str) {
     }
 }
 
+fn scenario_directory() {
+    let owner = ControlOwner::new().unwrap();
+    let published = listen(&owner);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("directory");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir(path.join("empty")).unwrap();
+    std::fs::write(path.join("one.bin"), b"one").unwrap();
+    std::fs::write(path.join("two.bin"), b"two").unwrap();
+    std::fs::create_dir(root.path().join("output")).unwrap();
+    let events = Arc::new(Events::default());
+    let mut receiver = Process::spawn(&published, root.path(), "directory-success");
+    let prepared = authenticate(&published)
+        .prepare_directory(path, directory_options(), Some(events.clone()))
+        .unwrap();
+    let summary: DirectorySummary = prepared.directory_summary();
+    assert_eq!(summary.entry_count, 3);
+    assert_eq!(summary.file_count, 2);
+    assert_eq!(summary.total_size_bytes, 6);
+    let reservation = prepared
+        .confirm_directory(|view| {
+            assert_eq!(view.summary, summary);
+            Decision::Allow
+        })
+        .unwrap();
+    let result = reservation.deliver();
+    receiver.finish();
+    assert_eq!(result, Ok(()));
+    events.terminal(true);
+    assert_eq!(owner.budget.shares(), 0);
+    assert_eq!(owner.budget.usage(), (0, 0));
+    assert_eq!(
+        published.revoke(),
+        Err(ControlError::Admission(
+            crate::invitation::admission::AdmissionError::Used
+        ))
+    );
+    verify_directory_output(root.path());
+}
+
 #[test]
 fn real_independent_file_handoff_and_signed_receipt() {
     scenario("success");
     scenario("empty");
+}
+
+#[test]
+fn real_independent_directory_handoff_and_signed_receipt() {
+    scenario_directory();
 }
 
 #[test]

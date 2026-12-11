@@ -12,6 +12,19 @@ pub enum EntryType {
     Directory,
 }
 
+/// 已完成 TM1 导入后的清单摘要来源。
+///
+/// 这些字段来自同一次 Core 导入结果，邀请适配器直接使用这份记录。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreparedManifestSummary {
+    pub root_kind: EntryType,
+    pub entry_count: u64,
+    pub file_count: u64,
+    pub total_size_bytes: u64,
+    pub manifest_bytes: u64,
+    pub manifest_digest: [u8; 32],
+}
+
 impl EntryType {
     pub const fn min_required_transfers(&self) -> usize {
         match self {

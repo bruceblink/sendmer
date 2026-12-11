@@ -73,10 +73,17 @@ pub use core::{
         receive_with_events_and_cancellation, receive_with_limits_and_cancellation,
     },
     recovery::{RECOVERY_SNAPSHOT_SCHEMA_VERSION, RecoverySnapshot, RecoveryTerminalState},
-    results::{PreparedManifestSummary, ReceiveResult, SendHandle, SenderTransferStatus},
+    results::{ReceiveResult, SendHandle, SenderTransferStatus},
     sender::{send_handle, send_handle_with_events},
-    types::EntryType,
+    types::{EntryType, PreparedManifestSummary},
 };
+
+/// 解析邀请交付前的 BlobTicket 根 hash，供适配器校验授权摘要绑定。
+#[doc(hidden)]
+pub fn ticket_root_hash(ticket: &str) -> anyhow::Result<[u8; 32]> {
+    let ticket: iroh_blobs::ticket::BlobTicket = ticket.parse().map_err(anyhow::Error::msg)?;
+    Ok(*ticket.hash().as_bytes())
+}
 
 // Unfrozen Core seam for the invitation adapter. This is not a network
 // authorization; the adapter must verify its signed grant before consuming it.

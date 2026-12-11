@@ -12,6 +12,7 @@
 - 启用 manifest feature 时，SendHandle::manifest_summary 返回同一次 TM1 导入产生的根类型、条目数、文件数、payload 总字节、清单字节数和清单 SHA-256。非 TM1 发送返回 None。邀请适配器使用这份 Core 结果建立目录摘要。
 - 目录邀请摘要固定为 99 字节。DirectorySummary::decode 在接收确认前检查版本、长度、数量关系和本地配额，摘要 SHA-256 覆盖完整编码。
 - 目录确认使用独立摘要帧和 DirectoryConfirmationView。发送方、接收方和一次性授权都验证同一目录摘要，单文件确认帧保持原长度和调用方式。
+- 目录交付在调用 Core 前校验 BlobTicket 根 hash 与已批准目录摘要一致，再按摘要中的文件数和 payload 字节执行 TM1 接收。发送端 Ticket 只来自持有原始 SendHandle 的 worker。
 
 ## 4.2 接收、路径和数据完整性
 

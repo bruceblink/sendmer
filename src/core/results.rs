@@ -5,7 +5,7 @@
 use crate::core::events::{TransferError, TransferErrorCode, TransferPhase};
 use crate::core::progress::TransferEventEmitter;
 use crate::core::shutdown::with_shutdown_deadline;
-use crate::core::types::EntryType;
+use crate::core::types::{EntryType, PreparedManifestSummary};
 use iroh_blobs::{Hash, ticket::BlobTicket};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -22,19 +22,6 @@ pub struct SendHandle {
     inner: SendResult,
 }
 
-/// 已完成 TM1 导入后的清单摘要来源。
-///
-/// 这些字段来自同一次 Core 导入结果。邀请适配器不能用目录重新扫描结果替代它。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PreparedManifestSummary {
-    pub root_kind: EntryType,
-    pub entry_count: u64,
-    pub file_count: u64,
-    pub total_size_bytes: u64,
-    pub manifest_bytes: u64,
-    pub manifest_digest: [u8; 32],
-}
-
 /// Compatibility result with public metadata and ordered lifecycle methods.
 ///
 /// Internal router and store resources are crate-owned. New clients should
@@ -45,6 +32,8 @@ pub struct SendResult {
     pub size: u64,
     pub entry_type: EntryType,
     pub(crate) file_count: u64,
+    /// 无 manifest feature 时保留字段以维持统一内部结果结构。
+    #[cfg_attr(not(feature = "manifest"), allow(dead_code))]
     pub(crate) manifest_summary: Option<PreparedManifestSummary>,
 
     // CRITICAL: These fields must be kept alive for the duration of the share

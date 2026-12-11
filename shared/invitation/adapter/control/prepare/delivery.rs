@@ -1,15 +1,17 @@
 //! One original authorized handoff, checked Core receive and signed receipt.
 //!
 //! Receipt failure never removes or relabels successfully committed output.
-use super::{Outcome, POLL, PreparedReservation};
+use super::{Outcome, POLL, PreparedDirectoryReservation, PreparedReservation};
 use crate::invitation::admission::consent::delivery::OpenedTicket;
 use crate::invitation::control::{
-    ControlError, ReceiverReservation, SenderReservation,
+    ControlError, ReceiverDirectoryReservation, ReceiverReservation, SenderDirectoryReservation,
+    SenderReservation,
     budget::Resource,
     wire::{DeliveryReply, Kind, Wire},
 };
-use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveOptions, ReceiveResult};
+use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveLimits, ReceiveOptions, ReceiveResult};
 use std::future::Future;
+use std::num::NonZeroU64;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
@@ -43,6 +45,25 @@ impl PreparedReservation<'_> {
                 || worker.check_live(),
                 |wire| worker.await_resume_slot(wire),
             )?;
+            worker.finish_success()
+        })();
+        if result.is_err() {
+            worker.finish()?;
+        }
+        result
+    }
+}
+
+impl PreparedDirectoryReservation<'_> {
+    /// 只有原始 Core worker 能够为已批准目录发出 Ticket。
+    pub fn deliver(self) -> Outcome {
+        let Self {
+            mut worker,
+            reservation,
+        } = self;
+        let result = (|| {
+            let ticket = worker.issue_directory_ticket(&reservation)?;
+            let _wire = exchange_directory_delivery(reservation, ticket, || worker.check_live())?;
             worker.finish_success()
         })();
         if result.is_err() {
@@ -88,6 +109,26 @@ fn exchange_delivery<'a>(
             // request. Registry independently guards one grant.
             wire.read::<64>(Kind::Receipt)?
         }
+    };
+    delivery.complete(&receipt)?;
+    Ok(wire)
+}
+
+fn exchange_directory_delivery<'a>(
+    reservation: SenderDirectoryReservation<'a>,
+    ticket: Zeroizing<Vec<u8>>,
+    check_provider: impl Fn() -> Outcome,
+) -> Result<Wire<'a>, ControlError> {
+    let mut wire = reservation.wire;
+    let (envelope, delivery) = reservation.authorization.seal_ticket(&ticket)?;
+    drop(ticket);
+    check_provider()?;
+    wire.boundary()?;
+    delivery.check_live()?;
+    wire.write_envelope(&envelope)?;
+    let receipt = match wire.read_delivery_reply(false)? {
+        DeliveryReply::Receipt(receipt) => receipt,
+        DeliveryReply::Resume(_) => return Err(ControlError::ResumeDisabled),
     };
     delivery.complete(&receipt)?;
     Ok(wire)
@@ -179,6 +220,57 @@ impl ReceiverReservation<'_> {
         ))?;
         // Actual Core outcome is authoritative; do not infer a Cancelled
         // terminal from socket EOF or overwrite an actual successful export.
+        let result = result.map_err(|_| ControlError::Core)?;
+        let receipt = (|| {
+            if let Some(error) = interrupted {
+                return Err(error);
+            }
+            wire.boundary()?;
+            let receipt = opened.receipt()?;
+            wire.write(Kind::Receipt, &receipt)
+        })();
+        Ok(ReceivedFile { result, receipt })
+    }
+}
+
+impl ReceiverDirectoryReservation<'_> {
+    /// 接收已批准的 TM1 目录，并将摘要中的文件数和 payload 字节传给 Core。
+    pub fn receive_directory(
+        self,
+        options: ReceiveOptions,
+        events: AppHandle,
+    ) -> Result<ReceivedFile, ControlError> {
+        let Self {
+            authorization,
+            mut wire,
+        } = self;
+        authorization.view()?;
+        let _lease = wire.budget().acquire(Resource::Share)?;
+        let envelope = wire.read_envelope()?;
+        let opened = authorization.open_ticket(envelope)?;
+        let summary = opened.summary();
+        let limits = ReceiveLimits {
+            max_files: NonZeroU64::new(summary.file_count),
+            max_total_size_bytes: NonZeroU64::new(summary.total_size_bytes),
+        };
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|_| ControlError::Core)?;
+        wire.boundary()?;
+        let (cancel, signal) = watch::channel(false);
+        let (result, interrupted) = rt.block_on(monitor(
+            &wire,
+            cancel,
+            sendmer::receive_with_limits_and_cancellation(
+                opened.ticket()?.to_owned(),
+                options,
+                limits,
+                events,
+                Some(signal),
+            ),
+        ));
         let result = result.map_err(|_| ControlError::Core)?;
         let receipt = (|| {
             if let Some(error) = interrupted {
