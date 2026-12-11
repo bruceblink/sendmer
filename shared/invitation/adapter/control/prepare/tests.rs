@@ -47,6 +47,13 @@ fn options() -> SendOptions {
     }
 }
 
+fn directory_options() -> SendOptions {
+    SendOptions {
+        max_files: NonZeroU64::new(4),
+        ..options()
+    }
+}
+
 fn source(root: &tempfile::TempDir) -> PathBuf {
     let path = root.path().join("payload.bin");
     std::fs::write(&path, CONTENT).unwrap();
@@ -117,6 +124,64 @@ fn real_file_summary_bound_to_prepared_share_and_both_local_decisions() {
         assert_ne!(summary.root_hash, [0; 32]);
         let reserved = prepared
             .confirm(|view| {
+                assert_eq!(view.summary, summary);
+                Decision::Allow
+            })
+            .unwrap();
+        assert_eq!(view_rx.recv_timeout(WINDOW).unwrap().summary, summary);
+        assert_eq!(reserved.summary(), summary);
+        assert_eq!(reserved.check_live(), Ok(()));
+        reserved.cancel().unwrap();
+        assert_eq!(sender.budget.shares(), 0);
+        release_tx.send(()).unwrap();
+        task.join().unwrap();
+    });
+    events.cancelled();
+    assert_eq!(sender.budget.usage(), (0, 0));
+    assert_eq!(receiver.budget.usage(), (0, 0));
+}
+
+#[test]
+fn real_directory_summary_bound_to_tm1_preparation_and_both_local_decisions() {
+    let sender = ControlOwner::new().unwrap();
+    let receiver = ControlOwner::new().unwrap();
+    let published = listen(&sender);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("directory");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir(path.join("empty")).unwrap();
+    std::fs::write(path.join("one.bin"), b"one").unwrap();
+    std::fs::write(path.join("two.bin"), b"two").unwrap();
+    let events = Arc::new(Events::default());
+    let (view_tx, view_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    thread::scope(|scope| {
+        let receiver = &receiver;
+        let published = &published;
+        let task = scope.spawn(move || {
+            let reservation = connect(receiver, published)
+                .confirm_directory(8, 4, 1024, 8 * 1024 * 1024, |view| {
+                    assert_eq!(view.summary.file_count, 2);
+                    assert_eq!(view.summary.total_size_bytes, 6);
+                    Decision::Allow
+                })
+                .unwrap();
+            view_tx.send(reservation.view().unwrap()).unwrap();
+            release_rx.recv_timeout(WINDOW).unwrap();
+        });
+        let auth = accept(published).authenticate().unwrap();
+        let prepared = auth
+            .prepare_directory(path, directory_options(), Some(events.clone()))
+            .unwrap();
+        assert_eq!(sender.budget.shares(), 1);
+        let summary = prepared.directory_summary();
+        assert_eq!(summary.entry_count, 3);
+        assert_eq!(summary.file_count, 2);
+        assert_eq!(summary.total_size_bytes, 6);
+        assert!(summary.manifest_bytes > 0);
+        assert_ne!(summary.manifest_digest, [0; 32]);
+        let reserved = prepared
+            .confirm_directory(|view| {
                 assert_eq!(view.summary, summary);
                 Decision::Allow
             })

@@ -4,7 +4,8 @@
 //! handle until settlement; it never drops the future on an invitation
 //! timeout or exposes a bearer Ticket before authorization.
 use super::{
-    ConfirmationView, ControlError, Decision, FileSummary, SenderControl, SenderReservation,
+    ConfirmationView, ControlError, Decision, DirectoryConfirmationView, DirectorySummary,
+    FileSummary, SenderControl, SenderDirectoryReservation, SenderReservation,
     budget::{Budget, Lease, Resource},
     wire::Wire,
 };
@@ -22,9 +23,15 @@ use zeroize::Zeroizing;
 
 const POLL: Duration = Duration::from_millis(10);
 type Outcome = Result<(), ControlError>;
-type Ready = Result<FileSummary, ControlError>;
+type Ready = Result<PreparedSummary, ControlError>;
 type Ticket = Result<Zeroizing<Vec<u8>>, ControlError>;
 type Settled = Result<bool, ControlError>; // true only for verified-receipt close
+
+#[derive(Clone, Copy)]
+enum PreparedSummary {
+    File(FileSummary),
+    Directory(DirectorySummary),
+}
 enum Command {
     Issue(SyncSender<Ticket>),
     ResumeReady(SyncSender<Outcome>),
@@ -79,8 +86,8 @@ impl Stop {
     }
 }
 
-// All bounds are trusted local policy. The new path only accepts TM1 regular
-// single-file shares; legacy direct Ticket and directory paths are unchanged.
+// All bounds are trusted local policy. File and directory invitation paths
+// accept only explicit TM1 preparation limits.
 fn restrict_options(path: &Path, mut options: SendOptions) -> Result<SendOptions, ControlError> {
     let limit = options
         .max_total_size_bytes
@@ -101,17 +108,63 @@ fn restrict_options(path: &Path, mut options: SendOptions) -> Result<SendOptions
     Ok(options)
 }
 
-fn actual_summary(handle: &SendHandle, limit: NonZeroU64) -> Ready {
-    if handle.entry_type() != EntryType::File
-        || handle.file_count() != 1
-        || handle.size() > limit.get()
-    {
+fn restrict_directory_options(
+    path: &Path,
+    mut options: SendOptions,
+) -> Result<SendOptions, ControlError> {
+    let total_limit = options
+        .max_total_size_bytes
+        .ok_or(ControlError::InvalidSource)?;
+    let file_limit = options.max_files.ok_or(ControlError::InvalidSource)?;
+    if options.max_import_memory_bytes.is_none() || options.session_lifetime.is_some() {
         return Err(ControlError::InvalidSource);
     }
-    Ok(FileSummary {
-        size: handle.size(),
-        root_hash: *handle.hash().as_bytes(),
-    })
+    let metadata = std::fs::symlink_metadata(path).map_err(|_| ControlError::InvalidSource)?;
+    if !metadata.is_dir() {
+        return Err(ControlError::InvalidSource);
+    }
+    options.manifest_mode = true;
+    options.max_files = Some(file_limit);
+    options.max_total_size_bytes = Some(total_limit);
+    options.max_receivers = NonZeroU64::new(1);
+    options
+        .validate()
+        .map_err(|_| ControlError::InvalidSource)?;
+    Ok(options)
+}
+
+fn actual_summary(handle: &SendHandle, limit: NonZeroU64) -> Ready {
+    match handle.entry_type() {
+        EntryType::File => {
+            if handle.file_count() != 1 || handle.size() > limit.get() {
+                return Err(ControlError::InvalidSource);
+            }
+            Ok(PreparedSummary::File(FileSummary {
+                size: handle.size(),
+                root_hash: *handle.hash().as_bytes(),
+            }))
+        }
+        EntryType::Directory => {
+            let prepared = handle
+                .manifest_summary()
+                .ok_or(ControlError::InvalidSource)?;
+            if prepared.root_kind != EntryType::Directory
+                || prepared.file_count != handle.file_count()
+                || prepared.total_size_bytes != handle.size()
+                || handle.size() > limit.get()
+            {
+                return Err(ControlError::InvalidSource);
+            }
+            Ok(PreparedSummary::Directory(DirectorySummary {
+                entry_count: prepared.entry_count,
+                file_count: prepared.file_count,
+                total_size_bytes: prepared.total_size_bytes,
+                manifest_bytes: prepared.manifest_bytes,
+                manifest_digest: prepared.manifest_digest,
+                payload_root_digest: *handle.hash().as_bytes(),
+            }))
+        }
+    }
 }
 
 fn report_failure(ready: &SyncSender<Ready>, error: ControlError) {
@@ -381,7 +434,7 @@ impl Drop for Worker<'_> {
 pub struct PreparedSender<'a> {
     worker: Worker<'a>,
     sender: SenderControl<'a>,
-    summary: FileSummary,
+    summary: PreparedSummary,
 }
 
 impl<'a> SenderControl<'a> {
@@ -404,11 +457,48 @@ impl<'a> SenderControl<'a> {
             events,
         )?;
         match worker.wait_ready(&self) {
-            Ok(summary) => Ok(PreparedSender {
+            Ok(PreparedSummary::File(summary)) => Ok(PreparedSender {
                 worker,
                 sender: self,
-                summary,
+                summary: PreparedSummary::File(summary),
             }),
+            Ok(PreparedSummary::Directory(_)) => {
+                worker.finish()?;
+                Err(ControlError::InvalidSource)
+            }
+            Err(error) => {
+                worker.finish()?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Prepare a directory through the same Core worker and retain its exact TM1 summary.
+    pub fn prepare_directory(
+        self,
+        path: PathBuf,
+        options: SendOptions,
+        events: AppHandle,
+    ) -> Result<PreparedSender<'a>, ControlError> {
+        self.check_live()?;
+        let options = restrict_directory_options(&path, options)?;
+        let mut worker = Worker::start(
+            self.wire.budget(),
+            self.wire.share_stop(),
+            path,
+            options,
+            events,
+        )?;
+        match worker.wait_ready(&self) {
+            Ok(PreparedSummary::Directory(summary)) => Ok(PreparedSender {
+                worker,
+                sender: self,
+                summary: PreparedSummary::Directory(summary),
+            }),
+            Ok(PreparedSummary::File(_)) => {
+                worker.finish()?;
+                Err(ControlError::InvalidSource)
+            }
             Err(error) => {
                 worker.finish()?;
                 Err(error)
@@ -419,7 +509,17 @@ impl<'a> SenderControl<'a> {
 
 impl<'a> PreparedSender<'a> {
     pub const fn summary(&self) -> FileSummary {
-        self.summary
+        match self.summary {
+            PreparedSummary::File(summary) => summary,
+            PreparedSummary::Directory(_) => panic!("file summary requested for directory"),
+        }
+    }
+
+    pub const fn directory_summary(&self) -> DirectorySummary {
+        match self.summary {
+            PreparedSummary::Directory(summary) => summary,
+            PreparedSummary::File(_) => panic!("directory summary requested for file"),
+        }
     }
 
     pub fn check_live(&self) -> Outcome {
@@ -436,6 +536,10 @@ impl<'a> PreparedSender<'a> {
             sender,
             summary,
         } = self;
+        let PreparedSummary::File(summary) = summary else {
+            worker.finish()?;
+            return Err(ControlError::InvalidSource);
+        };
         let result = worker
             .check_live()
             .and_then(|()| sender.confirm(summary, local));
@@ -444,6 +548,38 @@ impl<'a> PreparedSender<'a> {
                 worker.check_live()?;
                 reservation.check_live()?;
                 Ok(PreparedReservation {
+                    worker,
+                    reservation,
+                })
+            }
+            Err(error) => {
+                worker.finish()?;
+                Err(error)
+            }
+        }
+    }
+
+    pub fn confirm_directory(
+        self,
+        local: impl FnOnce(&DirectoryConfirmationView) -> Decision,
+    ) -> Result<PreparedDirectoryReservation<'a>, ControlError> {
+        let Self {
+            mut worker,
+            sender,
+            summary,
+        } = self;
+        let PreparedSummary::Directory(summary) = summary else {
+            worker.finish()?;
+            return Err(ControlError::InvalidSource);
+        };
+        let result = worker
+            .check_live()
+            .and_then(|()| sender.confirm_directory(summary, local));
+        match result {
+            Ok(reservation) => {
+                worker.check_live()?;
+                reservation.check_live()?;
+                Ok(PreparedDirectoryReservation {
                     worker,
                     reservation,
                 })
@@ -465,6 +601,27 @@ impl<'a> PreparedSender<'a> {
 pub struct PreparedReservation<'a> {
     worker: Worker<'a>,
     reservation: SenderReservation<'a>,
+}
+
+/// 真实 TM1 目录和双方确认仍由同一个 Core worker 持有。
+pub struct PreparedDirectoryReservation<'a> {
+    worker: Worker<'a>,
+    reservation: SenderDirectoryReservation<'a>,
+}
+
+impl PreparedDirectoryReservation<'_> {
+    pub const fn summary(&self) -> DirectorySummary {
+        self.reservation.summary()
+    }
+
+    pub fn check_live(&self) -> Outcome {
+        self.reservation.check_live()?;
+        self.worker.check_live()
+    }
+
+    pub fn cancel(mut self) -> Outcome {
+        self.worker.finish()
+    }
 }
 
 impl PreparedReservation<'_> {
