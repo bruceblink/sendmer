@@ -1,4 +1,4 @@
-//! A13.1-A reference announcement codec. This module performs no network I/O
+//! Bounded v1 discovery announcement codec. This module performs no network I/O
 //! and grants no trust or transfer authorization.
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,48 @@ struct WireAnnouncement {
 }
 
 impl Announcement {
+    /// Construct an untrusted announcement from explicitly supplied public fields.
+    pub fn new(
+        invitation_id: String,
+        expires_at_ms: u64,
+        sender_label: String,
+        device_fingerprint: String,
+        control_port: u16,
+        now_ms: u64,
+    ) -> Result<Self, DiscoveryError> {
+        let value = WireAnnouncement {
+            schema_version: 1,
+            invitation_id,
+            expires_at_ms,
+            sender_label,
+            device_fingerprint,
+            protocol: PROTOCOL.to_owned(),
+            control_port,
+        };
+        value.validate(now_ms)?;
+        Ok(Self(value))
+    }
+
+    pub fn invitation_id(&self) -> &str {
+        &self.0.invitation_id
+    }
+
+    pub const fn expires_at_ms(&self) -> u64 {
+        self.0.expires_at_ms
+    }
+
+    pub fn sender_label(&self) -> &str {
+        &self.0.sender_label
+    }
+
+    pub fn device_fingerprint(&self) -> &str {
+        &self.0.device_fingerprint
+    }
+
+    pub const fn control_port(&self) -> u16 {
+        self.0.control_port
+    }
+
     pub fn decode(bytes: &[u8], now_ms: u64) -> Result<Self, DiscoveryError> {
         if bytes.len() > MAX_ANNOUNCEMENT_BYTES {
             return Err(DiscoveryError::TooLarge);

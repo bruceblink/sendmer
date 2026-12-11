@@ -1,6 +1,6 @@
 # A13.1-A：局域网发现公告参考契约
 
-状态：A13.1-A 参考契约候选，未接入生产网络。执行路线以
+状态：A13.1-A 已验收并合并；此文保留原参考契约与历史实现边界。执行路线以
 [05-local-discovery.md](plan/05-local-discovery.md) 为准。本文件只定义
 本切片的参考契约、实现边界和证据。
 
@@ -72,3 +72,16 @@ sendmer 编译或跨平台 CI。04 已完成独立验收；本候选合并前要
 适用 PAKE 门禁、代码审查及合并后复验。候选预算待 B/C 真实
 执行验证。本切片仅修改测试与文档，不增加 PAKE 或资源基准工作流
 的触发范围。
+
+## 5. 最终验收与下一阶段衔接
+
+PR #58 候选 c014ab3bea452b8fe9e3f6c66ef98afe959131a4 的常规 CI
+48750853362 20/20；合并 main ffb4ca811bdcebb5b8437d788912ff578b2f5e20，
+Git Tree 4da4f06d788e4036a4c19dce58273573c11fb5e4 与候选一致，
+合并后常规 CI 48753129530 20/20。两个矩阵各 15 个实际
+discovery_contract 测试作业均为 7/7，原专项门禁保持通过。
+[最终记录](https://github.com/bruceblink/sendmer/pull/58#issuecomment-7616109041)。
+A13.1-A 工程验收结束。B 将原 test-only codec 迁移为
+shared/discovery/announcement.rs，原测试复用同一源文件，新增显式
+公共字段构造器及真实 Linux transport；具体适配范围见
+[52](52-a131-ipv4-multicast-adapter.md)。不重复定义 wire 契约。

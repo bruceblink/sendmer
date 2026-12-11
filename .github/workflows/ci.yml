@@ -86,6 +86,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: cargo clippy
         run: cargo clippy --locked --workspace --all-targets --all-features
+      - name: Independent discovery adapter format and Clippy
+        run: |
+          cargo fmt --manifest-path adapters/discovery/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path adapters/discovery/Cargo.toml --all-targets -- -D warnings
       - name: cargo doc
         env:
           RUSTDOCFLAGS: -D warnings
@@ -104,6 +108,8 @@ jobs:
         run: cargo check --locked --workspace --all-features --bins --tests --examples
       - name: cargo doc tests
         run: cargo test --locked --doc --all-features
+      - name: Independent discovery adapter MSRV tests
+        run: cargo test --locked --manifest-path adapters/discovery/Cargo.toml --all-targets
 
   test:
     runs-on: ${{ matrix.target.os }}
@@ -205,6 +211,20 @@ jobs:
             --outer-netns "$(readlink /proc/self/ns/net)" \
             --uid "$(id -u)" --gid "$(id -g)" \
             "$PWD/target/debug/sendmer" invite
+      - name: Isolated native IPv4 multicast discovery evidence
+        if: matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && matrix.channel == 'stable'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/sendmer-discovery-target"
+          cargo test --locked --manifest-path adapters/discovery/Cargo.toml --all-targets
+          cargo build --locked --manifest-path adapters/discovery/Cargo.toml --example multicast_probe
+          sudo --non-interactive unshare --net --fork --kill-child -- \
+            python3 -B "$PWD/adapters/discovery/tests/isolated_multicast.py" \
+            --outer-netns "$(readlink /proc/self/ns/net)" \
+            --uid "$(id -u)" --gid "$(id -g)" \
+            "$CARGO_TARGET_DIR/debug/examples/multicast_probe"
       - name: native release binary version smoke
         if: matrix.channel == 'stable'
         shell: bash

@@ -25,6 +25,7 @@ cargo test --locked --workspace --all-features --bins --tests --examples
 - 适用 PAKE CI 4 个作业；保留密码向量、真实协商、批准、终态、脱敏与生产适配器组合。普通设计审查不等同独立第三方密码审计，不恢复已取消的独立自动审查等待门禁。
 - Linux GNU stable/nightly 签名恢复各五次专项、各两次全量并行 CLI；Linux ARM64 GNU nightly 与 Windows GNU nightly 导出取消各十次；Windows MSVC beta 撤销 Ticket 五次。
 - stable 五目标原生缺失范围观测、原生交互/控制台、版本 smoke；Linux GNU stable 独立 QUIC 三场景。禁止以旧证据代替当前必执行步骤。
+- A13.1-B 候选新增独立 discovery 包的格式、Clippy、MSRV 单测及 Linux GNU stable 实际隔离 multicast 步骤，复用现有作业，不增加矩阵。通过后保留该门禁；其他平台的网络适配尚未验收，不将 portable codec 测试写成 socket 验收。
 - 适用原生资源基准只在相关路径或显式 dispatch 执行。真实 relay、物理网络与大规模实验显式 opt-in；不能对不适用的环境声称通过。
 
 ## 版本与发行
