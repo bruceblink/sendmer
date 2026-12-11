@@ -1,6 +1,6 @@
 # A13.1-B：独立 IPv4 UDP multicast 适配器
 
-状态：候选，未接入正式 CLI。基线 ffb4ca811bdcebb5b8437d788912ff578b2f5e20，
+状态：A13.1-B 已验收并合并，未接入正式 CLI。基线 ffb4ca811bdcebb5b8437d788912ff578b2f5e20，
 Git Tree 4da4f06d788e4036a4c19dce58273573c11fb5e4。
 PR #58 候选及合并后主线各 20/20，A13.1-A 已验收。
 
@@ -100,3 +100,20 @@ MSRV 实际测试和真实隔离 multicast；不增加普通 CI 矩阵，不删�
 PAKE 与资源基准仍按已有触发范围，不重复无关验证。通过完整适用
 候选 CI、普通审查、Rebase、代码树核对及独立 main 验收后关闭 B，
 进入 C 的候选注册与单调过期。正式 CLI 与发布版本不变。
+
+## 5. 最终验收与 C 衔接
+
+PR #59 候选 30d47ca5da92ea1cd4d446eacf23def4524a00ab 的普通 CI
+48755934179 20/20；15 个平台/工具链作业均执行八项根公告契约，
+独立包 MSRV 和 Linux stable 各 11/11。实际 Linux stable job
+149883256087 组播 3/3、取消 1/1、畸形及超长各拒绝 1/1、三类
+对照过滤、32 报文限流及关闭重新打开通过，既有 QUIC 三场景通过。
+Rebase main 6b9ea39c01e0c3b43726d5bdf144248efcd3405b，Git Tree
+d3dab15e98ac9e3423e19d8cbd1d8ac3dc246885 与候选一致。
+[合并后普通 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/48757960084)，
+[实际组播日志](https://github.com/bruceblink/sendmer/actions/runs/48757960084/job/149890173180)
+复验独立包 11/11、正常/取消公告、拒绝、接口过滤、限流及关闭成功，
+原独立 QUIC 三场景通过。
+[最终记录](https://github.com/bruceblink/sendmer/pull/59#issuecomment-7616751774)。
+本阶段退出。C 复用已验收组播传输、扩展单 owner 的接口集合和共享
+预算，并增加会话内候选注册；见 [53](53-a131-discovery-session-registry.md)。

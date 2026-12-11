@@ -1,3 +1,6 @@
+#[path = "session.rs"]
+mod session;
+
 use sendmer_discovery::{
     AdapterError, Announcement, Discovery, DiscoveryError, ReceiveOutcome, Rejection, SendOutcome,
     wall_ms,
@@ -136,6 +139,13 @@ pub fn run() {
     let ip = args[2].parse::<Ipv4Addr>().expect("interface address");
     let port = args[3].parse::<NonZeroU16>().expect("port");
     let expected = args[4].parse::<Ipv4Addr>().expect("source address");
+    if matches!(
+        args[1].as_str(),
+        "registry" | "shared-burst" | "shared-publish"
+    ) {
+        session::run(&args[1], [ip, expected], port);
+        return;
+    }
     let mut owner = Discovery::open(ip, port).expect("open explicit interface");
     // A second owner cannot silently join this same group/port in this namespace.
     assert!(matches!(

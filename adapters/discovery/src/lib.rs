@@ -1,5 +1,5 @@
 //! Local discovery does not authenticate peers or authorize transfers.
-//! The Linux transport is explicit, single-interface and caller-polled.
+//! The Linux transport is explicit, bounded and caller-polled.
 //! Other platforms currently expose only the portable announcement codec.
 #![forbid(unsafe_code)]
 
@@ -12,7 +12,16 @@ mod budget;
 #[cfg(target_os = "linux")]
 mod multicast;
 #[cfg(target_os = "linux")]
+mod registry;
+#[cfg(target_os = "linux")]
+mod session;
+#[cfg(target_os = "linux")]
 pub use multicast::{
-    AdapterError, Candidate, Discovery, MULTICAST_GROUP, ReceiveOutcome, Rejection, SendOutcome,
-    wall_ms,
+    AdapterError, Candidate, Discovery, MAX_INTERFACES, MULTICAST_GROUP, ReceiveOutcome, Rejection,
+    SendOutcome, wall_ms,
 };
+
+#[cfg(target_os = "linux")]
+pub use registry::{MAX_SESSION_INVITATIONS, RegistryUpdate};
+#[cfg(target_os = "linux")]
+pub use session::{DiscoverySession, SessionOutcome};

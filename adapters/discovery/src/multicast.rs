@@ -13,6 +13,7 @@ use std::{
 
 /// Candidate administratively scoped group; not a registered public service.
 pub const MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 83, 77);
+pub const MAX_INTERFACES: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AdapterError {
@@ -53,17 +54,18 @@ pub enum ReceiveOutcome {
 }
 
 struct Refresh {
+    interface_index: usize,
     announcement: Announcement,
     next: Instant,
     remaining: u8,
 }
 
-/// One explicitly selected interface and one finite receive queue per owner.
-/// Dropping this value closes both sockets and discards pending publication.
+/// Explicit interface selection with one finite receive queue and shared
+/// budgets per owner. Drop closes every socket and pending publication.
 pub struct Discovery {
-    interface: Ipv4Addr,
+    interfaces: Vec<Ipv4Addr>,
     destination: SocketAddrV4,
-    tx: UdpSocket,
+    tx: Vec<UdpSocket>,
     rx: UdpSocket,
     receive_budget: ReceiveBudget,
     refresh: Option<Refresh>,
@@ -80,7 +82,7 @@ pub fn wall_ms() -> Result<u64, AdapterError> {
         .map_err(|_| AdapterError::Clock)
 }
 
-fn unicast(ip: Ipv4Addr) -> bool {
+pub(super) fn unicast(ip: Ipv4Addr) -> bool {
     let first = ip.octets()[0];
     first != 0 && first != 127 && first < 224
 }
@@ -95,14 +97,16 @@ fn open_tx(interface: Ipv4Addr) -> io::Result<UdpSocket> {
     Ok(socket.into())
 }
 
-fn open_rx(interface: Ipv4Addr, port: NonZeroU16) -> io::Result<UdpSocket> {
+fn open_rx(interfaces: &[Ipv4Addr], port: NonZeroU16) -> io::Result<UdpSocket> {
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     // Exclusive group-address binding rejects ordinary unicast to the port.
     // Linux's default IP_MULTICAST_ALL would accept unrelated memberships.
     socket.set_multicast_all_v4(false)?;
     socket.set_recv_buffer_size(64 * MAX_ANNOUNCEMENT_BYTES)?;
     socket.bind(&SocketAddrV4::new(MULTICAST_GROUP, port.get()).into())?;
-    socket.join_multicast_v4(&MULTICAST_GROUP, &interface)?;
+    for interface in interfaces {
+        socket.join_multicast_v4(&MULTICAST_GROUP, interface)?;
+    }
     socket.set_nonblocking(true)?;
     Ok(socket.into())
 }
@@ -110,13 +114,32 @@ fn open_rx(interface: Ipv4Addr, port: NonZeroU16) -> io::Result<UdpSocket> {
 impl Discovery {
     /// No wildcard/default interface selection or implicit port fallback.
     pub fn open(interface: Ipv4Addr, port: NonZeroU16) -> Result<Self, AdapterError> {
-        if !unicast(interface) {
+        Self::open_interfaces(&[interface], port)
+    }
+
+    // The session owner is the only public multi-interface entry.
+    pub(super) fn open_interfaces(
+        interfaces: &[Ipv4Addr],
+        port: NonZeroU16,
+    ) -> Result<Self, AdapterError> {
+        if interfaces.is_empty()
+            || interfaces.len() > MAX_INTERFACES
+            || interfaces
+                .iter()
+                .enumerate()
+                .any(|(index, ip)| !unicast(*ip) || interfaces[..index].contains(ip))
+        {
             return Err(AdapterError::InvalidInterface);
         }
-        let tx = open_tx(interface).map_err(|_| AdapterError::SocketOpen)?;
-        let rx = open_rx(interface, port).map_err(|_| AdapterError::SocketOpen)?;
+        let tx = interfaces
+            .iter()
+            .copied()
+            .map(open_tx)
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(|_| AdapterError::SocketOpen)?;
+        let rx = open_rx(interfaces, port).map_err(|_| AdapterError::SocketOpen)?;
         Ok(Self {
-            interface,
+            interfaces: interfaces.to_vec(),
             destination: SocketAddrV4::new(MULTICAST_GROUP, port.get()),
             tx,
             rx,
@@ -129,6 +152,22 @@ impl Discovery {
 
     /// Explicit request only. Neither open nor request sends a packet.
     pub fn request_refresh(&mut self, announcement: Announcement) -> Result<(), AdapterError> {
+        if self.interfaces.len() != 1 {
+            return Err(AdapterError::InvalidInterface);
+        }
+        self.request_refresh_on(self.interfaces[0], announcement)
+    }
+
+    pub(super) fn request_refresh_on(
+        &mut self,
+        interface: Ipv4Addr,
+        announcement: Announcement,
+    ) -> Result<(), AdapterError> {
+        let interface_index = self
+            .interfaces
+            .iter()
+            .position(|ip| *ip == interface)
+            .ok_or(AdapterError::InvalidInterface)?;
         let now = Instant::now();
         if self.refresh.is_some() {
             return Err(AdapterError::Busy);
@@ -144,6 +183,7 @@ impl Discovery {
             .map_err(AdapterError::InvalidAnnouncement)?;
         self.last_refresh = Some(now);
         self.refresh = Some(Refresh {
+            interface_index,
             announcement,
             next: self
                 .last_sent
@@ -167,8 +207,7 @@ impl Discovery {
             .announcement
             .encode(wall_ms()?)
             .map_err(AdapterError::InvalidAnnouncement)?;
-        let sent = self
-            .tx
+        let sent = self.tx[refresh.interface_index]
             .send_to(&bytes, self.destination)
             .map_err(|_| AdapterError::SocketIo)?;
         if sent != bytes.len() {
@@ -216,7 +255,7 @@ impl Discovery {
         if !unicast(*source.ip()) || source.port() == 0 {
             return Ok(ReceiveOutcome::Rejected(Rejection::InvalidSource));
         }
-        if *source.ip() == self.interface {
+        if self.interfaces.contains(source.ip()) {
             return Ok(ReceiveOutcome::Rejected(Rejection::SelfSource));
         }
         match Announcement::decode(&bytes[..len], wall_ms()?) {
