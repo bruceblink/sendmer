@@ -64,3 +64,30 @@ impl DirectorySummary {
         output
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sendmer::manifest::{ManifestPath, ManifestRoot, PathEncoding};
+
+    #[test]
+    fn empty_directory_summary_is_fixed_and_binds_payload_root() {
+        let manifest = TransferManifest {
+            schema_version: 1,
+            root: ManifestRoot {
+                kind: ManifestEntryKind::Directory,
+                path: ManifestPath {
+                    encoding: PathEncoding::Utf8,
+                    components: vec!["share".into()],
+                },
+            },
+            entries: vec![],
+        };
+        let summary = DirectorySummary::from_manifest(&manifest, [7; 32]).unwrap();
+        assert_eq!(summary.entry_count, 0);
+        assert_eq!(summary.file_count, 0);
+        assert_eq!(summary.total_size_bytes, 0);
+        assert_eq!(summary.payload_root_digest, [7; 32]);
+        assert_eq!(summary.encode().len(), BYTES);
+    }
+}
