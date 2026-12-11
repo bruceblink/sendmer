@@ -9,6 +9,7 @@
 - sender 关闭时依次停止 router/progress/store，释放文件句柄后再删除临时目录。生产邀请使用 checked close/cancel，要求实际资源结算和目录删除均成功；保持旧直接 Ticket close/cancel 兼容语义。参见 [严格结算](../45-invitation-checked-settlement.md)。
 - receive 取消、失败和成功都必须有单一终态；清理失败保留原始业务错误并附加清理上下文。
 - 单个接收方完成或中止不会终止整个 sender 会话，CLI 默认持续共享到用户主动停止。
+- 启用 manifest feature 时，SendHandle::manifest_summary 返回同一次 TM1 导入产生的根类型、条目数、文件数、payload 总字节、清单字节数和清单 SHA-256。非 TM1 发送返回 None。邀请适配器使用这份 Core 结果建立目录摘要。
 
 ## 4.2 接收、路径和数据完整性
 

@@ -274,6 +274,7 @@ impl SharingSetup {
             temp_tag,
             size,
             file_count,
+            manifest_summary,
             ..
         } = imported;
         let hash = temp_tag.hash();
@@ -289,6 +290,7 @@ impl SharingSetup {
             size,
             entry_type,
             file_count,
+            manifest_summary,
             router,
             temp_tag,
             blobs_data_dir,

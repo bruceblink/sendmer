@@ -22,6 +22,19 @@ pub struct SendHandle {
     inner: SendResult,
 }
 
+/// 已完成 TM1 导入后的清单摘要来源。
+///
+/// 这些字段来自同一次 Core 导入结果。邀请适配器不能用目录重新扫描结果替代它。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreparedManifestSummary {
+    pub root_kind: EntryType,
+    pub entry_count: u64,
+    pub file_count: u64,
+    pub total_size_bytes: u64,
+    pub manifest_bytes: u64,
+    pub manifest_digest: [u8; 32],
+}
+
 /// Compatibility result with public metadata and ordered lifecycle methods.
 ///
 /// Internal router and store resources are crate-owned. New clients should
@@ -32,6 +45,7 @@ pub struct SendResult {
     pub size: u64,
     pub entry_type: EntryType,
     pub(crate) file_count: u64,
+    pub(crate) manifest_summary: Option<PreparedManifestSummary>,
 
     // CRITICAL: These fields must be kept alive for the duration of the share
     pub(crate) router: iroh::protocol::Router, // Keeps the server running and protocols active
@@ -237,6 +251,12 @@ impl SendHandle {
     /// Return whether the share represents a single file or a directory.
     pub const fn entry_type(&self) -> EntryType {
         self.inner.entry_type
+    }
+
+    /// 返回同一次 TM1 导入产生的清单摘要来源；非 TM1 发送返回 None。
+    #[cfg(feature = "manifest")]
+    pub const fn manifest_summary(&self) -> Option<PreparedManifestSummary> {
+        self.inner.manifest_summary
     }
 
     /// Read the current aggregate sender status.

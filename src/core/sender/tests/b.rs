@@ -331,6 +331,15 @@ async fn send_handle_counts_actual_tm1_payload_files_not_manifest_entries() {
     assert_eq!(handle.entry_type(), EntryType::Directory);
     assert_eq!(handle.file_count(), 2);
     assert_eq!(handle.size(), 6);
+    let summary = handle
+        .manifest_summary()
+        .expect("TM1 directory summary source");
+    assert_eq!(summary.root_kind, EntryType::Directory);
+    assert_eq!(summary.entry_count, 3);
+    assert_eq!(summary.file_count, 2);
+    assert_eq!(summary.total_size_bytes, 6);
+    assert!(summary.manifest_bytes > 0);
+    assert_ne!(summary.manifest_digest, [0; 32]);
     handle.cancel().await.unwrap();
 }
 

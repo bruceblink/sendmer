@@ -73,7 +73,7 @@ pub use core::{
         receive_with_events_and_cancellation, receive_with_limits_and_cancellation,
     },
     recovery::{RECOVERY_SNAPSHOT_SCHEMA_VERSION, RecoverySnapshot, RecoveryTerminalState},
-    results::{ReceiveResult, SendHandle, SenderTransferStatus},
+    results::{PreparedManifestSummary, ReceiveResult, SendHandle, SenderTransferStatus},
     sender::{send_handle, send_handle_with_events},
     types::EntryType,
 };

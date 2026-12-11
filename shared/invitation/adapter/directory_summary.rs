@@ -1,6 +1,9 @@
 use pakery_core::crypto::Hash;
 use pakery_crypto::Sha256Hash;
-use sendmer::manifest::{ManifestEntryKind, TransferManifest};
+use sendmer::{
+    EntryType, SendHandle,
+    manifest::{ManifestEntryKind, TransferManifest},
+};
 
 pub const BYTES: usize = 99;
 
@@ -15,6 +18,22 @@ pub struct DirectorySummary {
 }
 
 impl DirectorySummary {
+    /// 从 Core 句柄读取真实 TM1 导入结果，禁止适配器重新扫描目录。
+    pub fn from_handle(handle: &SendHandle) -> anyhow::Result<Self> {
+        let prepared = handle
+            .manifest_summary()
+            .ok_or_else(|| anyhow::anyhow!("directory summary requires a TM1 manifest"))?;
+        anyhow::ensure!(prepared.root_kind == EntryType::Directory);
+        Ok(Self {
+            entry_count: prepared.entry_count,
+            file_count: prepared.file_count,
+            total_size_bytes: prepared.total_size_bytes,
+            manifest_bytes: prepared.manifest_bytes,
+            manifest_digest: prepared.manifest_digest,
+            payload_root_digest: *handle.hash().as_bytes(),
+        })
+    }
+
     pub fn from_manifest(
         manifest: &TransferManifest,
         payload_root_digest: [u8; 32],
@@ -89,5 +108,34 @@ mod tests {
         assert_eq!(summary.total_size_bytes, 0);
         assert_eq!(summary.payload_root_digest, [7; 32]);
         assert_eq!(summary.encode().len(), BYTES);
+    }
+
+    /// 验证摘要字段来自真实 TM1 导入句柄，而不是再次扫描目录。
+    #[tokio::test]
+    async fn summary_reads_actual_tm1_import() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("directory");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("one.bin"), b"one").unwrap();
+        std::fs::write(source.join("two.bin"), b"two").unwrap();
+        let handle = sendmer::send_handle(
+            source,
+            sendmer::SendOptions {
+                relay_mode: sendmer::RelayModeOption::Disabled,
+                manifest_mode: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let summary = DirectorySummary::from_handle(&handle).unwrap();
+        assert_eq!(summary.entry_count, 2);
+        assert_eq!(summary.file_count, 2);
+        assert_eq!(summary.total_size_bytes, 6);
+        assert!(summary.manifest_bytes > 0);
+        assert_ne!(summary.manifest_digest, [0; 32]);
+        assert_eq!(summary.payload_root_digest, *handle.hash().as_bytes());
+        handle.cancel().await.unwrap();
     }
 }

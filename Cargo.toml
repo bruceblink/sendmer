@@ -47,6 +47,7 @@ walkdir = "2.5"
 data-encoding = "2.9"
 filetime = { version = "0.2", optional = true }
 fs4 = { version = "1.1", optional = true }
+sha2 = { version = "0.10.9", optional = true }
 n0-future = "0.3"
 crossterm = { version = "0.29", features = [
     "event-stream",
@@ -86,7 +87,7 @@ tokio = { version = "1", features = ["test-util"] }
 default = ["cli"]
 cli = ["dep:clap", "dep:console", "dep:indicatif", "dep:tracing-subscriber"]
 clipboard = ["cli", "dep:crossterm"]
-manifest = ["dep:filetime"]
+manifest = ["dep:filetime", "dep:sha2"]
 persistent-recovery = ["dep:fs4"]
 invitation = [
     "cli", "manifest", "persistent-recovery", "dep:crossterm",

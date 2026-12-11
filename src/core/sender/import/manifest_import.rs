@@ -10,6 +10,7 @@ use crate::core::manifest::{
 };
 use anyhow::Context;
 use iroh_blobs::{api::Store, format::collection::Collection};
+use sha2::{Digest, Sha256};
 use std::{num::NonZeroU64, path::PathBuf};
 use walkdir::WalkDir;
 
@@ -204,6 +205,9 @@ pub(super) async fn import_manifest(
         entries,
     };
     let manifest_bytes = manifest.to_json_bytes()?;
+    let manifest_bytes_len = u64::try_from(manifest_bytes.len())
+        .map_err(|_| anyhow::anyhow!("manifest byte count exceeds u64 range"))?;
+    let manifest_digest: [u8; 32] = Sha256::digest(&manifest_bytes).into();
     let manifest_tag = db.add_bytes(manifest_bytes).temp_tag().await?;
 
     let mut collection = Collection::default();
@@ -240,6 +244,18 @@ pub(super) async fn import_manifest(
         temp_tag,
         file_count,
         size,
+        manifest_summary: Some(crate::core::results::PreparedManifestSummary {
+            root_kind: match manifest.root.kind {
+                ManifestEntryKind::File => crate::core::types::EntryType::File,
+                ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
+            },
+            entry_count: u64::try_from(manifest.entries.len())
+                .map_err(|_| anyhow::anyhow!("manifest entry count exceeds u64 range"))?,
+            file_count,
+            total_size_bytes: size,
+            manifest_bytes: manifest_bytes_len,
+            manifest_digest,
+        }),
         manifest_root_kind: Some(match manifest.root.kind {
             ManifestEntryKind::File => crate::core::types::EntryType::File,
             ManifestEntryKind::Directory => crate::core::types::EntryType::Directory,
