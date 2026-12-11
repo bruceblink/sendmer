@@ -255,6 +255,14 @@ fn invalid_sources_and_unbounded_options_fail_before_core_worker() {
 }
 
 #[test]
+fn directory_invitation_source_is_rejected_before_core_worker() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("nested.bin"), CONTENT).unwrap();
+    let result = restrict_options(root.path(), options());
+    assert!(matches!(result, Err(ControlError::InvalidSource)));
+}
+
+#[test]
 fn peer_disconnect_during_preparation_cancels_late_handle_and_joins() {
     let sender = ControlOwner::new().unwrap();
     let receiver = ControlOwner::new().unwrap();
