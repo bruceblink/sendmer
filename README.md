@@ -22,7 +22,7 @@ sendmer uses 256-bit node IDs, so tickets remain valid even if IP addresses chan
 
 ## Installation
 
-The pinned examples below target v0.14.1. Use them only after that exact immutable release is available. Until then, use the published v0.13.0 installer and version; a development branch is not a release.
+The pinned examples below target the published immutable v0.14.1 release. A development branch is not a release.
 
 ### Windows (PowerShell)
 

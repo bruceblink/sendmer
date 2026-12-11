@@ -106,6 +106,13 @@ jobs:
         run: |
           python -B tests/check-code-size.py
           python scripts/check-code-size.py
+      - name: Verify release version and workflow contracts
+        shell: bash
+        run: |
+          bash tests/release-version.sh
+          bash tests/release-assets.sh
+          python3 -B tests/release-notes.py
+          python3 -B tests/release-rehearsal.py
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Cargo fmt

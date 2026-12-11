@@ -1,6 +1,8 @@
 //! Real provider fixture and independent local missing-range inspection.
 
 use super::{BYTES, Mode, mark};
+#[path = "request_ordinals.rs"]
+mod request_ordinals;
 use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets, protocol::Router};
 use iroh_blobs::{
     BlobFormat, BlobsProtocol, Hash,
@@ -11,6 +13,7 @@ use iroh_blobs::{
     store::fs::FsStore,
     ticket::BlobTicket,
 };
+use request_ordinals::RequestOrdinals;
 use sendmer::manifest::{
     MANIFEST_COLLECTION_NAME, ManifestEntry, ManifestEntryKind, ManifestPath, ManifestPayload,
     ManifestRoot, TransferManifest,
@@ -47,26 +50,31 @@ async fn observe(
     records: Requests,
 ) {
     let metadata = GetRequest::new(hash, ChunkRangesSeq::verified_child_sizes());
-    let mut data_requests = Vec::new();
+    let mut requests = RequestOrdinals::default();
     let mut budgets = [0_u64; 2];
     let mut stalled = [false; 2];
     while let Some(message) = rx.recv().await {
         match message {
             ProviderMessage::GetRequestReceived(message) => {
-                if message.request.hash == hash && message.request != metadata {
-                    data_requests.push((message.connection_id, message.request_id));
+                let key = (message.connection_id, message.request_id);
+                let is_data = message.request.hash == hash && message.request != metadata;
+                let (ordinal, reused) = requests.register(key, is_data);
+                if reused {
+                    eprintln!("signed-resume mode={} provider-key-reused", mode.name());
+                }
+                if let Some(index) = ordinal {
                     records.lock().unwrap().push(message.request.clone());
                     eprintln!(
                         "signed-resume mode={} provider-data-request={}",
                         mode.name(),
-                        data_requests.len()
+                        index + 1
                     );
                 }
                 let _ = message.tx.send(Ok(())).await;
             }
             ProviderMessage::Throttle(message) => {
                 let key = (message.connection_id, message.request_id);
-                if let Some(index) = data_requests.iter().position(|request| *request == key)
+                if let Some(index) = requests.lookup(key)
                     && index < 2
                     && (index == 0 || mode == Mode::RevokeRunning)
                     && !stalled[index]
