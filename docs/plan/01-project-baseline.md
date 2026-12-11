@@ -1,0 +1,55 @@
+# 01 项目基线与总体架构
+
+[返回主线索引](../MAINLINE.md)
+
+## 产品定位
+
+sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输基础设施，同时提供 Rust crate 与 CLI。
+它基于 iroh / iroh-blobs，不引入账号、托管存储或后台同步控制面。
+
+## 当前事实基线（2026-12-11）
+
+- 正式版本 v0.14.1；Tag 解引用提交 `568155b773e88fc3c9038b533dba1bd644b16677`。[正式 Release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1)、[crate](https://crates.io/crates/sendmer/0.14.1)、[发行 CI 11/11](https://github.com/bruceblink/sendmer/actions/runs/48657518159)。
+- 最后已验收的代码基线 `4e945767595e5347fd8662012b8b8abaefeff946`，Git Tree `552e0c33e5ced6853b8510806df547cf61fd38ac`。[主线常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/48719763547)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/48719763566)。这是研发代码基线，不是 v0.14.1 Tag 所指代码。
+- v0.14.0 历史 Tag 的发行工作流失败，不重写、不补发。macOS 正式资产仅 ARM64。五个目标为 Linux GNU x86_64 / ARM64、Windows MSVC / GNU x86_64、macOS ARM64。
+- 正式二进制启用全部 feature；保留最小、默认与全功能构建，Rust MSRV 1.91。具体版本和依赖以根 Cargo.toml 与锁文件为准。
+
+## 已发布及已验收能力
+
+- 直接 Ticket：文件和目录、iroh 直连/NAT 穿透/relay 回退、BLAKE3、重试、结构化事件、共享上传限速。
+- 可选 TM1：空目录及可移植元数据、路径安全、原子导出；不提供符号链接与特殊文件传输。
+- 可选持久接收缓存：跨进程恢复、已验证缺失范围、TTL/prune、锁与恢复记录。
+- E13.1：已发布单普通文件邀请，手工地址、独立可信完整指纹、六词短口令、双方确认、加密 Ticket 交付、显式签名恢复、签名回执和严格资源结算。目录邀请、自动发现和批量邀请尚未发布。见 [README_ZH.md](../../README_ZH.md)。
+- S14.1 工程验收已结束，PR #52–54 已合并；保留签名恢复、导出取消及撤销 Ticket 重复门禁。历史间歇性总调用超时未复现且根因未确定。[证据](../48-v0141-post-release-stabilization.md)、[主线最终记录](https://github.com/bruceblink/sendmer/pull/54#issuecomment-7609119447)。
+- R13.1 已取得真实 relay、发送方/接收进程重启、实际缺失 GET、隔离 QUIC 数据故障和双链路路由切换证据。PR #55 已合并且主线通过；候选/主线切换结算分别 6191/6125 ms，主链路切断后转发零字节。[主线实际日志](https://github.com/bruceblink/sendmer/actions/runs/48719763547/job/149763025131)、[最终记录](https://github.com/bruceblink/sendmer/pull/55#issuecomment-7611013450)。物理设备与网络切换不在证明范围。
+- P13.1 原检查点基准与 Windows 原生资源采样已完成；独立内容导入候选仍待验收，以 04 为准。
+
+## 架构与职责
+
+```mermaid
+flowchart TD
+    CLI["sendmer CLI"] --> ADAPTER["可选适配器"]
+    CLIENT["独立桌面 / 移动客户端"] --> ADAPTER
+    LIB["Rust 库消费者"] --> API["公开 Core API"]
+    CLI --> API
+    ADAPTER --> API
+    API --> SESSION["发送 / 接收 / 资源所有权"]
+    SESSION --> DATA["TM1 / BLAKE3 / 恢复 / 原子导出"]
+    SESSION --> EVENT["版本化事件与结构化错误"]
+    SESSION --> NETWORK["iroh / TLS / QUIC / Relay"]
+    DATA --> FS["本地文件系统与 Store"]
+```
+
+Core 负责传输、Ticket、路径安全、生命周期、事件、缓存和导出。可选适配器负责邀请、候选设备定位、文本/批量输入映射及协议转换；未经设计和验收，不引入生产实现。独立客户端负责 UI、权限、选择器、历史、前后台生命周期与自身发布。
+
+sendmer 与 RoamSend 独立开发。AlterSendmer 历史适配记录见 90；不据历史记录推断其当前版本。下游只依赖正式公开 API 与 registry 发行版本，不直接使用 Router、内部缓存目录或底层状态，不以客户端真实窗口验收阻塞 sendmer 一般开发。
+
+## 术语
+
+- Ticket：允许请求特定内容的 bearer capability，不是账号或长期 ACL。
+- Transfer Session：一次应用层 send / receive 生命周期，不等同于 QUIC 连接。
+- Atomic Export：staging 完整校验后 no-replace 提交最终根，不覆盖、合并或自动改名。
+- Persistent Receive Cache：跨进程复用已验证范围，不是目标目录或同步服务。
+- Event Envelope / Transfer Error：版本化事件与稳定错误类别，不以内部错误文本驱动业务。
+
+完整旧术语、版本矩阵和历史架构见 [90 历史索引](90-history-index.md)。现行核心契约见 [02](02-core-contracts.md)。

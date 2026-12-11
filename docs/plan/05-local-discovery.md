@@ -1,0 +1,24 @@
+# 05 A13.1 / D13.1 局域网发现与接入适配器
+
+[返回主线索引](../MAINLINE.md)
+
+状态：已有设计，生产实现未开始。进入条件：04 结束，E13.1 已发布能力和现行安全契约保持有效。A13.1 是设计评估，D13.1 是实现，统一使用本文件；不再维护两个独立队列。
+
+## 目标和边界
+
+新增可选 headless 发现适配器，发现候选端点并提供手工回退，不授权传输。Core 不新增发现协议或持久设备信任数据库。客户端负责展示、权限、确认及自己的真实设备验收。
+
+以 [06-local-discovery-adapter-evaluation.md](../06-local-discovery-adapter-evaluation.md)、[05-interoperability-mobile-evaluation.md](../05-interoperability-mobile-evaluation.md)、既有邀请 discovery fixture 和 02 为设计依据。实现前统一契约：公告大小候选 2 KiB、标签候选 32 个 Unicode 标量、schema、临时邀请 ID、过期、公开端口及短展示指纹；这些是设计候选，冻结后才实现。
+
+## 顺序与退出证据
+
+- [ ] A13.1-A：确认威胁模型、字段、资源/频率上限、时钟与过期、畸形消息及稳定错误；编解码/负向 fixture 通过。
+- [ ] A13.1-B：IPv4 UDP multicast，按接口显式启停、有界发送/接收，禁止全局扫描或后台静默启动；隔离网络测试。
+- [ ] A13.1-C：会话内候选注册、去重、自发排除、过期及并发容量边界；不把重复公告当可信授权。
+- [ ] A13.1-D：评估并实现经批准的已知局域网端点 HTTP 注册回退；权限拒绝/不可达时保留手工地址、独立可信指纹、适用 QR 或直接 Ticket 入口。
+- [ ] A13.1-E：接入原 E13.1 受保护邀请，公告短指纹、标签和 LocalSend fingerprint 不能替代独立可信完整指纹、PAKE 和双方确认。保护邀请 QR 与 bearer Ticket QR 保持独立。
+- [ ] A13.1-F：实际隔离多进程发现、去重、畸形、过期、拒绝/权限、回退及批准路径；普通审查与适用 CI、清理和主线复验。
+
+公告不含完整 Ticket、口令、私钥、长期身份、文件名或内容摘要。不自动启动 PAKE 或 receive；真实设备、Wi-Fi、平台权限和客户端 UI 独立执行并标记证据边界。首批不承诺 IPv6 multicast、完整 LocalSend transfer 或跨网段 rendezvous。
+
+退出：headless 适配器及契约达到适用门禁，失败可回退至已发布直接操作；外部设备/界面证据缺失不误报为通过。v0.15.0 仅为候选范围。
