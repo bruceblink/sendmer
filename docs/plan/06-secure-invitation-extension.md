@@ -6,7 +6,7 @@
 
 ## 顺序与退出证据
 
-- [ ] E13.2-A：目录邀请的威胁模型、版本/协商兼容、摘要表示、文件和元数据边界、许可作用域与过期、无效输入处理。候选设计见 [53-e132-directory-invitation-threat-model.md](../53-e132-directory-invitation-threat-model.md)，待普通审查后验收。未审查前不改生产协议。
+- [x] E13.2-A：目录邀请的威胁模型、版本/协商兼容、摘要表示、文件和元数据边界、许可作用域与过期、无效输入处理。候选设计见 [53-e132-directory-invitation-threat-model.md](../53-e132-directory-invitation-threat-model.md)，审查记录见 [54-e132-directory-invitation-review.md](../54-e132-directory-invitation-review.md)。未审查前不改生产协议。
 - [ ] E13.2-B：真实 TM1 根、文件数、总 payload 字节和清单身份与双方批准绑定；不能用宿主拼接任意 Ticket 替代已批准 Core 结果。设计有界元数据开销及精确配额。
 - [ ] E13.2-C：真实目录传输组合；核对空目录、嵌套路径、可移植元数据、冲突/no-replace、无半导出、路径 traversal 和符号链接拒绝。
 - [ ] E13.2-D：目录取消、部分缓存、授权范围内恢复、失败/过期/撤销竞争及 provider 槽；保持原身份、内容、角色、期限和一次性授权，不简单移除单文件保护或扩大现有许可。
