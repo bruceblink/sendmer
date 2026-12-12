@@ -217,3 +217,30 @@ async fn checked_directory_revalidates_complete_cache_before_export() {
         0
     );
 }
+
+#[cfg(feature = "persistent-recovery")]
+#[tokio::test]
+async fn checked_directory_rejects_overlapping_cache_without_creating_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let (sender, ticket, expected) = share_directory().await;
+    let ticket = ticket.to_string();
+    let output = root.path().join("output");
+    for (output, cache) in [
+        (output.clone(), output.clone()),
+        (output.clone(), output.join("cache")),
+        (output.join("export"), output),
+    ] {
+        let options = ReceiveOptions {
+            receive_cache: Some(ReceiveCacheOptions::new(cache)),
+            ..receive_options(&output)
+        };
+        let failure = receive_expected_directory(&ticket, options, expected, None, None)
+            .await
+            .expect_err("overlap must fail before storage setup");
+        let details = crate::core::events::classified_transfer_error(&failure).unwrap();
+        assert_eq!(details.code, TransferErrorCode::InvalidInput);
+        assert_eq!(details.phase, TransferPhase::Preparing);
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+    sender.shutdown().await.unwrap();
+}

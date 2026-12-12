@@ -168,6 +168,16 @@ pub fn validate_receive_recovery_paths(options: &ReceiveOptions) -> anyhow::Resu
     recovery_paths(options).map(drop)
 }
 
+pub(in crate::core::receiver) fn validate_directory_cache_separation(
+    output: &std::path::Path,
+    cache: &std::path::Path,
+) -> anyhow::Result<()> {
+    let cache = std::path::absolute(cache).map_err(|_| recovery_input_error())?;
+    RecoveryPaths::resolve(output, &cache)
+        .map(drop)
+        .map_err(|_| recovery_input_error())
+}
+
 pub(in crate::core::receiver) fn verify_export_separation(
     output: &std::path::Path,
     cache: &std::path::Path,

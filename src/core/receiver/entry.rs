@@ -368,6 +368,7 @@ async fn prepare_receive_context(
         options,
         limits,
         expected,
+        &output_dir,
         event_emitter.session_id(),
     )
     .await
