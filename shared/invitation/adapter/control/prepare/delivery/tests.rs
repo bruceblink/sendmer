@@ -130,6 +130,11 @@ fn verify_empty_directory_output(root: &Path) {
     assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
 }
 
+fn verify_directory_conflict_output(root: &Path) {
+    let sentinel = root.join("output").join("directory").join("keep.txt");
+    assert_eq!(std::fs::read(sentinel).unwrap(), b"existing");
+}
+
 // Only the parent fixture supplies public control location, a trusted pin
 // and the synthetic local code via stdin. No Ticket crosses this boundary
 // other than the actual encrypted invitation connection.
@@ -146,7 +151,8 @@ fn receiver_worker() {
     assert!(
         matches!(
             mode.as_str(),
-            "directory-empty"
+            "directory-conflict"
+                | "directory-empty"
                 | "directory-success"
                 | "success"
                 | "empty"
@@ -173,15 +179,27 @@ fn receiver_worker() {
     } else {
         1024
     };
-    if matches!(mode.as_str(), "directory-empty" | "directory-success") {
+    if matches!(
+        mode.as_str(),
+        "directory-conflict" | "directory-empty" | "directory-success"
+    ) {
+        if mode == "directory-conflict" {
+            let target = root.join("output").join("directory");
+            std::fs::create_dir_all(&target).unwrap();
+            std::fs::write(target.join("keep.txt"), b"existing").unwrap();
+        }
         let reservation = owner
             .connect(address, &pin, &code)
             .unwrap()
             .confirm_directory(8, 4, 1024, 8 * 1024 * 1024, |_| Decision::Allow)
             .unwrap();
-        let received = reservation
-            .receive_directory(receive_options(&root), None)
-            .unwrap();
+        let received = reservation.receive_directory(receive_options(&root), None);
+        if mode == "directory-conflict" {
+            assert!(received.is_err());
+            verify_directory_conflict_output(&root);
+            return;
+        }
+        let received = received.unwrap();
         assert!(received.result.file_path.ends_with("directory"));
         assert_eq!(received.receipt, Ok(()));
         if mode == "directory-empty" {
@@ -531,6 +549,41 @@ fn scenario_empty_directory() {
     verify_empty_directory_output(root.path());
 }
 
+fn scenario_directory_conflict() {
+    let owner = ControlOwner::new().unwrap();
+    let published = listen(&owner);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("directory");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("one.bin"), b"one").unwrap();
+    std::fs::create_dir(root.path().join("output")).unwrap();
+    let events = Arc::new(Events::default());
+    let mut receiver = Process::spawn(&published, root.path(), "directory-conflict");
+    let prepared = authenticate(&published)
+        .prepare_directory(path, directory_options(), Some(events.clone()))
+        .unwrap();
+    let summary: DirectorySummary = prepared.directory_summary();
+    let reservation = prepared
+        .confirm_directory(|view| {
+            assert_eq!(view.summary, summary);
+            Decision::Allow
+        })
+        .unwrap();
+    let result = reservation.deliver();
+    receiver.finish();
+    assert!(result.is_err());
+    events.terminal(false);
+    assert_eq!(owner.budget.shares(), 0);
+    assert_eq!(owner.budget.usage(), (0, 0));
+    assert_eq!(
+        published.revoke(),
+        Err(ControlError::Admission(
+            crate::invitation::admission::AdmissionError::Used
+        ))
+    );
+    verify_directory_conflict_output(root.path());
+}
+
 #[test]
 fn real_independent_file_handoff_and_signed_receipt() {
     scenario("success");
@@ -545,6 +598,11 @@ fn real_independent_directory_handoff_and_signed_receipt() {
 #[test]
 fn real_independent_empty_directory_handoff_and_signed_receipt() {
     scenario_empty_directory();
+}
+
+#[test]
+fn existing_directory_target_rejects_without_replacing_contents() {
+    scenario_directory_conflict();
 }
 
 #[test]
