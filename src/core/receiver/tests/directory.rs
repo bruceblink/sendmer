@@ -150,10 +150,6 @@ async fn checked_directory_rejects_summary_mismatches_before_transfer() {
             ..expected
         },
         ReceiveDirectoryExpectation {
-            file_count: 0,
-            ..expected
-        },
-        ReceiveDirectoryExpectation {
             total_size_bytes: 0,
             ..expected
         },
@@ -168,6 +164,22 @@ async fn checked_directory_rejects_summary_mismatches_before_transfer() {
     ] {
         assert_metadata_rejection(&ticket, receive_options(&output), mismatch).await;
     }
+    let failure = assert_metadata_rejection(
+        &ticket,
+        receive_options(&output),
+        ReceiveDirectoryExpectation {
+            file_count: 0,
+            ..expected
+        },
+    )
+    .await;
+    assert_eq!(
+        crate::core::events::classified_transfer_error(&failure)
+            .unwrap()
+            .message,
+        "collection metadata does not fit the approved directory",
+        "unexpected error: {failure:#}"
+    );
     let failure = assert_metadata_rejection(
         &ticket,
         receive_options(&output),

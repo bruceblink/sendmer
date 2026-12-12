@@ -1,12 +1,15 @@
 use super::context::ReceiveContext;
+#[cfg(feature = "manifest")]
+use super::entry::ReceiveExpectation;
 use super::errors::{receive_failure, receive_protocol_failure, show_get_error};
 use super::policy::{await_receive_phase, size_fetch_backoff};
 use crate::core::events::{TransferErrorCode, TransferPhase};
-use crate::core::options::{MAX_LEGACY_COLLECTION_METADATA_BYTES, ReceiveRetryPolicy};
+use crate::core::options::MAX_LEGACY_COLLECTION_METADATA_BYTES;
 use crate::core::progress::ReceiverProgressReporter;
 use anyhow::Context;
-use iroh::Endpoint;
 use iroh_blobs::api::remote::GetProgressItem;
+#[cfg(feature = "manifest")]
+use iroh_blobs::get::GetError;
 use iroh_blobs::get::request::get_hash_seq_and_sizes;
 use n0_future::StreamExt;
 use std::sync::Arc as StdArc;
@@ -19,11 +22,22 @@ use std::time::Instant;
 /// Reconnecting inside the attempt loop means an initial connection failure is
 /// retried too, instead of skipping the retry policy before any request starts.
 pub(super) async fn get_sizes_with_retries(
-    endpoint: &Endpoint,
-    addr: &iroh::EndpointAddr,
-    hash: &iroh_blobs::Hash,
-    retry_policy: ReceiveRetryPolicy,
+    context: &ReceiveContext,
 ) -> anyhow::Result<(iroh_blobs::hashseq::HashSeq, StdArc<[u64]>)> {
+    let retry_policy = context.retry_policy;
+    let max_size = retry_policy
+        .size_fetch_chunk_size
+        .min(MAX_LEGACY_COLLECTION_METADATA_BYTES);
+    #[cfg(feature = "manifest")]
+    let approved_size = match context.expected {
+        Some(ReceiveExpectation::Directory(expected)) => {
+            // Each 32-byte hash names either collection metadata, the TM1 manifest, or one approved file.
+            Some(expected.file_count.saturating_add(2).saturating_mul(32))
+        }
+        _ => None,
+    };
+    #[cfg(feature = "manifest")]
+    let max_size = max_size.min(approved_size.unwrap_or(u64::MAX));
     let mut last_err: Option<anyhow::Error> = None;
     for attempt in 1..=retry_policy.size_fetch_retry_limit {
         let connection = match await_receive_phase(
@@ -31,8 +45,9 @@ pub(super) async fn get_sizes_with_retries(
             TransferPhase::Connecting,
             "connect to sender for collection metadata",
             async {
-                endpoint
-                    .connect(addr.clone(), iroh_blobs::protocol::ALPN)
+                context
+                    .endpoint
+                    .connect(context.addr.clone(), iroh_blobs::protocol::ALPN)
                     .await
                     .context("connect to sender for collection metadata")
             },
@@ -62,23 +77,31 @@ pub(super) async fn get_sizes_with_retries(
             TransferPhase::Metadata,
             "fetch collection metadata",
             async {
-                get_hash_seq_and_sizes(
-                    &connection,
-                    hash,
-                    retry_policy
-                        .size_fetch_chunk_size
-                        .min(MAX_LEGACY_COLLECTION_METADATA_BYTES),
-                    None,
-                )
-                .await
-                .map_err(show_get_error)
-                .map_err(anyhow::Error::from)
+                get_hash_seq_and_sizes(&connection, &context.ticket.hash(), max_size, None)
+                    .await
+                    .map_err(show_get_error)
+                    .map_err(anyhow::Error::from)
             },
         )
         .await
         {
             Ok(result) => return Ok(result),
             Err(error) => {
+                #[cfg(feature = "manifest")]
+                if approved_size.is_some()
+                    && matches!(
+                        error.downcast_ref::<GetError>(),
+                        Some(GetError::BadRequest { .. })
+                    )
+                {
+                    return Err(receive_failure(
+                        error,
+                        TransferErrorCode::RemoteRejected,
+                        TransferPhase::Metadata,
+                        false,
+                        "collection metadata does not fit the approved directory",
+                    ));
+                }
                 let error = receive_protocol_failure(
                     error,
                     TransferPhase::Metadata,
