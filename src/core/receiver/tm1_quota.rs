@@ -257,6 +257,20 @@ pub(super) fn validate_expected_manifest(
                     && Sha256::digest(bytes)[..] == expected.manifest_digest,
                 "received manifest does not match the approved directory"
             );
+            // Parsing accepts compatibility forms such as extra JSON fields. A
+            // directory invitation binds the exact encoding produced by Core.
+            anyhow::ensure!(
+                manifest
+                    .entries
+                    .first()
+                    .is_none_or(|entry| entry.path > manifest.root.path)
+                    && manifest
+                        .entries
+                        .windows(2)
+                        .all(|pair| pair[0].path < pair[1].path)
+                    && serde_json::to_vec(manifest)? == bytes,
+                "received directory manifest is not in canonical TM1 form"
+            );
         }
         None => {}
     }
@@ -330,5 +344,59 @@ mod tests {
         assert!(validate_mapping(BTreeMap::new(), &bytes).is_err());
         assert!(validate_mapping(BTreeMap::from([(name, 3), ("extra", 1)]), &bytes).is_err());
         assert!(validate_mapping(BTreeMap::from([(name, 3)]), b"not JSON").is_err());
+    }
+
+    #[test]
+    fn directory_manifest_requires_canonical_encoding_even_with_matching_summary() {
+        use super::super::entry::ReceiveDirectoryExpectation;
+
+        let directory = |id: &str, name: &str| ManifestEntry {
+            id: id.into(),
+            kind: ManifestEntryKind::Directory,
+            path: ManifestPath {
+                encoding: PathEncoding::Utf8,
+                components: vec!["directory".into(), name.into()],
+            },
+            payload: None,
+            metadata: Default::default(),
+        };
+        let mut manifest = TransferManifest {
+            schema_version: 1,
+            root: ManifestRoot {
+                kind: ManifestEntryKind::Directory,
+                path: ManifestPath {
+                    encoding: PathEncoding::Utf8,
+                    components: vec!["directory".into()],
+                },
+            },
+            entries: vec![directory("00000000", "a"), directory("00000001", "b")],
+        };
+        let canonical = manifest.to_json_bytes().unwrap();
+        let validate = |bytes: &[u8]| {
+            let manifest = TransferManifest::from_json_bytes(bytes).unwrap();
+            let expected = ReceiveExpectation::Directory(ReceiveDirectoryExpectation {
+                root_hash: [0; 32],
+                entry_count: 2,
+                file_count: 0,
+                total_size_bytes: 0,
+                manifest_bytes: bytes.len() as u64,
+                manifest_digest: Sha256::digest(bytes).into(),
+            });
+            validate_expected_manifest(Some(expected), &manifest, bytes)
+        };
+        validate(&canonical).unwrap();
+
+        let mut extra = canonical;
+        extra.pop();
+        extra.extend_from_slice(b",\"extra\":true}");
+        assert!(validate(&extra).is_err());
+        let pretty = serde_json::to_vec_pretty(&manifest).unwrap();
+        assert!(validate(&pretty).is_err());
+
+        manifest.entries = vec![directory("00000000", "b"), directory("00000001", "a")];
+        assert!(validate(&manifest.to_json_bytes().unwrap()).is_err());
+
+        manifest.entries[0].path = manifest.root.path.clone();
+        assert!(validate(&manifest.to_json_bytes().unwrap()).is_err());
     }
 }
