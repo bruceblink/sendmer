@@ -36,21 +36,16 @@ pub(super) async fn download_missing_data(
         return Ok(());
     }
 
-    let (hash_seq, sizes) = get_sizes_with_retries(
-        &context.endpoint,
-        &context.addr,
-        &context.ticket.hash(),
-        context.retry_policy,
-    )
-    .await
-    .context("fetch remote collection sizes")
-    .map_err(|error| {
-        receive_protocol_failure(
-            error,
-            TransferPhase::Metadata,
-            "collection metadata transfer was interrupted",
-        )
-    })?;
+    let (hash_seq, sizes) = get_sizes_with_retries(context)
+        .await
+        .context("fetch remote collection sizes")
+        .map_err(|error| {
+            receive_protocol_failure(
+                error,
+                TransferPhase::Metadata,
+                "collection metadata transfer was interrupted",
+            )
+        })?;
     let plan = DownloadPlan::from_hash_seq_and_sizes(&hash_seq, &sizes)
         .context("validate collection metadata totals")?;
     #[cfg(feature = "manifest")]
