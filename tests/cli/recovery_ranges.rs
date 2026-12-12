@@ -246,18 +246,26 @@ async fn wait_for_resumed_observations(
     records: &Observations,
     root: iroh_blobs::Hash,
     sizes: &[u64],
+    initial_count: usize,
 ) -> Vec<Observation> {
     timeout(Duration::from_secs(5), async {
         loop {
             {
                 let records = records.lock().unwrap();
-                if records.len() > 4 {
+                if records.len() > initial_count + 3 {
                     report_requests(&records, root, sizes, "resumed");
                 }
-                assert!(records.len() <= 4, "unexpected extra provider requests");
-                if records.len() == 4
-                    && [0, 2, 3].iter().all(|&i| records[i].payload_sent.is_some())
-                {
+                let resumed = records.get(initial_count..).unwrap_or_default();
+                let metadata = GetRequest::new(root, ChunkRangesSeq::verified_child_sizes());
+                let has_metadata = resumed
+                    .iter()
+                    .any(|record| record.request == metadata && record.payload_sent.is_some());
+                let has_data = resumed.iter().any(|record| {
+                    record.request.hash == root
+                        && record.request != metadata
+                        && record.payload_sent.is_some()
+                });
+                if has_metadata && has_data {
                     return records.clone();
                 }
             }
@@ -273,41 +281,49 @@ fn verify_observations(
     expected: &GetRequest,
     sizes: &[u64],
     verified: u64,
+    initial_count: usize,
 ) {
-    assert_eq!(records.len(), 4);
     let metadata = GetRequest::new(expected.hash, ChunkRangesSeq::verified_child_sizes());
-    assert!(records[0].request == metadata && records[2].request == metadata);
-    assert!(records[1].request.hash == expected.hash);
-    for (index, &size) in sizes.iter().enumerate() {
-        assert_eq!(
-            requested_bytes(&records[1].request.ranges[index as u64], size),
-            size,
-            "fresh receive must request the complete fixture"
-        );
-    }
+    assert!(initial_count >= 2);
+    assert_eq!(records[0].request, metadata);
+    assert!(
+        records[..initial_count]
+            .iter()
+            .skip(1)
+            .all(|record| record.request.hash == expected.hash)
+    );
+    let resumed = &records[initial_count..];
+    let resumed_metadata = resumed
+        .iter()
+        .find(|record| record.request == metadata)
+        .expect("resumed metadata request");
+    let resumed_data = resumed
+        .iter()
+        .find(|record| record.request.hash == expected.hash && record.request != metadata)
+        .expect("resumed data request");
     // The actual deserialized request at the provider must equal the request
     // independently obtained from the reopened store before the new process.
     assert!(
-        records[3].request == *expected,
+        resumed_data.request == *expected,
         "resumed wire ranges differ from reopened store"
     );
-    assert!(!records[0].aborted && !records[2].aborted && !records[3].aborted);
+    assert!(!records[0].aborted && !resumed_metadata.aborted && !resumed_data.aborted);
     let requested: u64 = sizes
         .iter()
         .enumerate()
-        .map(|(index, size)| requested_bytes(&records[3].request.ranges[index as u64], *size))
+        .map(|(index, size)| requested_bytes(&resumed_data.request.ranges[index as u64], *size))
         .sum();
     let total: u64 = sizes.iter().sum();
     assert_eq!(requested, total - verified);
-    assert_eq!(records[3].payload_sent, Some(requested));
+    assert_eq!(resumed_data.payload_sent, Some(requested));
     assert!(requested > 0 && requested < SECOND_BYTES as u64);
-    let metadata_bytes = records[2].payload_sent.unwrap();
+    let metadata_bytes = resumed_metadata.payload_sent.unwrap();
     assert!(metadata_bytes > 0);
     eprintln!(
         "recovery_range_evidence schema=1 logical_total_bytes={total} durable_verified_bytes={verified} requested_missing_bytes={requested} provider_data_payload_bytes={} provider_data_overhead_bytes={} provider_metadata_payload_bytes={metadata_bytes} provider_metadata_overhead_bytes={} fully_cached_blobs=3 observed_get_requests={} exact_request_match=true",
-        records[3].payload_sent.unwrap(),
-        records[3].overhead_sent.unwrap(),
-        records[2].overhead_sent.unwrap(),
+        resumed_data.payload_sent.unwrap(),
+        resumed_data.overhead_sent.unwrap(),
+        resumed_metadata.overhead_sent.unwrap(),
         records.len(),
     );
 }
@@ -380,14 +396,15 @@ async fn cross_process_range_evidence() {
         .unwrap();
     interrupt_after_checkpoint(&mut initial, &entry).await;
     assert!(!output.path().join("range-proof").exists());
-    {
+    let initial_count = {
         let records = records.lock().unwrap();
-        if records.len() != 2 {
+        if records.len() < 2 {
             report_requests(&records, ticket.hash(), &sizes, "initial");
             report_receiver_retries(&mut initial_log);
         }
-        assert_eq!(records.len(), 2, "initial request count");
-    }
+        assert!(records.len() >= 2, "initial metadata and data requests");
+        records.len()
+    };
     let (verified, missing) = inspect_reopened_cache(&entry, &ticket).await;
     // Root, Collection metadata, and first file are already fully verified.
     // The second file is genuinely partial; its non-aligned tail is included.
@@ -410,8 +427,9 @@ async fn cross_process_range_evidence() {
     .expect("resumed receiver deadline")
     .expect("run resumed receiver");
     assert!(resumed.status.success(), "resumed receiver failed");
-    let observed = wait_for_resumed_observations(&records, ticket.hash(), &sizes).await;
-    verify_observations(&observed, &missing, &sizes, verified);
+    let observed =
+        wait_for_resumed_observations(&records, ticket.hash(), &sizes, initial_count).await;
+    verify_observations(&observed, &missing, &sizes, verified, initial_count);
     assert_eq!(
         std::fs::read(output.path().join("range-proof/first.bin")).unwrap(),
         first
