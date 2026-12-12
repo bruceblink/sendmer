@@ -10,10 +10,11 @@ use crate::core::events::{TransferErrorCode, TransferPhase};
 use crate::core::progress::{ReceiverProgressReporter, TransferEventEmitter};
 use anyhow::Context;
 
+/// Return whether the complete collection was already present before any network request.
 pub(super) async fn download_missing_data(
     context: &ReceiveContext,
     emitter: TransferEventEmitter,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let hash_and_format = context.hash_and_format();
     let local = context
         .db
@@ -33,7 +34,7 @@ pub(super) async fn download_missing_data(
         completed_local_total_files_from_children(local.children())?;
         #[cfg(feature = "persistent-recovery")]
         context.checkpoint_recovery(&local, None).await;
-        return Ok(());
+        return Ok(true);
     }
 
     let (hash_seq, sizes) = get_sizes_with_retries(context)
@@ -74,7 +75,7 @@ pub(super) async fn download_missing_data(
     }
     execute_download_with_retries(context, &plan, &emitter).await?;
 
-    Ok(())
+    Ok(false)
 }
 
 /// Reconnect and request only ranges still missing from the local store on each retry.

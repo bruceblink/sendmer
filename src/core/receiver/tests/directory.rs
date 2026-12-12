@@ -214,9 +214,34 @@ async fn checked_directory_revalidates_complete_cache_before_export() {
     sender.shutdown().await.unwrap();
     std::fs::remove_dir(&conflict).unwrap();
 
-    let mut mismatch = expected;
-    mismatch.manifest_digest[0] ^= 1;
-    assert_metadata_rejection(&ticket, options(), mismatch).await;
+    let mut other_digest = expected.manifest_digest;
+    other_digest[0] ^= 1;
+    for (mismatch, cause) in [
+        (
+            ReceiveDirectoryExpectation {
+                file_count: 0,
+                ..expected
+            },
+            "cached collection does not match the approved file count",
+        ),
+        (
+            ReceiveDirectoryExpectation {
+                manifest_bytes: expected.manifest_bytes + 1,
+                ..expected
+            },
+            "cached manifest length does not match the approved directory summary",
+        ),
+        (
+            ReceiveDirectoryExpectation {
+                manifest_digest: other_digest,
+                ..expected
+            },
+            "received manifest does not match the approved directory",
+        ),
+    ] {
+        let failure = assert_metadata_rejection(&ticket, options(), mismatch).await;
+        assert!(failure.chain().any(|error| error.to_string() == cause));
+    }
     let result = receive_expected_directory(&ticket, options(), expected, None, None)
         .await
         .expect("the same complete cache must export with the approved summary");

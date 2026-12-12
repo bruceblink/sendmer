@@ -1,6 +1,6 @@
 //! Bounded, authenticated metadata classification for exact TM1 quotas.
 use super::context::{DownloadPlan, ReceiveContext};
-use super::entry::ReceiveExpectation;
+use super::entry::{ReceiveDirectoryExpectation, ReceiveExpectation};
 use super::errors::{receive_failure, receive_protocol_failure};
 use crate::core::events::{TransferErrorCode, TransferPhase, classified_transfer_error};
 use crate::core::manifest::{
@@ -9,6 +9,7 @@ use crate::core::manifest::{
 use crate::core::options::{MAX_LEGACY_COLLECTION_METADATA_BYTES, ReceiveLimits};
 use iroh_blobs::{
     Hash,
+    api::{Store, proto::BlobStatus},
     format::collection::Collection,
     get::{GetError, fsm},
     hashseq::HashSeq,
@@ -159,7 +160,7 @@ async fn classify_inner(
         .temp_tag()
         .await?;
     let collection = Collection::load(context.ticket.hash(), &*store).await?;
-    let ((hash, size), entries) = manifest_mapping(&collection, sizes)?;
+    let ((hash, size), entries) = manifest_mapping(&collection, &sizes[1..])?;
     if let Some(ReceiveExpectation::Directory(expected)) = context.expected {
         anyhow::ensure!(
             size == expected.manifest_bytes,
@@ -167,7 +168,8 @@ async fn classify_inner(
         );
     }
     let bytes = bounded_blob(context, hash, size, MAX_MANIFEST_BYTES as u64).await?;
-    let manifest = validate_mapping(entries, &bytes)?;
+    let manifest = TransferManifest::from_json_bytes(&bytes)?;
+    validate_payload_mapping(entries, &manifest)?;
     validate_expected_manifest(context.expected, &manifest, &bytes)?;
     plan.total_files -= 1;
     plan.payload_size -= size;
@@ -175,20 +177,41 @@ async fn classify_inner(
     Ok(plan)
 }
 
-type PayloadSizes<'a> = BTreeMap<&'a str, u64>;
+pub(super) type PayloadSizes<'a> = BTreeMap<&'a str, u64>;
+
+/// Reuse the remote metadata checks with verified sizes from the complete local collection.
+pub(super) async fn cached_directory_payload_sizes<'a>(
+    db: &Store,
+    collection: &'a Collection,
+    expected: ReceiveDirectoryExpectation,
+) -> anyhow::Result<PayloadSizes<'a>> {
+    anyhow::ensure!(
+        expected.file_count.checked_add(1) == Some(collection.len() as u64),
+        "cached collection does not match the approved file count"
+    );
+    let mut sizes = Vec::with_capacity(collection.len());
+    for (_, hash) in collection.iter() {
+        let BlobStatus::Complete { size } = db.status(*hash).await? else {
+            anyhow::bail!("cached directory contains an incomplete blob");
+        };
+        sizes.push(size);
+    }
+    let ((_, size), entries) = manifest_mapping(collection, &sizes)?;
+    anyhow::ensure!(
+        size == expected.manifest_bytes,
+        "cached manifest length does not match the approved directory summary"
+    );
+    Ok(entries)
+}
 
 fn manifest_mapping<'a>(
     collection: &'a Collection,
     sizes: &[u64],
 ) -> anyhow::Result<((Hash, u64), PayloadSizes<'a>)> {
-    anyhow::ensure!(
-        collection.len().checked_add(1) == Some(sizes.len()),
-        "metadata count mismatch"
-    );
+    anyhow::ensure!(collection.len() == sizes.len(), "metadata count mismatch");
     let mut entries = BTreeMap::new();
     let mut reserved = None;
-    for (index, (name, hash)) in collection.iter().enumerate() {
-        let size = sizes[index + 1];
+    for ((name, hash), &size) in collection.iter().zip(sizes) {
         if name == MANIFEST_COLLECTION_NAME {
             anyhow::ensure!(
                 reserved.replace((*hash, size)).is_none(),
@@ -209,11 +232,10 @@ fn manifest_mapping<'a>(
     Ok((reserved, entries))
 }
 
-fn validate_mapping(
+pub(super) fn validate_payload_mapping(
     mut entries: PayloadSizes<'_>,
-    bytes: &[u8],
-) -> anyhow::Result<TransferManifest> {
-    let manifest = TransferManifest::from_json_bytes(bytes)?;
+    manifest: &TransferManifest,
+) -> anyhow::Result<()> {
     for payload in manifest
         .entries
         .iter()
@@ -225,7 +247,7 @@ fn validate_mapping(
         );
     }
     anyhow::ensure!(entries.is_empty(), "unexpected collection payload");
-    Ok(manifest)
+    Ok(())
 }
 
 pub(super) fn validate_expected_manifest(
@@ -321,7 +343,7 @@ mod tests {
             ]
             .into_iter()
             .collect();
-            assert!(manifest_mapping(&collection, &[10, 20, 3, 3]).is_err());
+            assert!(manifest_mapping(&collection, &[20, 3, 3]).is_err());
         }
     }
 
@@ -329,21 +351,22 @@ mod tests {
     fn tm1_mapping_rejects_missing_oversized_and_misaligned_metadata() {
         let hash = Hash::new(b"test");
         let collection: Collection = std::iter::once((MANIFEST_COLLECTION_NAME, hash)).collect();
-        assert!(manifest_mapping(&collection, &[10]).is_err());
-        assert!(manifest_mapping(&collection, &[10, MAX_MANIFEST_BYTES as u64 + 1]).is_err());
+        assert!(manifest_mapping(&collection, &[]).is_err());
+        assert!(manifest_mapping(&collection, &[MAX_MANIFEST_BYTES as u64 + 1]).is_err());
         let legacy: Collection = std::iter::once(("file", hash)).collect();
-        assert!(manifest_mapping(&legacy, &[10, 3]).is_err());
+        assert!(manifest_mapping(&legacy, &[3]).is_err());
     }
 
     #[test]
     fn tm1_mapping_rejects_forged_manifest_and_unlisted_payloads() {
         let name = ".sendmer/entry/00000000";
-        let bytes = manifest_bytes();
-        assert!(validate_mapping(BTreeMap::from([(name, 3)]), &bytes).is_ok());
-        assert!(validate_mapping(BTreeMap::from([(name, 4)]), &bytes).is_err());
-        assert!(validate_mapping(BTreeMap::new(), &bytes).is_err());
-        assert!(validate_mapping(BTreeMap::from([(name, 3), ("extra", 1)]), &bytes).is_err());
-        assert!(validate_mapping(BTreeMap::from([(name, 3)]), b"not JSON").is_err());
+        let manifest = TransferManifest::from_json_bytes(&manifest_bytes()).unwrap();
+        assert!(validate_payload_mapping(BTreeMap::from([(name, 3)]), &manifest).is_ok());
+        assert!(validate_payload_mapping(BTreeMap::from([(name, 4)]), &manifest).is_err());
+        assert!(validate_payload_mapping(BTreeMap::new(), &manifest).is_err());
+        assert!(
+            validate_payload_mapping(BTreeMap::from([(name, 3), ("extra", 1)]), &manifest).is_err()
+        );
     }
 
     #[test]
