@@ -160,6 +160,12 @@ async fn classify_inner(
         .await?;
     let collection = Collection::load(context.ticket.hash(), &*store).await?;
     let ((hash, size), entries) = manifest_mapping(&collection, sizes)?;
+    if let Some(ReceiveExpectation::Directory(expected)) = context.expected {
+        anyhow::ensure!(
+            size == expected.manifest_bytes,
+            "sender reported a TM1 manifest length different from the approved directory summary"
+        );
+    }
     let bytes = bounded_blob(context, hash, size, MAX_MANIFEST_BYTES as u64).await?;
     let manifest = validate_mapping(entries, &bytes)?;
     validate_expected_manifest(context.expected, &manifest, &bytes)?;

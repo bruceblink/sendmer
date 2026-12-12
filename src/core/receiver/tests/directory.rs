@@ -96,7 +96,7 @@ async fn assert_metadata_rejection(
     ticket: &str,
     options: ReceiveOptions,
     expected: ReceiveDirectoryExpectation,
-) {
+) -> anyhow::Error {
     let output = options.output_dir.clone().unwrap();
     let emitter = Arc::new(RecordingEmitter::default());
     let failure =
@@ -126,6 +126,7 @@ async fn assert_metadata_rejection(
         "unexpected failure {failure:#}, events {events:?}"
     );
     assert_eq!(std::fs::read_dir(output).unwrap().count(), 0);
+    failure
 }
 
 #[tokio::test]
@@ -161,16 +162,23 @@ async fn checked_directory_rejects_summary_mismatches_before_transfer() {
             ..expected
         },
         ReceiveDirectoryExpectation {
-            manifest_bytes: expected.manifest_bytes + 1,
-            ..expected
-        },
-        ReceiveDirectoryExpectation {
             manifest_digest: other_digest,
             ..expected
         },
     ] {
         assert_metadata_rejection(&ticket, receive_options(&output), mismatch).await;
     }
+    let failure = assert_metadata_rejection(
+        &ticket,
+        receive_options(&output),
+        ReceiveDirectoryExpectation {
+            manifest_bytes: expected.manifest_bytes + 1,
+            ..expected
+        },
+    )
+    .await;
+    assert!(failure.chain().any(|cause| cause.to_string()
+        == "sender reported a TM1 manifest length different from the approved directory summary"));
     sender.shutdown().await.unwrap();
 }
 
