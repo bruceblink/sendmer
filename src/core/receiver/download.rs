@@ -1,7 +1,13 @@
 use super::context::{ReceiveArtifacts, ReceiveContext};
+#[cfg(feature = "manifest")]
+use super::entry::ReceiveExpectation;
 use super::errors::receive_failure;
 use super::limits::validate_receive_limits;
 use super::retry::download_missing_data;
+#[cfg(feature = "manifest")]
+use super::tm1_quota::{
+    cached_directory_payload_sizes, validate_expected_manifest, validate_payload_mapping,
+};
 use crate::core::events::{TransferErrorCode, TransferPhase};
 #[cfg(feature = "manifest")]
 use crate::core::filesystem::export_manifest_atomically;
@@ -60,7 +66,9 @@ pub(super) async fn receive_once(
     event_emitter: TransferEventEmitter,
 ) -> anyhow::Result<ReceiveArtifacts> {
     tracing::trace!("load done!");
-    download_missing_data(context, event_emitter.clone()).await?;
+    let reused_complete_cache = download_missing_data(context, event_emitter.clone()).await?;
+    #[cfg(not(feature = "manifest"))]
+    let _ = reused_complete_cache;
     let collection = context
         .load_collection()
         .await
@@ -70,7 +78,17 @@ pub(super) async fn receive_once(
         .find_map(|(name, hash)| (name == MANIFEST_COLLECTION_NAME).then_some(*hash));
     match manifest_hash {
         #[cfg(feature = "manifest")]
-        Some(hash) => receive_manifest(context, output_dir, event_emitter, collection, hash).await,
+        Some(hash) => {
+            receive_manifest(
+                context,
+                output_dir,
+                event_emitter,
+                collection,
+                hash,
+                reused_complete_cache,
+            )
+            .await
+        }
         #[cfg(not(feature = "manifest"))]
         Some(_) => Err(receive_failure(
             anyhow::anyhow!("TM1 transfers require the manifest feature"),
@@ -97,7 +115,16 @@ async fn receive_manifest(
     event_emitter: TransferEventEmitter,
     collection: Collection,
     manifest_hash: iroh_blobs::Hash,
+    reused_complete_cache: bool,
 ) -> anyhow::Result<ReceiveArtifacts> {
+    let cached_payloads = match context.expected {
+        Some(ReceiveExpectation::Directory(expected)) if reused_complete_cache => Some(
+            cached_directory_payload_sizes(&context.db, &collection, expected)
+                .await
+                .map_err(cached_directory_metadata_error)?,
+        ),
+        _ => None,
+    };
     let manifest_bytes = context.db.get_bytes(manifest_hash).await.map_err(|error| {
         receive_failure(
             error.into(),
@@ -116,16 +143,18 @@ async fn receive_manifest(
             "received transfer manifest is invalid",
         )
     })?;
-    super::tm1_quota::validate_expected_manifest(context.expected, &manifest, &manifest_bytes)
-        .map_err(|error| {
-            receive_failure(
-                error,
-                TransferErrorCode::RemoteRejected,
-                TransferPhase::Metadata,
-                false,
-                "received manifest does not match the approved transfer",
-            )
-        })?;
+    validate_expected_manifest(context.expected, &manifest, &manifest_bytes).map_err(|error| {
+        receive_failure(
+            error,
+            TransferErrorCode::RemoteRejected,
+            TransferPhase::Metadata,
+            false,
+            "received manifest does not match the approved transfer",
+        )
+    })?;
+    if let Some(payloads) = cached_payloads {
+        validate_payload_mapping(payloads, &manifest).map_err(cached_directory_metadata_error)?;
+    }
     let file_names = manifest
         .entries
         .iter()
@@ -188,6 +217,17 @@ async fn receive_manifest(
         payload_size,
         root_item_path,
     })
+}
+
+#[cfg(feature = "manifest")]
+fn cached_directory_metadata_error(error: anyhow::Error) -> anyhow::Error {
+    receive_failure(
+        error,
+        TransferErrorCode::RemoteRejected,
+        TransferPhase::Metadata,
+        false,
+        "cached collection does not match the approved directory",
+    )
 }
 
 async fn receive_legacy_collection(
