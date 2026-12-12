@@ -50,6 +50,7 @@ impl ReceiveContext {
         options: &ReceiveOptions,
         limits: ReceiveLimits,
         expected: Option<ReceiveExpectation>,
+        output_dir: &std::path::Path,
         session_id: TransferSessionId,
     ) -> anyhow::Result<Self> {
         options.retry_policy.validate().map_err(|error| {
@@ -82,7 +83,13 @@ impl ReceiveContext {
                     "invalid receive cache options",
                 )
             })?;
+            #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+            if matches!(expected, Some(ReceiveExpectation::Directory(_))) {
+                super::resume::validate_directory_cache_separation(output_dir, &cache.root_dir)?;
+            }
         }
+        #[cfg(not(all(feature = "manifest", feature = "persistent-recovery")))]
+        let _ = output_dir;
         let addr = ticket.addr().clone();
         let (endpoint, db, storage) = prepare_env(&ticket, options).await?;
         #[cfg(not(feature = "persistent-recovery"))]
