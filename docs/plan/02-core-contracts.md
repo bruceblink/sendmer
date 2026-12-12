@@ -13,7 +13,7 @@
 - 目录邀请摘要固定为 99 字节。DirectorySummary::decode 在接收确认前检查版本、长度、数量关系和本地配额，摘要 SHA-256 覆盖完整编码。
 - 目录确认使用独立摘要帧和 DirectoryConfirmationView。发送方、接收方和一次性授权都验证同一目录摘要，单文件确认帧保持原长度和调用方式。
 - 发送端 Ticket 只来自持有原始 `SendHandle` 的 worker。目录交付在调用 Core 前核对 Ticket 根哈希。
-- 启用 `manifest` 时，内部适配器入口 `receive_expected_directory` 使用 `ReceiveDirectoryExpectation` 核对 Ticket 根哈希、TM1 目录根、条目数、文件数、文件总字节数、清单字节数和 SHA-256。Core 在请求远端清单前核对发送端报告的清单长度，并在下载文件内容前验证实际清单及其载荷映射。使用完整本地缓存时，Core 在原子导出前核对摘要。零文件和零字节均按精确值处理。摘要不一致时返回 `remote_rejected`，接收端不提交目录或签发回执。
+- 启用 `manifest` 时，内部适配器入口 `receive_expected_directory` 使用 `ReceiveDirectoryExpectation` 核对 Ticket 根哈希、TM1 目录根、条目数、文件数、文件总字节数、清单字节数和 SHA-256。Core 在请求远端清单前核对发送端报告的清单长度。下载文件内容前，Core 核对实际清单、载荷映射和规范化编码。清单条目按编码路径排序，根目录只出现在 `root` 中。使用完整本地缓存时，Core 在原子导出前核对摘要和编码。零文件和零字节均按精确值处理。摘要或编码不符时返回 `remote_rejected`，接收端不提交目录或签发回执。
 
 ## 4.2 接收、路径和数据完整性
 
