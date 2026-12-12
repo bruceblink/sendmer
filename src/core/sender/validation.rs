@@ -1,4 +1,5 @@
 use super::import::ImportedCollection;
+use crate::core::manifest::{MAX_MANIFEST_ENTRIES, MAX_MANIFEST_PATH_DEPTH};
 use crate::core::options::{AddrInfoOptions, SendOptions};
 use crate::core::storage::unique_temp_dir;
 use crate::core::transport::base_endpoint_builder;
@@ -130,24 +131,23 @@ fn validate_share_directory_contents(root: &Path) -> anyhow::Result<()> {
 }
 
 /// Enforce optional share-size limits before endpoint or temp-store setup.
-pub(super) fn validate_share_limits(
-    path: &Path,
-    max_files: Option<NonZeroU64>,
-    max_total_size_bytes: Option<NonZeroU64>,
-) -> anyhow::Result<()> {
-    if max_files.is_none() && max_total_size_bytes.is_none() {
+pub(super) fn validate_share_limits(path: &Path, options: &SendOptions) -> anyhow::Result<()> {
+    if options.max_files.is_none() && options.max_total_size_bytes.is_none() {
         return Ok(());
     }
 
     let mut file_count = 0_u64;
     let mut total_size_bytes = 0_u64;
-    for entry in WalkDir::new(path) {
+    for (index, entry) in WalkDir::new(path).into_iter().enumerate() {
         let entry = entry?;
+        if options.manifest_mode {
+            validate_tm1_walk_entry(index, entry.depth())?;
+        }
         if !entry.file_type().is_file() {
             continue;
         }
 
-        if let Some(max_files) = max_files {
+        if let Some(max_files) = options.max_files {
             file_count = file_count.saturating_add(1);
             if file_count > max_files.get() {
                 anyhow::bail!(
@@ -158,7 +158,7 @@ pub(super) fn validate_share_limits(
             }
         }
 
-        if let Some(max_total_size_bytes) = max_total_size_bytes {
+        if let Some(max_total_size_bytes) = options.max_total_size_bytes {
             let file_size = entry.metadata()?.len();
             total_size_bytes = total_size_bytes
                 .checked_add(file_size)
@@ -173,6 +173,19 @@ pub(super) fn validate_share_limits(
         }
     }
 
+    Ok(())
+}
+
+/// A directory root is separate from its entries and occupies the first path component.
+pub(super) fn validate_tm1_walk_entry(index: usize, depth: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        index <= MAX_MANIFEST_ENTRIES,
+        "share exceeds the TM1 limit of {MAX_MANIFEST_ENTRIES} entries"
+    );
+    anyhow::ensure!(
+        depth < MAX_MANIFEST_PATH_DEPTH,
+        "share exceeds the TM1 path depth limit of {MAX_MANIFEST_PATH_DEPTH} components"
+    );
     Ok(())
 }
 

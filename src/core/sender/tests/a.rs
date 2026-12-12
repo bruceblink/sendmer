@@ -13,7 +13,7 @@ use super::super::validation::{
 };
 use crate::core::events::Role;
 use crate::core::manifest::MANIFEST_COLLECTION_NAME;
-use crate::core::options::{AddrInfoOptions, apply_options};
+use crate::core::options::{AddrInfoOptions, SendOptions, apply_options};
 use crate::core::progress::{SenderTransferStatus, TransferEventEmitter};
 use crate::core::types::EntryType;
 use iroh::{EndpointAddr, RelayUrl, SecretKey, TransportAddr};
@@ -499,7 +499,11 @@ fn validate_share_limits_rejects_directory_over_file_limit() {
     std::fs::write(root.join("one.txt"), b"one").expect("write first file");
     std::fs::write(root.join("two.txt"), b"two").expect("write second file");
 
-    let error = validate_share_limits(&root, NonZeroU64::new(1), None)
+    let options = SendOptions {
+        max_files: NonZeroU64::new(1),
+        ..SendOptions::default()
+    };
+    let error = validate_share_limits(&root, &options)
         .expect_err("file limit should reject the second file");
 
     assert!(error.to_string().contains("more than 1 files"));
@@ -512,8 +516,12 @@ fn validate_share_limits_accepts_file_at_limits() {
     let file = temp_dir.path().join("share.txt");
     std::fs::write(&file, b"content").expect("write share file");
 
-    validate_share_limits(&file, NonZeroU64::new(1), NonZeroU64::new(7))
-        .expect("file at both limits should be accepted");
+    let options = SendOptions {
+        max_files: NonZeroU64::new(1),
+        max_total_size_bytes: NonZeroU64::new(7),
+        ..SendOptions::default()
+    };
+    validate_share_limits(&file, &options).expect("file at both limits should be accepted");
 }
 
 #[test]
@@ -524,7 +532,11 @@ fn validate_share_limits_rejects_directory_over_total_size_limit() {
     std::fs::write(root.join("one.txt"), b"one").expect("write first file");
     std::fs::write(root.join("two.txt"), b"two").expect("write second file");
 
-    let error = validate_share_limits(&root, None, NonZeroU64::new(5))
+    let options = SendOptions {
+        max_total_size_bytes: NonZeroU64::new(5),
+        ..SendOptions::default()
+    };
+    let error = validate_share_limits(&root, &options)
         .expect_err("total size limit should reject the share");
 
     assert!(error.to_string().contains("more than 5 bytes"));
