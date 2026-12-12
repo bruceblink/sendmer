@@ -130,9 +130,12 @@ fn validate_share_directory_contents(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Enforce optional share-size limits before endpoint or temp-store setup.
+/// Enforce TM1 structure and configured share-size limits before endpoint or temp-store setup.
 pub(super) fn validate_share_limits(path: &Path, options: &SendOptions) -> anyhow::Result<()> {
-    if options.max_files.is_none() && options.max_total_size_bytes.is_none() {
+    if !options.manifest_mode
+        && options.max_files.is_none()
+        && options.max_total_size_bytes.is_none()
+    {
         return Ok(());
     }
 
