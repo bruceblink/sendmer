@@ -8,6 +8,7 @@ use crate::core::manifest::{
     MANIFEST_ENTRY_PREFIX, ManifestEntry, ManifestEntryKind, ManifestMetadata, ManifestPath,
     ManifestPayload, ManifestPermissions, ManifestRoot, TransferManifest, UnixTimestamp,
 };
+use crate::core::sender::validation::validate_tm1_walk_entry;
 use anyhow::Context;
 use iroh_blobs::{api::Store, format::collection::Collection};
 use sha2::{Digest, Sha256};
@@ -20,8 +21,9 @@ fn collect_manifest_sources(path: PathBuf) -> anyhow::Result<(ManifestRoot, Vec<
     anyhow::ensure!(path.exists(), "path {} does not exist", path.display());
     let root_parent = path.parent().context("manifest source has no parent")?;
     let mut raw_entries = Vec::new();
-    for entry in WalkDir::new(&path) {
+    for (index, entry) in WalkDir::new(&path).into_iter().enumerate() {
         let entry = entry?;
+        validate_tm1_walk_entry(index, entry.depth())?;
         let source_path = entry.path().to_path_buf();
         let metadata = std::fs::symlink_metadata(&source_path)?;
         if metadata.file_type().is_symlink() {

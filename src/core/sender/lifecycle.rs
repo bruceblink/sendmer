@@ -183,19 +183,15 @@ where
     if ctrl_c_requested(ctrl_c.as_mut()).await {
         return Err(transfer_cancelled_error());
     }
-    if options.max_files.is_some() || options.max_total_size_bytes.is_some() {
-        validate_share_limits(path, options.max_files, options.max_total_size_bytes).map_err(
-            |error| {
-                sender_failure(
-                    error,
-                    TransferErrorCode::InvalidInput,
-                    TransferPhase::Preparing,
-                    false,
-                    "share exceeds the configured resource limit",
-                )
-            },
-        )?;
-    }
+    validate_share_limits(path, options).map_err(|error| {
+        sender_failure(
+            error,
+            TransferErrorCode::InvalidInput,
+            TransferPhase::Preparing,
+            false,
+            "share exceeds the configured resource limit",
+        )
+    })?;
     if ctrl_c_requested(ctrl_c.as_mut()).await {
         return Err(transfer_cancelled_error());
     }
