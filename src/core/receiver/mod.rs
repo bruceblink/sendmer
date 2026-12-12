@@ -24,6 +24,8 @@ pub use entry::receive_with_events;
 pub use entry::receive_with_events_and_cancellation;
 pub use entry::receive_with_limits;
 pub use entry::receive_with_limits_and_cancellation;
+#[cfg(feature = "manifest")]
+pub use entry::{ReceiveDirectoryExpectation, receive_expected_directory};
 pub use entry::{ReceiveFileExpectation, receive_expected_file};
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 pub use resume::{

@@ -114,6 +114,69 @@ pub struct ReceiveFileExpectation {
     pub size: u64,
 }
 
+/// 已批准的 TM1 目录摘要。条目数不含根目录，文件数和总字节数允许为零。
+#[cfg(feature = "manifest")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceiveDirectoryExpectation {
+    pub root_hash: [u8; 32],
+    pub entry_count: u64,
+    pub file_count: u64,
+    pub total_size_bytes: u64,
+    pub manifest_bytes: u64,
+    pub manifest_digest: [u8; 32],
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ReceiveExpectation {
+    File(ReceiveFileExpectation),
+    #[cfg(feature = "manifest")]
+    Directory(ReceiveDirectoryExpectation),
+}
+
+impl ReceiveExpectation {
+    const fn root_hash(self) -> [u8; 32] {
+        match self {
+            Self::File(expected) => expected.root_hash,
+            #[cfg(feature = "manifest")]
+            Self::Directory(expected) => expected.root_hash,
+        }
+    }
+
+    const fn ticket_error(self) -> &'static str {
+        match self {
+            Self::File(_) => "ticket does not match approved TM1 file",
+            #[cfg(feature = "manifest")]
+            Self::Directory(_) => "ticket does not match approved TM1 directory",
+        }
+    }
+}
+
+/// 接收已批准的 TM1 目录。在下载文件内容前核对摘要，完整本地缓存也要在导出前核对。
+/// 调用方负责验证授权并提供双方批准的摘要。
+#[cfg(feature = "manifest")]
+pub async fn receive_expected_directory(
+    ticket_str: &str,
+    options: ReceiveOptions,
+    expected: ReceiveDirectoryExpectation,
+    app_handle: AppHandle,
+    cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<ReceiveResult> {
+    let limits = ReceiveLimits {
+        max_files: std::num::NonZeroU64::new(expected.file_count.max(1)),
+        max_total_size_bytes: std::num::NonZeroU64::new(expected.total_size_bytes.max(1)),
+    };
+    receive_internal(
+        ticket_str,
+        &options,
+        limits,
+        Some(ReceiveExpectation::Directory(expected)),
+        app_handle,
+        cancellation,
+        &mut RecoveryAttempt::Disabled,
+    )
+    .await
+}
+
 pub async fn receive_expected_file(
     ticket_str: &str,
     options: ReceiveOptions,
@@ -149,7 +212,7 @@ pub(super) async fn receive_expected_attempt(
         ticket_str,
         options,
         limits,
-        Some(expected),
+        Some(ReceiveExpectation::File(expected)),
         app_handle,
         cancellation,
         recovery,
@@ -161,7 +224,7 @@ async fn receive_internal(
     ticket_str: &str,
     options: &ReceiveOptions,
     limits: ReceiveLimits,
-    expected: Option<ReceiveFileExpectation>,
+    expected: Option<ReceiveExpectation>,
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
     recovery: &mut RecoveryAttempt,
@@ -222,7 +285,7 @@ async fn prepare_receive_context(
     ticket_str: &str,
     options: &ReceiveOptions,
     limits: ReceiveLimits,
-    expected: Option<ReceiveFileExpectation>,
+    expected: Option<ReceiveExpectation>,
     cancellation: &Option<tokio::sync::watch::Receiver<bool>>,
     event_emitter: &TransferEventEmitter,
 ) -> anyhow::Result<(ReceiveContext, PathBuf)> {
@@ -261,15 +324,16 @@ async fn prepare_receive_context(
     };
     if let Some(expected) = expected
         && (!cfg!(feature = "manifest")
-            || ticket.hash().as_bytes() != &expected.root_hash
+            || ticket.hash().as_bytes() != &expected.root_hash()
             || ticket.hash_and_format().format != iroh_blobs::BlobFormat::HashSeq)
     {
+        let message = expected.ticket_error();
         let error = receive_failure(
-            anyhow::anyhow!("ticket does not match approved TM1 file"),
+            anyhow::anyhow!(message),
             TransferErrorCode::RemoteRejected,
             TransferPhase::Metadata,
             false,
-            "ticket does not match approved TM1 file",
+            message,
         );
         emit_receive_failed(event_emitter, &error);
         return Err(error);

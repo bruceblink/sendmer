@@ -9,9 +9,10 @@ use crate::invitation::control::{
     budget::Resource,
     wire::{DeliveryReply, Kind, Wire},
 };
-use sendmer::{AppHandle, ReceiveFileExpectation, ReceiveLimits, ReceiveOptions, ReceiveResult};
+use sendmer::{
+    AppHandle, ReceiveDirectoryExpectation, ReceiveFileExpectation, ReceiveOptions, ReceiveResult,
+};
 use std::future::Future;
-use std::num::NonZeroU64;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
@@ -234,7 +235,7 @@ impl ReceiverReservation<'_> {
 }
 
 impl ReceiverDirectoryReservation<'_> {
-    /// 接收已批准的 TM1 目录，并将摘要中的文件数和 payload 字节传给 Core。
+    /// 接收已批准的 TM1 目录。Core 核对完整摘要后才可导出和签发回执。
     pub fn receive_directory(
         self,
         options: ReceiveOptions,
@@ -249,9 +250,13 @@ impl ReceiverDirectoryReservation<'_> {
         let envelope = wire.read_envelope()?;
         let opened = authorization.open_ticket(envelope)?;
         let summary = opened.summary();
-        let limits = ReceiveLimits {
-            max_files: NonZeroU64::new(summary.file_count),
-            max_total_size_bytes: NonZeroU64::new(summary.total_size_bytes),
+        let expected = ReceiveDirectoryExpectation {
+            root_hash: summary.payload_root_digest,
+            entry_count: summary.entry_count,
+            file_count: summary.file_count,
+            total_size_bytes: summary.total_size_bytes,
+            manifest_bytes: summary.manifest_bytes,
+            manifest_digest: summary.manifest_digest,
         };
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -263,10 +268,10 @@ impl ReceiverDirectoryReservation<'_> {
         let (result, interrupted) = rt.block_on(monitor(
             &wire,
             cancel,
-            sendmer::receive_with_limits_and_cancellation(
-                opened.ticket()?.to_owned(),
+            sendmer::receive_expected_directory(
+                opened.ticket()?,
                 options,
-                limits,
+                expected,
                 events,
                 Some(signal),
             ),

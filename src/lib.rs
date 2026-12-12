@@ -85,6 +85,10 @@ pub fn ticket_root_hash(ticket: &str) -> anyhow::Result<[u8; 32]> {
     Ok(*ticket.hash().as_bytes())
 }
 
+#[cfg(feature = "manifest")]
+#[doc(hidden)]
+pub use core::receiver::{ReceiveDirectoryExpectation, receive_expected_directory};
+
 // Unfrozen Core seam for the invitation adapter. This is not a network
 // authorization; the adapter must verify its signed grant before consuming it.
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]

@@ -1,7 +1,7 @@
 //! Opt-in checked receive and one consuming retry seam.
 use super::{ReceiveContext, RecoveryAttempt, RecoveryTerminalState};
 use crate::core::receiver::{
-    entry::{ReceiveFileExpectation, receive_expected_attempt},
+    entry::{ReceiveExpectation, ReceiveFileExpectation, receive_expected_attempt},
     errors::receive_failure,
 };
 use crate::core::{
@@ -31,7 +31,7 @@ pub(super) fn eligible_failure(
     // Only the explicit transfer idle watchdog is accepted initially.
     // Generic retryable protocol errors can include local quota/storage
     // failures; never infer eligibility from their fallback classification.
-    context.expected.is_some()
+    matches!(context.expected, Some(ReceiveExpectation::File(_)))
         && context.active_staging_dir.is_none()
         && eligible_timeout(terminal, error)
 }

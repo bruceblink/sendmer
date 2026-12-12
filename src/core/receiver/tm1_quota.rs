@@ -1,8 +1,11 @@
 //! Bounded, authenticated metadata classification for exact TM1 quotas.
 use super::context::{DownloadPlan, ReceiveContext};
+use super::entry::ReceiveExpectation;
 use super::errors::{receive_failure, receive_protocol_failure};
 use crate::core::events::{TransferErrorCode, TransferPhase, classified_transfer_error};
-use crate::core::manifest::{MANIFEST_COLLECTION_NAME, MAX_MANIFEST_BYTES, TransferManifest};
+use crate::core::manifest::{
+    MANIFEST_COLLECTION_NAME, MAX_MANIFEST_BYTES, ManifestEntryKind, TransferManifest,
+};
 use crate::core::options::{MAX_LEGACY_COLLECTION_METADATA_BYTES, ReceiveLimits};
 use iroh_blobs::{
     Hash,
@@ -11,6 +14,7 @@ use iroh_blobs::{
     hashseq::HashSeq,
     protocol::GetRequest,
 };
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 // At most one reserved manifest can be discounted, with its own hard byte cap.
@@ -158,7 +162,7 @@ async fn classify_inner(
     let ((hash, size), entries) = manifest_mapping(&collection, sizes)?;
     let bytes = bounded_blob(context, hash, size, MAX_MANIFEST_BYTES as u64).await?;
     let manifest = validate_mapping(entries, &bytes)?;
-    validate_expected_file(context, &manifest)?;
+    validate_expected_manifest(context.expected, &manifest, &bytes)?;
     plan.total_files -= 1;
     plan.payload_size -= size;
     plan.manifest_children = 1;
@@ -218,17 +222,37 @@ fn validate_mapping(
     Ok(manifest)
 }
 
-pub(super) fn validate_expected_file(
-    context: &ReceiveContext,
+pub(super) fn validate_expected_manifest(
+    expected: Option<ReceiveExpectation>,
     manifest: &TransferManifest,
+    bytes: &[u8],
 ) -> anyhow::Result<()> {
-    if let Some(expected) = context.expected {
-        anyhow::ensure!(
-            manifest.root.kind == crate::core::manifest::ManifestEntryKind::File
+    match expected {
+        Some(ReceiveExpectation::File(expected)) => anyhow::ensure!(
+            manifest.root.kind == ManifestEntryKind::File
                 && manifest.entries.len() == 1
                 && manifest.total_payload_size()? == expected.size,
             "received manifest does not match the approved single file"
-        );
+        ),
+        Some(ReceiveExpectation::Directory(expected)) => {
+            let file_count = manifest
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == ManifestEntryKind::File)
+                .count() as u64;
+            // Hash the verified wire bytes so any change in the encoded manifest is detected.
+            anyhow::ensure!(
+                manifest.root.kind == ManifestEntryKind::Directory
+                    && manifest.root.path.components.len() == 1
+                    && manifest.entries.len() as u64 == expected.entry_count
+                    && file_count == expected.file_count
+                    && manifest.total_payload_size()? == expected.total_size_bytes
+                    && bytes.len() as u64 == expected.manifest_bytes
+                    && Sha256::digest(bytes)[..] == expected.manifest_digest,
+                "received manifest does not match the approved directory"
+            );
+        }
+        None => {}
     }
     Ok(())
 }

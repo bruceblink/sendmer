@@ -1,0 +1,211 @@
+use super::super::{ReceiveDirectoryExpectation, receive_expected_directory};
+use super::support::RecordingEmitter;
+use crate::core::events::{TransferErrorCode, TransferEventData, TransferPhase};
+use crate::core::manifest::{
+    MANIFEST_COLLECTION_NAME, ManifestEntry, ManifestEntryKind, ManifestPath, ManifestPayload,
+    ManifestRoot, TransferManifest,
+};
+#[cfg(feature = "persistent-recovery")]
+use crate::core::options::ReceiveCacheOptions;
+use crate::core::options::{ReceiveOptions, RelayModeOption};
+use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets, protocol::Router};
+use iroh_blobs::{
+    BlobFormat, BlobsProtocol, format::collection::Collection, protocol::ALPN,
+    store::mem::MemStore, ticket::BlobTicket,
+};
+use sha2::{Digest, Sha256};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+
+async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) {
+    let payload_name = ".sendmer/entry/00000000";
+    let bytes = TransferManifest {
+        schema_version: 1,
+        root: ManifestRoot {
+            kind: ManifestEntryKind::Directory,
+            path: ManifestPath::from_path(Path::new("directory"), true).unwrap(),
+        },
+        entries: vec![ManifestEntry {
+            id: "00000000".into(),
+            kind: ManifestEntryKind::File,
+            path: ManifestPath::from_path(Path::new("directory/one.bin"), true).unwrap(),
+            payload: Some(ManifestPayload {
+                collection_name: payload_name.into(),
+                size: 3,
+            }),
+            metadata: Default::default(),
+        }],
+    }
+    .to_json_bytes()
+    .unwrap();
+    let manifest_bytes = bytes.len() as u64;
+    let manifest_digest = Sha256::digest(&bytes).into();
+    let store = MemStore::new();
+    let manifest = store.add_bytes(bytes).temp_tag().await.unwrap();
+    let payload = store.add_bytes(&b"one"[..]).temp_tag().await.unwrap();
+    let collection: Collection = [
+        (MANIFEST_COLLECTION_NAME, manifest.hash()),
+        (payload_name, payload.hash()),
+    ]
+    .into_iter()
+    .collect();
+    let root = collection.store(&store).await.unwrap();
+    // The process-local Core identity is shared by its send and receive entry points.
+    let endpoint = Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .bind_addr("127.0.0.1:0".parse::<SocketAddr>().unwrap())
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let address = endpoint
+        .bound_sockets()
+        .into_iter()
+        .find(|address| address.is_ipv4() && address.ip().is_loopback())
+        .unwrap();
+    let ticket = BlobTicket::new(
+        EndpointAddr::new(endpoint.id()).with_ip_addr(address),
+        root.hash(),
+        BlobFormat::HashSeq,
+    );
+    let expected = ReceiveDirectoryExpectation {
+        root_hash: *root.hash().as_bytes(),
+        entry_count: 1,
+        file_count: 1,
+        total_size_bytes: 3,
+        manifest_bytes,
+        manifest_digest,
+    };
+    let router = Router::builder(endpoint)
+        .accept(ALPN, BlobsProtocol::new(&store, None))
+        .spawn();
+    (router, ticket, expected)
+}
+
+fn receive_options(output: &Path) -> ReceiveOptions {
+    ReceiveOptions {
+        output_dir: Some(output.into()),
+        relay_mode: RelayModeOption::Disabled,
+        magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
+        ..Default::default()
+    }
+}
+
+async fn assert_metadata_rejection(
+    ticket: &str,
+    options: ReceiveOptions,
+    expected: ReceiveDirectoryExpectation,
+) {
+    let output = options.output_dir.clone().unwrap();
+    let emitter = Arc::new(RecordingEmitter::default());
+    let failure =
+        receive_expected_directory(ticket, options, expected, Some(emitter.clone()), None)
+            .await
+            .expect_err("mismatched directory summary must fail");
+    let events = emitter.events();
+    assert!(events.iter().all(|event| !matches!(
+        event.phase,
+        TransferPhase::Transferring | TransferPhase::Exporting
+    )));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.event.is_terminal())
+            .count(),
+        1
+    );
+    assert!(
+        matches!(
+            &events.last().unwrap().event,
+            TransferEventData::Failed { error }
+                if error.code == TransferErrorCode::RemoteRejected
+                    && error.phase == TransferPhase::Metadata
+                    && !error.retryable
+        ),
+        "unexpected failure {failure:#}, events {events:?}"
+    );
+    assert_eq!(std::fs::read_dir(output).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn checked_directory_rejects_summary_mismatches_before_transfer() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("output");
+    std::fs::create_dir(&output).unwrap();
+    let (sender, ticket, expected) = share_directory().await;
+    let ticket = ticket.to_string();
+    let mut other_digest = expected.manifest_digest;
+    other_digest[0] ^= 1;
+    let mut other_root = expected.root_hash;
+    other_root[0] ^= 1;
+    for mismatch in [
+        ReceiveDirectoryExpectation {
+            root_hash: other_root,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            entry_count: expected.entry_count + 1,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            file_count: 0,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            total_size_bytes: 0,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            total_size_bytes: expected.total_size_bytes + 1,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            manifest_bytes: expected.manifest_bytes + 1,
+            ..expected
+        },
+        ReceiveDirectoryExpectation {
+            manifest_digest: other_digest,
+            ..expected
+        },
+    ] {
+        assert_metadata_rejection(&ticket, receive_options(&output), mismatch).await;
+    }
+    sender.shutdown().await.unwrap();
+}
+
+#[cfg(feature = "persistent-recovery")]
+#[tokio::test]
+async fn checked_directory_revalidates_complete_cache_before_export() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("output");
+    let conflict = output.join("directory");
+    std::fs::create_dir_all(&conflict).unwrap();
+    let (sender, ticket, expected) = share_directory().await;
+    let ticket = ticket.to_string();
+    let options = || ReceiveOptions {
+        receive_cache: Some(ReceiveCacheOptions::new(root.path().join("cache"))),
+        ..receive_options(&output)
+    };
+    // A real download followed by an export conflict leaves all verified blobs in the cache.
+    receive_expected_directory(&ticket, options(), expected, None, None)
+        .await
+        .expect_err("existing target must reject the first export");
+    sender.shutdown().await.unwrap();
+    std::fs::remove_dir(&conflict).unwrap();
+
+    let mut mismatch = expected;
+    mismatch.manifest_digest[0] ^= 1;
+    assert_metadata_rejection(&ticket, options(), mismatch).await;
+    let result = receive_expected_directory(&ticket, options(), expected, None, None)
+        .await
+        .expect("the same complete cache must export with the approved summary");
+    assert_eq!(result.file_path, conflict);
+    assert_eq!(std::fs::read(conflict.join("one.bin")).unwrap(), b"one");
+    assert_eq!(
+        std::fs::read_dir(root.path().join("cache/v1"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

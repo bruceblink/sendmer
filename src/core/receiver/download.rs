@@ -80,11 +80,11 @@ pub(super) async fn receive_once(
             "received transfer requires the manifest feature",
         )),
         None if context.expected.is_some() => Err(receive_failure(
-            anyhow::anyhow!("approved file requires TM1 metadata"),
+            anyhow::anyhow!("approved transfer requires TM1 metadata"),
             TransferErrorCode::RemoteRejected,
             TransferPhase::Metadata,
             false,
-            "approved file requires TM1 metadata",
+            "approved transfer requires TM1 metadata",
         )),
         None => receive_legacy_collection(context, output_dir, event_emitter, collection).await,
     }
@@ -116,15 +116,16 @@ async fn receive_manifest(
             "received transfer manifest is invalid",
         )
     })?;
-    super::tm1_quota::validate_expected_file(context, &manifest).map_err(|error| {
-        receive_failure(
-            error,
-            TransferErrorCode::RemoteRejected,
-            TransferPhase::Metadata,
-            false,
-            "received manifest does not match approved file",
-        )
-    })?;
+    super::tm1_quota::validate_expected_manifest(context.expected, &manifest, &manifest_bytes)
+        .map_err(|error| {
+            receive_failure(
+                error,
+                TransferErrorCode::RemoteRejected,
+                TransferPhase::Metadata,
+                false,
+                "received manifest does not match the approved transfer",
+            )
+        })?;
     let file_names = manifest
         .entries
         .iter()
