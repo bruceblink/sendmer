@@ -10,8 +10,8 @@ use crate::core::options::ReceiveCacheOptions;
 use crate::core::options::{ReceiveOptions, RelayModeOption};
 use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets, protocol::Router};
 use iroh_blobs::{
-    BlobFormat, BlobsProtocol, format::collection::Collection, protocol::ALPN,
-    store::mem::MemStore, ticket::BlobTicket,
+    BlobFormat, BlobsProtocol, Hash, format::collection::Collection, hashseq::HashSeq,
+    protocol::ALPN, provider::events::EventSender, store::mem::MemStore, ticket::BlobTicket,
 };
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
@@ -19,6 +19,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) {
+    let (router, ticket, expected, _) = share_directory_with_events(b"one", 3, None).await;
+    (router, ticket, expected)
+}
+
+async fn share_directory_with_events(
+    payload_bytes: &[u8],
+    declared_size: u64,
+    events: Option<EventSender>,
+) -> (Router, BlobTicket, ReceiveDirectoryExpectation, [Hash; 2]) {
     let payload_name = ".sendmer/entry/00000000";
     let bytes = TransferManifest {
         schema_version: 1,
@@ -32,7 +41,7 @@ async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) 
             path: ManifestPath::from_path(Path::new("directory/one.bin"), true).unwrap(),
             payload: Some(ManifestPayload {
                 collection_name: payload_name.into(),
-                size: 3,
+                size: declared_size,
             }),
             metadata: Default::default(),
         }],
@@ -43,7 +52,11 @@ async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) 
     let manifest_digest = Sha256::digest(&bytes).into();
     let store = MemStore::new();
     let manifest = store.add_bytes(bytes).temp_tag().await.unwrap();
-    let payload = store.add_bytes(&b"one"[..]).temp_tag().await.unwrap();
+    let payload = store
+        .add_bytes(payload_bytes.to_vec())
+        .temp_tag()
+        .await
+        .unwrap();
     let collection: Collection = [
         (MANIFEST_COLLECTION_NAME, manifest.hash()),
         (payload_name, payload.hash()),
@@ -51,6 +64,8 @@ async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) 
     .into_iter()
     .collect();
     let root = collection.store(&store).await.unwrap();
+    let links = HashSeq::new(store.get_bytes(root.hash()).await.unwrap()).unwrap();
+    let metadata = [links.get(0).unwrap(), manifest.hash()];
     // The process-local Core identity is shared by its send and receive entry points.
     let endpoint = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Disabled)
@@ -73,14 +88,14 @@ async fn share_directory() -> (Router, BlobTicket, ReceiveDirectoryExpectation) 
         root_hash: *root.hash().as_bytes(),
         entry_count: 1,
         file_count: 1,
-        total_size_bytes: 3,
+        total_size_bytes: declared_size,
         manifest_bytes,
         manifest_digest,
     };
     let router = Router::builder(endpoint)
-        .accept(ALPN, BlobsProtocol::new(&store, None))
+        .accept(ALPN, BlobsProtocol::new(&store, events))
         .spawn();
-    (router, ticket, expected)
+    (router, ticket, expected, metadata)
 }
 
 fn receive_options(output: &Path) -> ReceiveOptions {
@@ -281,3 +296,6 @@ async fn checked_directory_rejects_overlapping_cache_without_creating_directorie
     }
     sender.shutdown().await.unwrap();
 }
+
+#[path = "directory/wire.rs"]
+mod wire;

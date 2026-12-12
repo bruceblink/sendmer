@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from control_link import ControlLink, self_test as control_link_self_test
+from terminal_diagnostics import expect_confirmation, self_test as diagnostic_self_test
 
 if os.name == "nt":
     from win_console import Terminal as WindowsTerminal
@@ -196,7 +197,7 @@ def exchange(binary, mode, sender_resume=False, receiver_resume=False):
                 elif mode == "sender-stale":
                     reject_stale_sender_input(sender, receiver, sender_resume)
                 else:
-                    sender.expect(CONFIRM)
+                    expect_confirmation(sender, sender, receiver, "sender-confirmation", CONFIRM)
                     expected_policy = SENDER_RECOVERY if sender_resume else RECOVERY_DISABLED
                     assert expected_policy in sender.transcript, "incorrect sender policy"
                     sender.type(b"\r" if mode == "sender-deny" else b"ALLOW\r")
@@ -204,7 +205,7 @@ def exchange(binary, mode, sender_resume=False, receiver_resume=False):
                         sender.finish({3})
                         receiver.finish({3, 4})
                     else:
-                        receiver.expect(CONFIRM)
+                        expect_confirmation(receiver, sender, receiver, "receiver-confirmation", CONFIRM)
                         expected_policy = RECEIVER_RECOVERY if receiver_resume else RECOVERY_DISABLED
                         assert expected_policy in receiver.transcript, "incorrect receiver policy"
                         assert not (root / "cache").exists(), "cache created before consent"
@@ -515,6 +516,7 @@ def cancelled_and_expired(binary):
 
 def main():
     binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
+    diagnostic_self_test()
     if os.name != "nt":
         control_link_self_test()
     for mode in ["success", "empty", "sender-deny", "sender-stale", "receiver-deny", "wrong-pin", "wrong-code"]:

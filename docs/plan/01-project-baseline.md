@@ -7,10 +7,10 @@
 sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输基础设施，同时提供 Rust crate 与 CLI。
 它基于 iroh / iroh-blobs，不引入账号、托管存储或后台同步控制面。
 
-## 当前事实基线（2026-12-11）
+## 当前事实基线（2026-12-12）
 
 - 正式版本 v0.14.1；Tag 解引用提交 `568155b773e88fc3c9038b533dba1bd644b16677`。[正式 Release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1)、[crate](https://crates.io/crates/sendmer/0.14.1)、[发行 CI 11/11](https://github.com/bruceblink/sendmer/actions/runs/48657518159)。
-- 最后已验收的代码基线 `ffb4ca811bdcebb5b8437d788912ff578b2f5e20`，Git Tree `4da4f06d788e4036a4c19dce58273573c11fb5e4`。[主线常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/48753129530)。最近适用的 PAKE 为 [PR #56 合并后 4/4](https://github.com/bruceblink/sendmer/actions/runs/48733953096)；PR #58 的参考契约未触发 PAKE 路径。这是研发代码基线，不是 v0.14.1 Tag 所指代码。
+- 最后已验收的代码基线 `9cdb16c8fc6d94001b8f3cce7a2cb6b40d8cce5f`，Git Tree `3ef8e2a766f9c4aa389b00e2761fc69fd7f399e6`。[主线常规 CI 20/20（原提交复验）](https://github.com/bruceblink/sendmer/actions/runs/48933492078)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/48933492010)。首次 Windows 控制台故障未复现，根因未确认。此为研发代码基线，不是 v0.14.1 Tag 所指代码。
 - v0.14.0 历史 Tag 的发行工作流失败，不重写、不补发。macOS 正式资产仅 ARM64。五个目标为 Linux GNU x86_64 / ARM64、Windows MSVC / GNU x86_64、macOS ARM64。
 - 正式二进制启用全部 feature；保留最小、默认与全功能构建，Rust MSRV 1.91。具体版本和依赖以根 Cargo.toml 与锁文件为准。
 
@@ -23,6 +23,8 @@ sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输
 - S14.1 工程验收已结束，PR #52–54 已合并；保留签名恢复、导出取消及撤销 Ticket 重复门禁。历史间歇性总调用超时未复现且根因未确定。[证据](../48-v0141-post-release-stabilization.md)、[主线最终记录](https://github.com/bruceblink/sendmer/pull/54#issuecomment-7609119447)。
 - R13.1 已取得真实 relay、发送方/接收进程重启、实际缺失 GET、隔离 QUIC 数据故障和双链路路由切换证据。PR #55 已合并且主线通过；候选/主线切换结算分别 6191/6125 ms，主链路切断后转发零字节。[主线实际日志](https://github.com/bruceblink/sendmer/actions/runs/48719763547/job/149763025131)、[最终记录](https://github.com/bruceblink/sendmer/pull/55#issuecomment-7611013450)。物理设备与网络切换不在证明范围。
 - A13.1-A 公告参考契约已验收，PR #58 候选及独立主线 CI 各 20/20，15 个平台/工具链作业分别执行七项公告测试；尚无正式发现网络入口。见 [51](../51-a131-discovery-announcement-contract.md) 与 [最终验收](https://github.com/bruceblink/sendmer/pull/58#issuecomment-7616109041)。
+- A13.1-B 已完成隔离 Linux multicast 验收；PR #60 的 A13.1-C 未合并，按[关闭审计](https://github.com/bruceblink/sendmer/pull/60#issuecomment-7645525697)保留候选分支，不将发现后续功能记为完成。
+- E13.2-A 已完成设计审查。E13.2-B 目录摘要、同源 TM1、双方批准及实际目录交付已进入研发主线，接收端绑定和缓存检查继续验收；尚未发行目录邀请功能，正式 CLI 不自动放开目录输入。见 [06](06-secure-invitation-extension.md)。
 - P13.1 原检查点基准、Windows 原生资源采样及独立内容导入切片均已验收。PR #56 的三组检查点及两组实际 1000 文件配对导入通过，原始工件校验与合并后主线门禁均完成；见 [04](04-performance-and-resources.md)。十万独立文件压力测量仍是非阻塞研究。
 
 ## 架构与职责
