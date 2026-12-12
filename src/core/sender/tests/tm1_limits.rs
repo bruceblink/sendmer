@@ -19,26 +19,35 @@ async fn tm1_send_rejects_an_overdeep_empty_tree_in_preflight() {
     let root = temp.path().join("share");
     let deepest_allowed = (1..MAX_MANIFEST_PATH_DEPTH).fold(root.clone(), |path, _| path.join("d"));
     std::fs::create_dir_all(&deepest_allowed).unwrap();
-    let options = SendOptions {
-        manifest_mode: true,
-        max_files: NonZeroU64::new(1),
-        relay_mode: RelayModeOption::Disabled,
-        ..SendOptions::default()
-    };
-    validate_share_limits(&root, &options).expect("the root plus 255 child components is valid");
+    validate_share_limits(
+        &root,
+        &SendOptions {
+            manifest_mode: true,
+            ..SendOptions::default()
+        },
+    )
+    .expect("the root plus 255 child components is valid");
     std::fs::create_dir(deepest_allowed.join("d")).unwrap();
 
-    let failure = match send_handle(root, options).await {
-        Ok(_) => panic!("TM1 should reject a tree past the path depth limit"),
-        Err(error) => error,
-    };
-    let details = classified_transfer_error(&failure).unwrap();
-    assert_eq!(details.code, TransferErrorCode::InvalidInput);
-    assert_eq!(details.phase, TransferPhase::Preparing);
-    assert!(!details.retryable);
-    assert!(
-        failure
-            .chain()
-            .any(|error| error.to_string().contains("TM1 path depth limit"))
-    );
+    for max_files in [None, NonZeroU64::new(1)] {
+        let options = SendOptions {
+            manifest_mode: true,
+            max_files,
+            relay_mode: RelayModeOption::Disabled,
+            ..SendOptions::default()
+        };
+        let failure = match send_handle(root.clone(), options).await {
+            Ok(_) => panic!("TM1 should reject a tree past the path depth limit"),
+            Err(error) => error,
+        };
+        let details = classified_transfer_error(&failure).unwrap();
+        assert_eq!(details.code, TransferErrorCode::InvalidInput);
+        assert_eq!(details.phase, TransferPhase::Preparing);
+        assert!(!details.retryable);
+        assert!(
+            failure
+                .chain()
+                .any(|error| error.to_string().contains("TM1 path depth limit"))
+        );
+    }
 }
