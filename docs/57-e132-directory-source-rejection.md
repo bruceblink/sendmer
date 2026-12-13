@@ -1,6 +1,6 @@
 # E13.2-C：真实目录邀请的来源符号链接拒绝
 
-状态：候选（2026-12-13）。基线 main 5dd59d4746244954f7e8f0be5d55b4c91d669bb4，
+状态：本切片已验收（2026-12-13，最终证据见第 4 节）。以下保留候选时的行为与记录。基线 main 5dd59d4746244954f7e8f0be5d55b4c91d669bb4，
 生产代码验收基线 c67b078c43b0541f42bcc851f2ff9e328b1cd519。
 本切片只增加 Unix 回归测试，不修改生产代码、协议、权限、版本或 CI。
 计划见 [06](plan/06-secure-invitation-extension.md)。
@@ -39,3 +39,21 @@ collect_manifest_sources 中被拒绝，但晚于 endpoint 和 store 初始化�
 下一切片在已有有界 TM1 扫描中前移无效来源检查，保留导入复验，
 明确结构化错误兼容性，再补齐恶意路径、无半导出和嵌套组合。
 不提前关闭 E13.2-C，不进入 E13.2-D，不发布。
+
+## 4. 最终验收
+
+PR #65 准确候选 4e5fb28cbbe724594fbe1fb8a3b162d7203c2ea7
+的[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49054258442)
+和 [PAKE CI 4/4](https://github.com/bruceblink/sendmer/actions/runs/49054258444) 通过，
+Rebase 合并为 d27d76fa6c0dc02c8357d5d7e54807b345ccbc5e。
+候选与 main Tree 均为 e27a0b726047d0ea811e0b0fe167dbf26df5ba79。
+独立 main [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49063370105)
+及 [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49063370104) 成功。
+实际 [Linux GNU stable](https://github.com/bruceblink/sendmer/actions/runs/49063370105/job/150919937558)、
+[macOS ARM64 stable](https://github.com/bruceblink/sendmer/actions/runs/49063370105/job/150919937736)、
+[独立 Linux PAKE](https://github.com/bruceblink/sendmer/actions/runs/49063370104/job/150919937162)
+与 [独立 macOS PAKE](https://github.com/bruceblink/sendmer/actions/runs/49063370104/job/150919936958)
+均执行两个新增 source_rejection 测试且成功；
+后两项各 102 passed、0 failed、1 ignored（既有辅助入口）。
+保留第 3 节的资源初始化边界，后续 [58](58-e132-tm1-source-preflight.md) 处理前移检查。
+E13.2-C 仍未退出，不进入 D、不发行。

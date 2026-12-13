@@ -189,7 +189,11 @@ where
             TransferErrorCode::InvalidInput,
             TransferPhase::Preparing,
             false,
-            "share exceeds the configured resource limit",
+            if options.manifest_mode {
+                "invalid TM1 source entries or configured resource limit exceeded"
+            } else {
+                "share exceeds the configured resource limit"
+            },
         )
     })?;
     if ctrl_c_requested(ctrl_c.as_mut()).await {

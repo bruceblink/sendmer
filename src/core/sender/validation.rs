@@ -141,10 +141,12 @@ pub(super) fn validate_share_limits(path: &Path, options: &SendOptions) -> anyho
 
     let mut file_count = 0_u64;
     let mut total_size_bytes = 0_u64;
-    for (index, entry) in WalkDir::new(path).into_iter().enumerate() {
+    let walk = WalkDir::new(path).follow_root_links(!options.manifest_mode);
+    for (index, entry) in walk.into_iter().enumerate() {
         let entry = entry?;
         if options.manifest_mode {
             validate_tm1_walk_entry(index, entry.depth())?;
+            validate_tm1_source_type(entry.path(), entry.file_type())?;
         }
         if !entry.file_type().is_file() {
             continue;
@@ -176,6 +178,24 @@ pub(super) fn validate_share_limits(path: &Path, options: &SendOptions) -> anyho
         }
     }
 
+    Ok(())
+}
+
+/// TM1 permits only actual directories and regular files, without following links.
+pub(super) fn validate_tm1_source_type(
+    path: &Path,
+    file_type: std::fs::FileType,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !file_type.is_symlink(),
+        "cannot share symbolic link {}; symbolic links are not supported",
+        path.display()
+    );
+    anyhow::ensure!(
+        file_type.is_file() || file_type.is_dir(),
+        "cannot share unsupported source entry {}",
+        path.display()
+    );
     Ok(())
 }
 

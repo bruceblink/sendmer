@@ -8,7 +8,7 @@ use crate::core::manifest::{
     MANIFEST_ENTRY_PREFIX, ManifestEntry, ManifestEntryKind, ManifestMetadata, ManifestPath,
     ManifestPayload, ManifestPermissions, ManifestRoot, TransferManifest, UnixTimestamp,
 };
-use crate::core::sender::validation::validate_tm1_walk_entry;
+use crate::core::sender::validation::{validate_tm1_source_type, validate_tm1_walk_entry};
 use anyhow::Context;
 use iroh_blobs::{api::Store, format::collection::Collection};
 use sha2::{Digest, Sha256};
@@ -26,21 +26,12 @@ fn collect_manifest_sources(path: PathBuf) -> anyhow::Result<(ManifestRoot, Vec<
         validate_tm1_walk_entry(index, entry.depth())?;
         let source_path = entry.path().to_path_buf();
         let metadata = std::fs::symlink_metadata(&source_path)?;
-        if metadata.file_type().is_symlink() {
-            anyhow::bail!(
-                "cannot share symbolic link {}; symbolic links are not supported",
-                source_path.display()
-            );
-        }
+        // Recheck fresh metadata during import, even after the bounded scan.
+        validate_tm1_source_type(&source_path, metadata.file_type())?;
         let kind = if metadata.is_dir() {
             ManifestEntryKind::Directory
-        } else if metadata.is_file() {
-            ManifestEntryKind::File
         } else {
-            anyhow::bail!(
-                "cannot share unsupported source entry {}",
-                source_path.display()
-            );
+            ManifestEntryKind::File
         };
         let relative = source_path.strip_prefix(root_parent)?.to_path_buf();
         raw_entries.push((source_path, relative, kind, metadata));
@@ -290,4 +281,30 @@ struct ManifestSource {
     size: u64,
     metadata: ManifestMetadata,
     fingerprint: Option<SourceFingerprint>,
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn tm1_import_rechecks_link_added_after_preflight() {
+    use crate::core::options::SendOptions;
+    use crate::core::sender::validation::validate_share_limits;
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    let sentinel = temp.path().join("sentinel");
+    std::fs::write(&sentinel, b"outside").unwrap();
+    let options = SendOptions {
+        manifest_mode: true,
+        ..SendOptions::default()
+    };
+    validate_share_limits(&source, &options).unwrap();
+    symlink(&sentinel, source.join("late-link")).unwrap();
+    let error = match collect_manifest_sources(source) {
+        Err(error) => error,
+        Ok(_) => panic!("fresh import scan must not accept a link added after preflight"),
+    };
+    assert!(error.to_string().contains("symbolic link"));
+    assert_eq!(std::fs::read(sentinel).unwrap(), b"outside");
 }

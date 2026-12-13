@@ -345,6 +345,39 @@ The library re-exports:
 - deprecated compatibility entries `send`, `receive_with_cancellation`, and `receive_with_limits`
 - preferred `SendHandle`, plus legacy `SendResult` and `ReceiveResult`
 
+## Feature status and ToDo
+
+The published feature baseline is [v0.14.1](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1).
+This list summarizes product scope and the current development status; the [mainline plan](docs/MAINLINE.md) defines the authoritative execution order and acceptance criteria.
+A completed development slice does not mean a feature has been released.
+
+### Published capabilities (v0.14.1)
+
+- [x] Direct Ticket transfer for files and directories; iroh direct connections, NAT traversal and relay fallback; BLAKE3 verification.
+- [x] Optional TM1 manifest: empty directories, portable metadata, safe paths and atomic no-replace export.
+- [x] Optional persistent receive cache and verified missing-range recovery; bounded resource options and structured transfer events.
+- [x] E13.1 interactive single-file invitations: trusted full fingerprint, short code, explicit bilateral approval, encrypted Ticket, signed receipt and opt-in signed recovery.
+
+### Mainline engineering milestones (not a new release)
+
+- [x] R13.1-DualPath and P13.1: isolated failover/recovery evidence and independent import/resource benchmarks.
+- [x] A13.1-A/B: discovery announcement contract and isolated Linux IPv4 multicast adapter; no public discovery CLI.
+- [x] E13.2-A/B: directory-invitation design, authentic TM1 summary and approval binding, receive preflight and provider request boundary.
+- [x] E13.2-C initial source-rejection evidence: root/nested symlinks refused without authorization; Linux/macOS candidate and mainline CI verified ([PR #65](https://github.com/bruceblink/sendmer/pull/65)).
+
+### Outstanding features and acceptance gates
+
+- [ ] **E13.2-C (current):** bounded source preflight before endpoint/storage setup, malicious manifest/path rejection, nested directory/metadata combinations and no partial export. See [directory-invitation plan](docs/plan/06-secure-invitation-extension.md).
+- [ ] E13.2-D: directory cancellation, partial cache, scoped recovery and revocation races.
+- [ ] E13.2-E/F: protected invitation QR and adapter integration evaluation, complete cross-platform directory invitation acceptance.
+- [ ] A13.1-C–F and D13.1: bounded discovery session registry, fallback, invitation integration and end-to-end acceptance; subsequent work requires its own approved scope. See [discovery plan](docs/plan/05-local-discovery.md).
+- [ ] T13.1: text, links as text, and batch file/directory input, subject to [design and acceptance](docs/plan/07-text-and-batch-input.md).
+- [ ] I13.1: library integration, interoperability and mobile client evaluation. See [integration plan](docs/plan/08-interoperability-and-mobile.md).
+- [ ] W13.1 / O13.1: browser receive and connectivity/relay feasibility; not committed production features. See [web and connectivity plan](docs/plan/09-web-and-connectivity.md).
+
+Physical-network, real-device and power-loss experiments remain explicitly unverified where evidence is unavailable. See [external validation and risks](docs/plan/10-external-validation-and-risks.md).
+Release only after the [Release standard](docs/RELEASE.md) gates pass; the roadmap does not promise a version number or date.
+
 ## Development
 
 - [DEVELOPMENT.md](DEVELOPMENT.md)
