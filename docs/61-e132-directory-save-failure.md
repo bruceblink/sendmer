@@ -1,6 +1,6 @@
 # E13.2-C：目录保存中途失败与缓存重新保存
 
-状态：候选（2026-12-13）。已验收基线 main ddf1ba62a23b625724fd39f5fe0e58f893b091e3，
+状态：已验收（2026-12-13，第 5 节）。原候选基线 main ddf1ba62a23b625724fd39f5fe0e58f893b091e3，
 Git Tree 5a4baa95ec1e897fa38cf340116fb8e0da03333f。
 [阶段计划](plan/06-secure-invitation-extension.md)，[前置验收](60-e132-invalid-directory-manifest.md)。
 
@@ -47,3 +47,22 @@ Linux Sprite，Rust 锁定依赖、离线执行：
 保留现有关闭超时后后台任务所有权不确定时的保守策略，不删有效恢复数据。
 不修改生产协议、授权、缓存策略、默认参数、版本、CI 门禁或超时。
 E13.2-C 保持未完成，验收后汇总退出证据，不自动进入 E13.2-D 或发行。
+
+## 5. 最终验收
+
+候选 837816cb10078af22ee83c46035543a82a37073a，
+Tree e387893bbf3a1ee17e2a838d595b8648db95abf0；
+[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49098866090)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49098866094) 首次通过。
+[PR #70](https://github.com/bruceblink/sendmer/pull/70) Rebase 合并为
+a9846f79f358274e67d0bd1eb7cacfdcfe76b648，Tree 与候选一致。
+独立 main [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49100456638)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49100456637) 均首次通过。
+
+实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49100456638/job/151037123834)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49100456638/job/151037123935)、
+[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49100456638/job/151037123785)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49100456638/job/151037123831)
+stable 日志均确认 checked_directory_mid_save_failure_cleans_staging_and_reuses_cache 实际执行成功。
+完整缓存重新保存和中途目录创建故障验收完成。保留第 4 节限制，未证明磁盘耗尽、断电及所有并发替换。
+阶段退出及后续开发顺序见 [62](62-e132c-exit-e132d-plan.md)。

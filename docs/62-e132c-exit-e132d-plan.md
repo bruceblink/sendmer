@@ -1,0 +1,63 @@
+# E13.2-C 最终验收与 E13.2-D 目录传输取消与恢复开发计划
+
+日期：2026-12-13。功能验收基线 main a9846f79f358274e67d0bd1eb7cacfdcfe76b648，
+Tree e387893bbf3a1ee17e2a838d595b8648db95abf0。
+[主线计划](MAINLINE.md) · [专题计划](plan/06-secure-invitation-extension.md) · [工程门禁](plan/03-quality-and-release.md)。
+
+## 1. E13.2-C 退出证据
+
+按 [设计审查](54-e132-directory-invitation-review.md) 和 06 专题计划的阶段退出范围，
+以下切片均已合并并完成各自独立 main 复验：
+
+- 来源检查及符号链接拒绝：[PR #65](https://github.com/bruceblink/sendmer/pull/65)、[57](57-e132-directory-source-rejection.md)；
+  [PR #66](https://github.com/bruceblink/sendmer/pull/66)、[58](58-e132-tm1-source-preflight.md)。
+- 多层目录、空目录、零字节及同名文件、可移植元数据、内容、已有文件及目录覆盖保护：
+  [PR #68](https://github.com/bruceblink/sendmer/pull/68)、[59](59-e132-directory-receiving-saving.md)。
+- 十类无效清单、实际元数据请求边界、合法清单对照：
+  [PR #69](https://github.com/bruceblink/sendmer/pull/69)、[60](60-e132-invalid-directory-manifest.md)。
+- 首个文件实际保存后目录创建失败、无不完整目标、临时目录清理、完整缓存重新保存：
+  [PR #70](https://github.com/bruceblink/sendmer/pull/70)、[61](61-e132-directory-save-failure.md)。
+
+PR #70 最终功能基线的常规 CI 20/20、PAKE 4/4 均首次通过，实际四个 stable 平台专项日志通过。
+以上满足本阶段已经定义的研发验收范围，不等于目录邀请已经发行，也不扩大已发布的单文件 CLI。
+仍保留未覆盖的磁盘耗尽、断电、关闭超时、所有平台路径别名/ACL 及并发文件系统竞争边界。
+真实多设备、物理网络、跨平台完整目录邀请和后续授权竞争仍按相应阶段验收，不冒称通过。
+
+## 2. E13.2-D 当前实现边界
+
+审查基线中的实际源码：
+- shared/invitation/adapter/control/prepare/directory.rs：目录准备使用原 worker、真实摘要、单接收方限制；目录 reservation 已有 cancel，但不能据此宣称实际传输中途取消已验收。
+- shared/invitation/adapter/control/prepare/delivery.rs：目录接收调用 receive_expected_directory，monitor 观察原控制连接，取消后等待 Core 结束；目录发送的 read_delivery_reply(false) 保持恢复请求禁用。
+- src/core/receiver/resume/enabled.rs：eligible_failure 只允许已批准单文件、无活动临时导出、Transferring 阶段可重试 Timeout；ReceiveRecoveryEvidence 持有单文件期望、Ticket 摘要和实际缺失范围证明，重新打开缓存时复验，不代表网络许可。
+- [保存失败证据](61-e132-directory-save-failure.md)：完整缓存可离线重新保存，不是部分缓存、签名恢复或第二次邀请授权证据。
+
+## 3. 实施顺序及验收范围
+
+首项只验证真实目录接收取消，不新增协议、生产恢复接口或放宽单文件限制。
+先用合法 TM1、多文件目录、可控本地 Provider 的实际限速或阻塞和真实传输进度触发取消；
+要求确实产生部分文件载荷范围、唯一 Cancelled 终态、不提交目标、不残留本次临时目录、
+保留符合现有规则的有效缓存；在释放接收资源后重新取得缓存租约，核对真实 Blob Store
+的已验证范围，而非仅凭事件或 recovery.json 判断。保留正向对照。之后验证实际认证目录的
+控制连接中断、发送端撤销和拒绝重复授权，确认 worker、provider、连接和 KDF 资源结算。
+这是测试计划；尚无新增 D 测试通过的结论。
+
+在取消边界验收后，才审查目录专用的本地恢复凭证设计。任何新生产接口须先更新
+[核心合同](plan/02-core-contracts.md)，并核对 [威胁模型](53-e132-directory-invitation-threat-model.md)。
+恢复范围绑定同一真实目录摘要（根类型、条目数、文件数、总字节、清单长度及摘要、载荷根）、
+原 Ticket、邀请与尝试 ID、双方临时身份、授权签名、绝对期限和本地输出/缓存路径。
+仅对实际结算成功、符合既定可重试条件且重新打开后证明有有效部分缓存的失败考虑恢复。
+用户取消、过期、撤销、无有效范围、完整缓存、永久错误、路径或摘要变化、旧连接未释放
+不得产生新的网络恢复许可。恢复证据不等于授权；必须再验证同一原会话的一次性签名许可。
+不允许复用单文件证据的类型假设或直接删除 eligible_failure 的单文件保护。
+
+后续使用真实 Provider 观察第二次请求的缺失范围，验证签名篡改、重放、其他目录/会话、
+过期、拒绝、撤销和旧 provider 槽竞争；保持一次性授权与相同期限。任何协议变化必须先审查
+用途域、版本及旧客户端拒绝行为，不隐式降级。未经本阶段独立验收不进入 E13.2-E。
+
+## 4. 工程执行
+
+PR #71 的 CI 策略变更独立验收；本文不证明该策略已合并或已完成日常矩阵实测。
+阶段状态文档合并前核对准确基线、PR #71 最终结果和无并行开发冲突。
+纯文档合并不重跑代码矩阵；新增 D 的安全、取消和恢复切片采用适用全量/专项门禁，
+按实际 GitHub 作业、日志、审查、Rebase 和独立 main 结果收敛，不降低安全验收。
+不创建 Tag 或 Release，正式版本保持 v0.14.1。
