@@ -134,6 +134,7 @@ fn assert_cancelled(events: &RecordingEmitter, output: &Path) {
 async fn inspect_cache(
     options: &ReceiveCacheOptions,
     ticket: &BlobTicket,
+    expected: ReceiveDirectoryExpectation,
     second: &[u8],
 ) -> GetRequest {
     // Acquire the same exclusive lease after cancellation. Inspect the real
@@ -169,6 +170,12 @@ async fn inspect_cache(
     let local = db.remote().local(ticket.hash_and_format()).await.unwrap();
     assert!(!local.is_complete());
     let missing = local.missing();
+    let observed = super::recovery_proof::observe(&db, expected).await.unwrap();
+    assert_eq!(
+        observed.verified_payload,
+        FIRST.len() as u64 + second.local_bytes()
+    );
+    assert!(observed.missing == missing);
     eprintln!(
         "directory_cancel_evidence first_complete=true second_verified_bytes={} second_size={SECOND_LEN} collection_complete=false",
         second.local_bytes()
@@ -304,7 +311,7 @@ async fn checked_directory_cancellation_preserves_real_partial_cache() {
         1
     );
 
-    let missing = inspect_cache(&cache, &ticket, &second).await;
+    let missing = inspect_cache(&cache, &ticket, expected, &second).await;
     let preflight = [
         GetRequest::new(ticket.hash(), ChunkRangesSeq::verified_child_sizes()),
         GetRequest::blob(metadata[0]),

@@ -338,3 +338,7 @@ mod save_failure;
 #[cfg(feature = "persistent-recovery")]
 #[path = "directory/cancellation.rs"]
 mod cancellation;
+
+#[cfg(feature = "persistent-recovery")]
+#[path = "directory/recovery_proof.rs"]
+mod recovery_proof;

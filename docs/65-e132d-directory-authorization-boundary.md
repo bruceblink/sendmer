@@ -1,6 +1,6 @@
 # E13.2-D：目录重复认证拒绝与恢复禁用边界
 
-状态：候选（2026-12-13），前置 PR #74 已完成独立 main 验收，待本切片跨平台验收。
+状态：已验收（2026-12-13，第 5 节）。
 [阶段计划](62-e132c-exit-e132d-plan.md) · [前置中断验证](64-e132d-directory-control-interruption.md)。
 
 ## 1. 实施范围
@@ -44,3 +44,28 @@ PR #74 已 Rebase 合并，核对原候选与合并 main Git Tree 一致后，�
 后续先审查目录专用恢复凭证及一次性授权设计；在明确恢复资格、目录摘要绑定、
 原会话身份、期限及 provider 槽位前，不删除单文件保护，不开放目录签名恢复。
 正式版本保持 v0.14.1，不创建 Tag 或 Release。
+
+## 5. 最终验收
+
+候选 70f9c4b28d2b66290615134dae10742a1d4434c3，
+Tree e7b5606f3df09e83a6749f480319b1fcc64382da；
+[全量常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49118414237)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49118414240) 首次通过。
+[PR #75](https://github.com/bruceblink/sendmer/pull/75) Rebase 合并为
+3c16bac96016283e07ff700636afd91bafa07c63，Tree 与候选一致。
+[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49119379860)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49119379863) 首次通过。
+
+候选五个平台实际日志均确认新增专项测试通过：
+[Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49118414237/job/151093919506)、
+[Linux ARM64 GNU](https://github.com/bruceblink/sendmer/actions/runs/49118414237/job/151093919552)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49118414237/job/151093919548)、
+[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49118414237/job/151093919481)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49118414237/job/151093919517)。
+独立 PAKE 四项作业实际执行专项，Linux stable/MSRV、macOS 各 106/0/1，Windows 104/0/1。
+
+独立 main 的 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49119379860/job/151096938880)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49119379860/job/151096939113)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49119379860/job/151096939000)、
+[独立 PAKE Linux](https://github.com/bruceblink/sendmer/actions/runs/49119379863/job/151096939056)
+均执行并通过新增专项。保持第 2 节证据边界，继续 [66](66-e132d-directory-recovery-evidence-design.md)。
