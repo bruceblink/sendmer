@@ -32,7 +32,7 @@ $env:SENDMER_VERSION="v0.14.1"
 iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.ps1 -useb | iex
 ```
 
-For Git Bash, MSYS2, or Cygwin, use the shell installer instead. It requires `unzip`:
+For Git Bash, MSYS2, or Cygwin, use the shell installer instead. It requires `unzip` and installs the same Windows x86_64 MSVC asset as PowerShell. The GNU target is a separate verified manual-download asset:
 
 ```bash
 export SENDMER_VERSION=v0.14.1

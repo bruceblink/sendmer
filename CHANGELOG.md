@@ -14,8 +14,8 @@
 - R13.1-DualPath：完成隔离环境中的双路径切换及真实 relay、重启、缺失范围请求验证；物理网络验证不在证明范围。
 - P13.1：独立内容导入及资源基准切片已验收。
 - A13.1-A/B：公告契约及隔离 Linux IPv4 multicast 适配器已验收；没有正式发现入口。
-- E13.2-A 完成目录邀请设计审查；E13.2-B 的 TM1 目录摘要绑定、双端批准、目录交付及接收预检仍为研发切片。目录邀请未发行。
-- 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选 CI 通过，合并后验收待确认。
+- E13.2-A/B 完成目录邀请设计审查、TM1 目录摘要绑定、双端批准、目录交付及接收预检的研发验收；E13.2-C 正在补齐目录安全导出。目录邀请未发行。
+- 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选与合并后主线常规 CI 均 20/20、PAKE 均 4/4。
 
 ### 工程与文档 / Engineering and documentation
 

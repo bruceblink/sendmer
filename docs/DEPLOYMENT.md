@@ -16,14 +16,16 @@ sendmer 是 CLI 和 Rust 库，不需要独立中心控制服务、数据库或�
 - Linux ARM64：`aarch64-unknown-linux-musl`
 - macOS Apple Silicon：`aarch64-apple-darwin`（原生 ARM64 shell；无 Intel/Rosetta x86_64 资产）
 - Windows x86_64 MSVC：`x86_64-pc-windows-msvc`
-- Windows x86_64 GNU：`x86_64-pc-windows-gnu`（Git Bash、MSYS2 或 Cygwin 使用 shell 安装器，需要 unzip）
+- Windows x86_64 GNU：`x86_64-pc-windows-gnu`（从 Release 单独下载，按第 3 节核验后手工安装）
+
+PowerShell 与 Git Bash/MSYS2/Cygwin 中的 shell 安装器均选择 Windows x86_64 MSVC 资产；shell 安装器需要 unzip，不提供 GNU target 选择。
 
 上述是正式资产的 target，不是普通 CI 的 Linux GNU 测试目标。
 当前没有正式 Docker/OCI 镜像，镜像验证标记不适用，而非通过。
 
 ## 2. 固定版本安装
 
-Linux/macOS（Bash；Git Bash 等 Windows GNU 环境也使用 shell 安装器）：
+Linux/macOS（Bash；Git Bash、MSYS2、Cygwin 使用同一脚本，但选择 Windows MSVC 资产）：
 
 ```bash
 export SENDMER_VERSION=v0.14.1
