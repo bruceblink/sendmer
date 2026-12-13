@@ -334,7 +334,7 @@ cancelled 三种终态最多出现一个。失败事件包含 `TransferErrorCode
 - [x] R13.1-DualPath 与 P13.1：隔离环境路径切换、恢复证据及独立导入/资源基准。
 - [x] A13.1-A/B：发现公告契约及隔离 Linux IPv4 multicast 适配器；未提供正式发现 CLI。
 - [x] E13.2-A/B：目录邀请设计、真实 TM1 摘要与授权绑定、接收预检及 provider 请求边界。
-- [x] E13.2-C 首项来源拒绝证据：根及嵌套符号链接不能获得授权；Linux/macOS 候选和主线 CI 已核验（[PR #65](https://github.com/bruceblink/sendmer/pull/65)）。
+- [x] E13.2-C 发送前目录检查：根及嵌套符号链接不能获得授权；静态无效 TM1 来源在端点/存储初始化前拒绝，保留导入复验。候选及主线 CI 已核验（[PR #65](https://github.com/bruceblink/sendmer/pull/65)、[PR #66](https://github.com/bruceblink/sendmer/pull/66)）。
 
 ### 待完成功能与验收项
 

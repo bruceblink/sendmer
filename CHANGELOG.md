@@ -18,7 +18,7 @@
 - 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选与合并后主线常规 CI 均 20/20、PAKE 均 4/4。
 
 - E13.2-C：PR #65 已完成真实认证目录邀请的根/嵌套符号链接拒绝及资源计数回归；候选和独立 main CI 均通过。
-- E13.2-C 当前候选：将静态 TM1 无效来源检查前移至有界扫描，保留导入复验；结构化错误与新增测试见 [58](docs/58-e132-tm1-source-preflight.md)，待完整候选及 main 验收。
+- E13.2-C：PR #66 将静态 TM1 无效来源检查前移至有界扫描，保留导入复验；候选与独立 main CI 均 20/20、PAKE 4/4，验收见 [58](docs/58-e132-tm1-source-preflight.md)。
 
 ### 工程与文档 / Engineering and documentation
 

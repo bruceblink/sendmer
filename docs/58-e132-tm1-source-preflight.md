@@ -1,6 +1,6 @@
 # E13.2-C：TM1 无效来源有界预检
 
-状态：候选。基线 main d27d76fa6c0dc02c8357d5d7e54807b345ccbc5e，
+状态：已验收（2026-12-13，最终记录见第 5 节）。原候选基线 main d27d76fa6c0dc02c8357d5d7e54807b345ccbc5e，
 Git Tree e27a0b726047d0ea811e0b0fe167dbf26df5ba79。
 阶段计划见 [06](plan/06-secure-invitation-extension.md)，前置证据见 [57](57-e132-directory-source-rejection.md)。
 
@@ -55,3 +55,24 @@ Linux Sprite，Rust 1.99.1，锁定依赖、离线执行：
 
 首次 Core 构建与首次适配器全量构建因外层限时退出；随后准确源码重新完成上述验证。
 本地不替代跨平台全功能 CI、实际 macOS 新测试日志或独立 main 验收。
+
+## 5. 最终验收
+
+PR #66 准确候选 1111574404ac42d52e9825db14858352e008726d
+的[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49069944974)
+及 [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49069944986) 成功。
+Rebase 合并为 306bdf9854dd0dee72ed12e6c7ee97153cbcdf33，
+候选及 main Tree 均为 6a77f1dad6b331ba19345e822d093bcb3dd64062。
+独立 main [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49070936678)
+和 [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49070936649) 成功。
+
+- [Linux GNU stable](https://github.com/bruceblink/sendmer/actions/runs/49070936678/job/150944082294)、
+  [macOS ARM64 stable](https://github.com/bruceblink/sendmer/actions/runs/49070936678/job/150944082373)
+  实际执行三项新 TM1 测试及两项来源拒绝测试，均通过。
+- 独立 [Linux](https://github.com/bruceblink/sendmer/actions/runs/49070936649/job/150944081610)、
+  [macOS](https://github.com/bruceblink/sendmer/actions/runs/49070936649/job/150944081826)
+  PAKE 工作区各 102 passed、0 failed、1 ignored（既有辅助入口）。
+- 保留第 2 节验证边界，不宣称 Windows 实际执行 Unix fixture 或全面解决文件系统竞争。
+
+本切片验收结束。E13.2-C 目录接收与保存功能完善仍在进行；
+下一切片验证真实多层目录接收及已有目标保护，不进入 E13.2-D，不发行。
