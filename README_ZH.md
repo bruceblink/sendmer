@@ -316,6 +316,39 @@ cancelled 三种终态最多出现一个。失败事件包含 `TransferErrorCode
 - 已弃用兼容入口 `send`、`receive_with_cancellation`、`receive_with_limits`
 - 推荐使用的 `SendHandle`，以及兼容用的 `SendResult` 与 `ReceiveResult`
 
+## 功能状态与 ToDo List
+
+已发布功能以 [v0.14.1](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1) 为基线。
+本清单仅汇总产品功能和研发状态；[主线开发计划](docs/MAINLINE.md) 是执行顺序及验收条件的唯一权威入口。
+已完成研发切片不等于功能已经发行。
+
+### 已发布功能（v0.14.1）
+
+- [x] 直接 Ticket 文件及目录传输；iroh 直连、NAT 穿透和 relay 回退；BLAKE3 校验。
+- [x] 可选 TM1 清单：空目录、可移植元数据、安全路径、原子 no-replace 导出。
+- [x] 可选持久接收缓存与已验证缺失范围恢复；资源限额选项和结构化传输事件。
+- [x] E13.1 交互式单文件邀请：独立可信完整指纹、短口令、双方明确批准、加密 Ticket、签名回执及显式签名恢复。
+
+### 已验收研发里程碑（不代表新版本发行）
+
+- [x] R13.1-DualPath 与 P13.1：隔离环境路径切换、恢复证据及独立导入/资源基准。
+- [x] A13.1-A/B：发现公告契约及隔离 Linux IPv4 multicast 适配器；未提供正式发现 CLI。
+- [x] E13.2-A/B：目录邀请设计、真实 TM1 摘要与授权绑定、接收预检及 provider 请求边界。
+- [x] E13.2-C 首项来源拒绝证据：根及嵌套符号链接不能获得授权；Linux/macOS 候选和主线 CI 已核验（[PR #65](https://github.com/bruceblink/sendmer/pull/65)）。
+
+### 待完成功能与验收项
+
+- [ ] **E13.2-C（当前）：** 端点/存储初始化前的有界来源预检、恶意清单与路径拒绝、嵌套目录及元数据组合、无半导出。见[目录邀请计划](docs/plan/06-secure-invitation-extension.md)。
+- [ ] E13.2-D：目录取消、部分缓存、授权范围内恢复及撤销竞争。
+- [ ] E13.2-E/F：受保护邀请二维码与适配器接入评估、目录邀请完整跨平台验收。
+- [ ] A13.1-C–F 与 D13.1：有界发现会话注册、回退、邀请接入及端到端验收；后续需独立明确实施范围。见[发现计划](docs/plan/05-local-discovery.md)。
+- [ ] T13.1：文本、作为文本处理的链接、批量文件及目录输入，遵守[设计和验收条件](docs/plan/07-text-and-batch-input.md)。
+- [ ] I13.1：库接入、互通与移动端评估。见[接入计划](docs/plan/08-interoperability-and-mobile.md)。
+- [ ] W13.1 / O13.1：浏览器接收与连接/relay 可行性，尚非已承诺生产功能。见[浏览器与连接计划](docs/plan/09-web-and-connectivity.md)。
+
+物理网络、真实设备及断电实验在没有证据时明确标记未验证，见[外部验证与风险](docs/plan/10-external-validation-and-risks.md)。
+仅在[Release 发布规范](docs/RELEASE.md)规定的门禁通过后发行；功能清单不承诺具体版本号或发布日期。
+
 ## 开发
 
 - [DEVELOPMENT.md](DEVELOPMENT.md)

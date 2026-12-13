@@ -17,8 +17,12 @@
 - E13.2-A/B 完成目录邀请设计审查、TM1 目录摘要绑定、双端批准、目录交付及接收预检的研发验收；E13.2-C 正在补齐目录安全导出。目录邀请未发行。
 - 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选与合并后主线常规 CI 均 20/20、PAKE 均 4/4。
 
+- E13.2-C：PR #65 已完成真实认证目录邀请的根/嵌套符号链接拒绝及资源计数回归；候选和独立 main CI 均通过。
+- E13.2-C 当前候选：将静态 TM1 无效来源检查前移至有界扫描，保留导入复验；结构化错误与新增测试见 [58](docs/58-e132-tm1-source-preflight.md)，待完整候选及 main 验收。
+
 ### 工程与文档 / Engineering and documentation
 
+- 统一双语 README 功能 ToDo 与主线计划状态（已发布、已验收未发行、待完成）；保留阶段退出证据。
 - 统一双语安装说明、开发计划、部署核验与 Release 门禁；正式 Tag 只能在最终准备提交通过 CI 后创建。
 - 保留现有五目标发布演练、不可变 Release、Sigstore、SPDX SBOM 与 SLSA provenance。
 

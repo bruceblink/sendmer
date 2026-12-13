@@ -47,7 +47,7 @@ fn assert_rejected(path: PathBuf, expected: ControlError, entered_core: bool) {
         assert!(matches!(
             &recorded.last().unwrap().event,
             TransferEventData::Failed { error }
-                if error.code == TransferErrorCode::Filesystem
+                if error.code == TransferErrorCode::InvalidInput
                     && error.phase == TransferPhase::Preparing && !error.retryable
         ));
     } else {
@@ -91,7 +91,7 @@ fn directory_invitation_rejects_nested_file_and_directory_symlinks() {
     for target in [&sentinel, &outside] {
         let link = source.join("link");
         symlink(target, &link).unwrap();
-        // The existing TM1 import rejects a nested link during Core setup.
+        // The bounded TM1 scan rejects a nested link before Core resource setup.
         assert_rejected(source.clone(), ControlError::Core, true);
         assert_eq!(std::fs::read(&valid).unwrap(), b"valid");
         assert_eq!(std::fs::read(&sentinel).unwrap(), CONTENT);
