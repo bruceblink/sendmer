@@ -30,7 +30,9 @@
 
 - E13.2-D：PR #73 真实多文件目录接收中途取消，保留首个完整载荷和第二个文件的实际已验证部分范围；唯一 Cancelled 终态，无半保存或自动第二次请求。重新取得缓存租约并复验实际 Blob Store；独立显式 Core 调用的实际数据 GET 等于缺失范围，完成保存和缓存清理。全量候选 20/20、独立日常 main 8/8 通过，见 [63](docs/63-e132d-directory-cancellation.md)。不等于目录邀请签名恢复。
 
-- E13.2-D 当前候选：实际认证目录跨进程传输中途接收方关闭控制服务或发送方撤销；双方取消终态、资源计数归零，目标未提交，保留缓存条目及无关文件，原邀请终态不被恢复。本地验收通过，远端验收见 [64](docs/64-e132d-directory-control-interruption.md)。
+- E13.2-D：PR #74 实际认证目录跨进程传输中途接收方关闭控制服务或发送方撤销；双方取消终态、资源计数归零，目标未提交，保留缓存条目及无关文件，原邀请终态不被恢复。全量候选 20/20、PAKE 4/4，独立日常 main 8/8、PAKE 1/1，见 [64](docs/64-e132d-directory-control-interruption.md)。
+
+- E13.2-D 当前候选：真实已批准目录的第二次认证被拒绝，原 Worker 仍可交付原加密 Ticket；禁止的 ResumeRequest 被拒绝且不返回 ResumeGrant，失败交付后再次认证仍返回 Used，无接收缓存或目标提交，资源计数归零。本地通过，候选验收见 [65](docs/65-e132d-directory-authorization-boundary.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
