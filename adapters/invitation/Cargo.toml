@@ -39,6 +39,8 @@ invitation = ["dep:sendmer", "dep:tokio"]
 cli-candidate = ["core-transfer", "dep:crossterm", "tokio/signal"]
 
 [dev-dependencies]
+# Shared TM1 metadata tests also compile in this independent workspace.
+filetime = "=0.2.29"
 tempfile = "=3.27.0"
 
 [profile.test.package.argon2]
