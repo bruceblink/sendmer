@@ -340,7 +340,7 @@ cancelled 三种终态最多出现一个。失败事件包含 `TransferErrorCode
 
 ### 待完成功能与验收项
 
-- [ ] **E13.2-D（当前）：目录传输取消与恢复功能完善。** 真实传输取消、部分缓存复验和显式 Core 缺失范围重新接收已通过跨平台验收（[PR #73](https://github.com/bruceblink/sendmer/pull/73)）。认证目录控制服务关闭及发送方撤销已通过跨平台验收（[PR #74](https://github.com/bruceblink/sendmer/pull/74)）。重复认证拒绝和目录恢复禁用已通过候选本地测试，仍需跨平台验收。目录一次性签名恢复尚未实现。
+- [ ] **E13.2-D（当前）：目录传输取消与恢复功能完善。** 真实传输取消、部分缓存复验和显式 Core 缺失范围重新接收已通过跨平台验收（[PR #73](https://github.com/bruceblink/sendmer/pull/73)）。认证目录控制服务关闭及发送方撤销已通过跨平台验收（[PR #74](https://github.com/bruceblink/sendmer/pull/74)）。重复认证拒绝和目录恢复禁用已通过跨平台验收（[PR #75](https://github.com/bruceblink/sendmer/pull/75)）。目录缓存观察原型已通过候选本地验证，仅用于测试；生产恢复凭证及一次性签名恢复尚未实现。
 - [ ] E13.2-E/F：受保护邀请二维码与适配器接入评估、目录邀请完整跨平台验收。
 - [ ] A13.1-C–F 与 D13.1：有界发现会话注册、回退、邀请接入及端到端验收；后续需独立明确实施范围。见[发现计划](docs/plan/05-local-discovery.md)。
 - [ ] T13.1：文本、作为文本处理的链接、批量文件及目录输入，遵守[设计和验收条件](docs/plan/07-text-and-batch-input.md)。
