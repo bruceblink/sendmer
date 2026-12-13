@@ -20,6 +20,11 @@ struct ObservedDirectory {
 
 impl ObservedDirectory {
     async fn new(payload: &[u8], declared_size: u64) -> Self {
+        let bytes = directory_manifest(declared_size).to_json_bytes().unwrap();
+        Self::with_manifest(bytes, payload, declared_size).await
+    }
+
+    async fn with_manifest(bytes: Vec<u8>, payload: &[u8], declared_size: u64) -> Self {
         let requests = Requests::default();
         let observed = requests.clone();
         let (events, mut rx) = EventSender::channel(
@@ -40,7 +45,7 @@ impl ObservedDirectory {
             }
         });
         let (router, ticket, expected, metadata) =
-            share_directory_with_events(payload, declared_size, Some(events)).await;
+            share_directory_bytes_with_events(bytes, payload, declared_size, Some(events)).await;
         Self {
             router,
             ticket,
@@ -204,3 +209,6 @@ async fn directory_wire_rejects_actual_payload_mapping_mismatch() {
     observed.assert_preflight_prefix("payload_mapping", 3);
     observed.close().await;
 }
+
+#[path = "invalid_manifest.rs"]
+mod invalid_manifest;

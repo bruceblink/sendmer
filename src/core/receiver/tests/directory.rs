@@ -28,8 +28,13 @@ async fn share_directory_with_events(
     declared_size: u64,
     events: Option<EventSender>,
 ) -> (Router, BlobTicket, ReceiveDirectoryExpectation, [Hash; 2]) {
+    let bytes = directory_manifest(declared_size).to_json_bytes().unwrap();
+    share_directory_bytes_with_events(bytes, payload_bytes, declared_size, events).await
+}
+
+fn directory_manifest(declared_size: u64) -> TransferManifest {
     let payload_name = ".sendmer/entry/00000000";
-    let bytes = TransferManifest {
+    TransferManifest {
         schema_version: 1,
         root: ManifestRoot {
             kind: ManifestEntryKind::Directory,
@@ -46,8 +51,17 @@ async fn share_directory_with_events(
             metadata: Default::default(),
         }],
     }
-    .to_json_bytes()
-    .unwrap();
+}
+
+// Test-only raw provider: bypass sender validation so the real receiver
+// must reject invalid bytes even when their approved length/hash agree.
+async fn share_directory_bytes_with_events(
+    bytes: Vec<u8>,
+    payload_bytes: &[u8],
+    declared_size: u64,
+    events: Option<EventSender>,
+) -> (Router, BlobTicket, ReceiveDirectoryExpectation, [Hash; 2]) {
+    let payload_name = ".sendmer/entry/00000000";
     let manifest_bytes = bytes.len() as u64;
     let manifest_digest = Sha256::digest(&bytes).into();
     let store = MemStore::new();
