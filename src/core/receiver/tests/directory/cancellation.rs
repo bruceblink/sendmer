@@ -170,7 +170,9 @@ async fn inspect_cache(
     let local = db.remote().local(ticket.hash_and_format()).await.unwrap();
     assert!(!local.is_complete());
     let missing = local.missing();
-    let observed = super::recovery_proof::observe(&db, expected).await.unwrap();
+    let observed = crate::core::receiver::resume::observe_directory_cache(&db, expected)
+        .await
+        .unwrap();
     assert_eq!(
         observed.verified_payload,
         FIRST.len() as u64 + second.local_bytes()
@@ -288,9 +290,9 @@ async fn checked_directory_cancellation_preserves_real_partial_cache() {
         events: RecordingEmitter::default(),
         cancel,
     });
-    let result = tokio::time::timeout(
+    let (result, evidence) = tokio::time::timeout(
         WINDOW,
-        receive_expected_directory(
+        crate::receive_expected_directory_recoverable(
             &ticket_text,
             options(),
             expected,
@@ -300,6 +302,10 @@ async fn checked_directory_cancellation_preserves_real_partial_cache() {
     )
     .await
     .unwrap();
+    assert!(
+        evidence.is_none(),
+        "user cancellation cannot mint recovery evidence"
+    );
     let failure = result.expect_err("actual in-progress directory receive must cancel");
     assert!(is_transfer_cancelled(&failure));
     assert!(*emitter.cancel.borrow());
@@ -345,3 +351,6 @@ async fn checked_directory_cancellation_preserves_real_partial_cache() {
     observer.abort();
     let _ = observer.await;
 }
+
+#[path = "idle_recovery.rs"]
+mod idle_recovery;

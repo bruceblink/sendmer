@@ -83,6 +83,29 @@ relay token 或底层连接标识。`file_names` 只能携带使用 `/` 分隔�
   但不提供任意内容的离线下载或永久会话。
 
 
+### E13.2-D：目录 Core 恢复证据（候选，未接入邀请）
+
+在 manifest 与 persistent-recovery 同时启用时，内部受信适配器接口
+receive_expected_directory_recoverable 返回原始接收结果与可选 DirectoryRecoveryEvidence。
+普通 receive_expected_directory 保持原行为。目录凭证类型与单文件凭证隔离、不可克隆、
+仅存于内存。仅对批准目录的失败、可重试 Transferring 空闲超时、无活动 staging、
+已存在持久缓存租约的情形尝试捕获。要求严格 endpoint/store/cache 结算成功、重新取得独占租约
+且实际观察完全相同；调用方取消或路径变化不产生凭证。原始失败仍为主要结果。
+凭证绑定完整 ReceiveDirectoryExpectation、原 Ticket 摘要、输出/缓存路径解析结果、
+缓存条目及实际已验证文件载荷与精确缺失 GetRequest。只存在元数据或完整载荷时拒绝凭证。
+
+每次观察最多批准 1024 个文件、4096 个清单条目、累计 8192 个缺失范围边界、
+既有 8 MiB 清单及 3,200,032 字节根/集合元数据上限，并使用 3 秒整体异步观察超时。
+超限只拒绝可选证据，不改变普通接收的配额、缓存保留或默认超时。
+这些限制不构成 iroh 内部临时分配上限、同步解析硬实时保证或大目录性能验收。
+
+resume_expected_directory 按值消费原目录凭证，不返回下一凭证；
+核对相同 Ticket、解析路径和新独占租约下的实际范围后，才进入原目录远端预检及数据请求。
+同一可信本地调用不等于网络许可。当前生产邀请仍使用原直接检查入口并拒绝 ResumeRequest；
+适配器只有在后续独立签名设计、原会话及 provider 槽验收后才能调用消费接口。
+现有单文件语义不变。参见 [67](../67-e132d-directory-core-recovery-evidence.md)。
+
+
 ## 5. 安全邀请边界
 
 已发布 E13.1 仅允许交互式单普通文件，完整指纹通过独立可信渠道核对；六词短口令不替代定位或信任。双方明确批准后交付真实加密 Ticket；显式双方 opt-in 的签名恢复至多一次，绑定原会话、身份、授权和原期限，不提前释放 provider 槽或扩大权限。单独的直接 Ticket/二维码仍是 bearer capability。生产参数、错误脱敏、资源和撤销边界以[安全审查记录](../39-invitation-security-boundaries.md)、[严格结算](../45-invitation-checked-settlement.md)及[发布版用户契约](../../README_ZH.md)为依据。未取得独立第三方审计证据，不宣称已完成外部密码学审计。

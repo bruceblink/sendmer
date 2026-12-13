@@ -94,8 +94,9 @@ pub use core::receiver::{ReceiveDirectoryExpectation, receive_expected_directory
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 #[doc(hidden)]
 pub use core::receiver::{
-    CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
-    resume_expected_file, validate_receive_recovery_paths,
+    CheckedReceiveResult, DirectoryRecoveryEvidence, ReceiveRecoveryEvidence,
+    receive_expected_directory_recoverable, receive_expected_file_recoverable,
+    resume_expected_directory, resume_expected_file, validate_receive_recovery_paths,
 };
 
 /// Compatibility entry point retained for one release cycle.
