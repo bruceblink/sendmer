@@ -34,7 +34,9 @@
 
 - E13.2-D：PR #75 真实已批准目录的第二次认证被拒绝，原 Worker 仍可交付原加密 Ticket；禁止的 ResumeRequest 被拒绝且不返回 ResumeGrant，失败交付后再次认证仍返回 Used，无接收缓存或目标提交，资源计数归零。全量候选 20/20、PAKE 4/4，独立日常 main 8/8、PAKE 1/1，见 [65](docs/65-e132d-directory-authorization-boundary.md)。
 
-- E13.2-D 当前候选：目录本地恢复证据设计与测试专用缓存观察原型，核对真实目录摘要、集合及清单、实际文件载荷范围与缺失 GET；元数据-only、完整缓存及摘要变化拒绝，重新打开及范围变化复验。针对 iroh 未验证末块时无完整尺寸的情况，验证有限非末块范围，实际取消缓存组合测试通过。生产恢复凭证与签名授权仍未实现，见 [66](docs/66-e132d-directory-recovery-evidence-design.md)。
+- E13.2-D：PR #76 目录本地恢复证据设计及测试专用缓存观察原型已通过全量候选 20/20 和独立日常 main 8/8，见 [66](docs/66-e132d-directory-recovery-evidence-design.md)。
+
+- E13.2-D 当前候选：独立目录 Core 恢复凭证及显式消费接口，真实可重试传输空闲超时、严格资源结算、重新取得独占缓存租约、批准摘要及实际载荷/范围复验后才产生本地证据。真实第二次 Core 调用只请求实际缺失范围；取消、Ticket 变化和缓存完成变化不得产生或消费原证据。限制观察预算，不改变普通目录接收。邀请签名恢复仍禁用，见 [67](docs/67-e132d-directory-core-recovery-evidence.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 

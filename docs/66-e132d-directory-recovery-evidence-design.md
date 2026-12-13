@@ -1,6 +1,6 @@
 # E13.2-D：目录恢复证据设计与真实缓存观察原型
 
-状态：设计及测试候选（2026-12-13），尚未获得跨平台验收。
+状态：设计及测试切片已验收（2026-12-13，第 6 节）。
 基线 main 3c16bac96016283e07ff700636afd91bafa07c63，
 Git Tree e7b5606f3df09e83a6749f480319b1fcc64382da。
 [阶段计划](62-e132c-exit-e132d-plan.md) · [前置授权验收](65-e132d-directory-authorization-boundary.md) ·
@@ -93,3 +93,25 @@ Linux Sprite、锁定依赖离线执行：
 共享邀请代码未变，PAKE/发布演练不适用。核对实际跨平台专项及真实取消组合日志、
 审查、Rebase 和独立日常 main 8 项。审查和主线验收后才接入生产凭证。
 正式版本保持 v0.14.1，不发行。
+
+## 6. 最终验收
+
+候选 79017ff288b8b0535042a370c8fcad3d5146ffc4，
+Tree a0cd76977197d1feb326a41909687e9de1e1e8a9。
+[全量常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49121346946) 首次通过。
+[PR #76](https://github.com/bruceblink/sendmer/pull/76) Rebase 合并为
+7cf53aa9b86439161f7a92e9a66ae2af1cc42b24，Tree 与候选一致；
+[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49122520279) 首次通过。
+仅 Core 测试及文档变更，PAKE 与发布演练不适用。
+
+候选五个 stable 平台的两项恢复观察测试与真实取消组合测试均实际通过：
+[Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49121346946/job/151103136431)、
+[Linux ARM64 GNU](https://github.com/bruceblink/sendmer/actions/runs/49121346946/job/151103136614)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49121346946/job/151103136669)、
+[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49121346946/job/151103136605)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49121346946/job/151103136567)。
+独立 main 的 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49122520279/job/151106829960)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49122520279/job/151106829696)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49122520279/job/151106829849)
+实际执行并通过三项测试。下一生产 Core 候选见 [67](67-e132d-directory-core-recovery-evidence.md)；
+保留本设计中的授权和资源边界。

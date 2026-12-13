@@ -161,18 +161,38 @@ pub async fn receive_expected_directory(
     app_handle: AppHandle,
     cancellation: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<ReceiveResult> {
+    receive_expected_directory_attempt(
+        ticket_str,
+        &options,
+        expected,
+        app_handle,
+        cancellation,
+        &mut RecoveryAttempt::Disabled,
+    )
+    .await
+}
+
+#[cfg(feature = "manifest")]
+pub(super) async fn receive_expected_directory_attempt(
+    ticket_str: &str,
+    options: &ReceiveOptions,
+    expected: ReceiveDirectoryExpectation,
+    app_handle: AppHandle,
+    cancellation: Option<tokio::sync::watch::Receiver<bool>>,
+    recovery: &mut RecoveryAttempt,
+) -> anyhow::Result<ReceiveResult> {
     let limits = ReceiveLimits {
         max_files: std::num::NonZeroU64::new(expected.file_count.max(1)),
         max_total_size_bytes: std::num::NonZeroU64::new(expected.total_size_bytes.max(1)),
     };
     receive_internal(
         ticket_str,
-        &options,
+        options,
         limits,
         Some(ReceiveExpectation::Directory(expected)),
         app_handle,
         cancellation,
-        &mut RecoveryAttempt::Disabled,
+        recovery,
     )
     .await
 }

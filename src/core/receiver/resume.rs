@@ -13,6 +13,12 @@ pub(super) enum RecoveryAttempt {
     Settled(ResumeProof),
     #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
     Resume(ResumeProof),
+    #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+    CaptureDirectory,
+    #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+    SettledDirectory(DirectoryProof),
+    #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+    ResumeDirectory(DirectoryProof),
 }
 
 impl RecoveryAttempt {
@@ -40,6 +46,23 @@ impl RecoveryAttempt {
             }
             return result;
         }
+        #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+        if matches!(self, Self::CaptureDirectory)
+            && let Some(expected) = enabled::directory::eligible_directory(context, terminal, error)
+            && let Some(lease) = &context.cache_lease
+        {
+            let proof =
+                DirectoryProof::capture(lease.entry_dir().to_path_buf(), &context.db, expected)
+                    .await
+                    .ok();
+            let result = super::cleanup::cleanup_failed_receive_strict(context, terminal).await;
+            if result.is_ok()
+                && let Some(proof) = proof
+            {
+                *self = Self::SettledDirectory(proof);
+            }
+            return result;
+        }
         #[cfg(not(all(feature = "manifest", feature = "persistent-recovery")))]
         let _ = (self, error);
         cleanup_failed_receive(context, terminal).await
@@ -53,6 +76,16 @@ impl RecoveryAttempt {
             if lease.entry_dir() != proof.entry || !proof.matches(&local) {
                 return Err(recovery_error());
             }
+        }
+        if let Self::ResumeDirectory(proof) = self {
+            let lease = context.cache_lease.as_ref().ok_or_else(recovery_error)?;
+            let Some(super::entry::ReceiveExpectation::Directory(expected)) = context.expected
+            else {
+                return Err(recovery_error());
+            };
+            proof
+                .verify(lease.entry_dir(), &context.db, expected)
+                .await?;
         }
         Ok(())
     }
@@ -69,3 +102,12 @@ pub use enabled::{
 };
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 pub(super) use enabled::{validate_directory_cache_separation, verify_export_separation};
+
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+use enabled::directory::DirectoryProof;
+#[cfg(all(test, feature = "manifest", feature = "persistent-recovery"))]
+pub(super) use enabled::directory::observation::observe as observe_directory_cache;
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub use enabled::directory::{
+    DirectoryRecoveryEvidence, receive_expected_directory_recoverable, resume_expected_directory,
+};

@@ -29,8 +29,9 @@ pub use entry::{ReceiveDirectoryExpectation, receive_expected_directory};
 pub use entry::{ReceiveFileExpectation, receive_expected_file};
 #[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
 pub use resume::{
-    CheckedReceiveResult, ReceiveRecoveryEvidence, receive_expected_file_recoverable,
-    resume_expected_file, validate_receive_recovery_paths,
+    CheckedReceiveResult, DirectoryRecoveryEvidence, ReceiveRecoveryEvidence,
+    receive_expected_directory_recoverable, receive_expected_file_recoverable,
+    resume_expected_directory, resume_expected_file, validate_receive_recovery_paths,
 };
 
 const RECEIVE_TEMP_DIR_PREFIX: &str = ".sendmer-recv-";

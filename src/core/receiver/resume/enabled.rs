@@ -20,6 +20,7 @@ use iroh_blobs::{
 use std::{path::PathBuf, time::Duration};
 use tokio::sync::watch;
 
+pub(in crate::core::receiver) mod directory;
 mod paths;
 use paths::RecoveryPaths;
 
