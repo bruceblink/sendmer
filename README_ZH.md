@@ -11,7 +11,7 @@ Sendmer 是一个基于 [iroh](https://crates.io/crates/iroh) 和 [iroh-blobs](h
 - 一条命令发送单个文件或整个目录
 - 通过 iroh 自动进行 NAT 穿透和打洞，失败时回退到 relay
 - 基于 `iroh-blobs` 的 blake3 校验流式传输
-- 对外暴露 `send` 和 `receive` 两个 Rust API
+- 可复用的 Rust API：以 `send_handle(path, options)` 和 `receive(ticket, options)` 为规范入口
 - 带有有序会话和结构化错误的版本化传输事件
 - 支持 sender 共享上传限速、CLI 进度显示和剪贴板辅助
 - 可选的 TM1 传输清单，用于保留空目录和可移植文件元数据
@@ -21,7 +21,7 @@ sendmer 使用 256 位节点 ID，因此 ticket 在 IP 地址变化后仍可继�
 
 ## 安装
 
-以下固定版本示例对应已发布的不可变正式版本 v0.14.1。开发分支不是正式发行。
+以下固定版本示例对应[已发布的不可变正式版本 v0.14.1](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1)。开发分支不是正式发行。研发中的目录邀请和发现适配器尚未发行。支持目标、完整性核验与回退见[部署与安装手册](docs/DEPLOYMENT.md)。
 
 ### Windows（PowerShell）
 
@@ -90,7 +90,7 @@ sendmer --help
 ### Cargo
 
 ```bash
-cargo install sendmer --locked --all-features
+cargo install sendmer --version 0.14.1 --locked --all-features
 ```
 
 ## 用法
@@ -320,6 +320,9 @@ cancelled 三种终态最多出现一个。失败事件包含 `TransferErrorCode
 
 - [DEVELOPMENT.md](DEVELOPMENT.md)
 - [主线设计与开发计划](docs/MAINLINE.md)
+- [变更日志：已发行和未发行](CHANGELOG.md)
+- [Release 发布规范](docs/RELEASE.md)
+- [部署与安装手册](docs/DEPLOYMENT.md)
 - [v0.8.0 迁移指南](docs/V0_8_MIGRATION.md)
 
 ## License

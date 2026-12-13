@@ -211,24 +211,32 @@ bash scripts/install-git-hooks.sh
 
 ## 发布前检查清单
 
-在创建并推送 `v<version>` 标签前，按以下顺序确认：
+[Release 发布规范](docs/RELEASE.md) 是唯一发行流程定义；[部署与安装手册](docs/DEPLOYMENT.md)
+规定消费者安装及发布后的独立核验。[CHANGELOG.md](CHANGELOG.md) 区分已发行与未发行变更。
+开发计划和阶段退出条件仍以 [docs/MAINLINE.md](docs/MAINLINE.md) 为准。
 
-- `Cargo.toml` 的 package 版本与准备创建的标签一致。
-- `python scripts/check-code-size.py`（先安装上方检查依赖）。
-- `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7`
-- `cargo fmt --all -- --check`
-- `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
-- `cargo check --workspace --all-features --bins`
-- `cargo test --locked --workspace --all-features --bins --tests --examples`
-- `git status --short` 为空，且发布说明会包含本次变更和验证结果。
+版本准备必须在独立的 `release/vX.Y.Z` 分支进行。先同步 Cargo 及所有锁文件、双语 README、
+变更日志、候选发行说明和部署手册；先执行无 Tag、无上传、无发行的 rehearsal。
+本地检查示例：
 
-本地质量检查通过后，先创建本地标签并运行无上传演练；脚本会在临时 worktree 中校验标签版本并执行发布前检查。含代码大小检查的新标签需要先激活上文的 Python 环境：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/rehearse-release.ps1 -Tag v0.10.0
+```bash
+python -B tests/check-code-size.py
+python scripts/check-code-size.py
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+bash tests/release-version.sh
+bash tests/release-assets.sh
+python3 -B tests/release-notes.py
+python3 -B tests/release-rehearsal.py
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo check --locked --workspace --all-features --bins --examples
+cargo test --locked --workspace --all-features --bins --tests --examples
 ```
 
-演练通过后推送标签；推送标签会触发 release workflow。随后可使用 `-RequireRemoteTag -SkipQualityGate` 确认远端标签仍指向同一提交。release workflow 会再次校验标签版本与 `Cargo.toml`，让 quality-gate/create/build/publish 全部使用该标签，并在构建产物上传前执行同一组发布前检查和 `.sha256` sidecar 校验。
+只有版本准备 PR 完成审查和 Rebase，最终 main SHA 的适用 CI、五目标无上传演练、
+crate dry-run 与 trusted-main 配置预检全部实际成功后，才可按 Release 规范创建正式 Tag。
+`scripts/rehearse-release.ps1` 是已有 Tag 的本地核验工具，不是正式 Tag 创建前的必经步骤。
+禁止为演练预先创建正式 Tag，禁止用跳过、历史成功或旧提交的结果替代当前验收。
 
 ## 提交与推送
 在本地确认 lint 与测试通过后提交并推送：
