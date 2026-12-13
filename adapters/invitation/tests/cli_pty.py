@@ -3,7 +3,6 @@
 import errno
 import json
 import os
-import re
 import select
 import signal
 import subprocess
@@ -13,6 +12,7 @@ import time
 from pathlib import Path
 
 from control_link import ControlLink, self_test as control_link_self_test
+from publication_fields import WAIT, parse_fields, self_test as publication_self_test
 from terminal_diagnostics import expect_confirmation, self_test as diagnostic_self_test
 
 if os.name == "nt":
@@ -24,7 +24,6 @@ else:
 WINDOW = 60
 CONFIRM = b"Type ALLOW then Enter to authorize; any other input rejects:"
 CODE = b"Enter the six-word code locally (hidden), then Enter:"
-WAIT = b"Waiting for one authenticated peer..."
 PAYLOAD = b"sendmer interactive candidate terminal smoke"
 RECOVERY_DISABLED = b"Local policy: signed recovery disabled."
 SENDER_RECOVERY = b"Local policy: allow one signed recovery request"
@@ -111,18 +110,7 @@ Terminal = WindowsTerminal if os.name == "nt" else PosixTerminal
 
 def fields(sender):
     sender.expect(WAIT)
-    transcript = sender.transcript
-    if os.name == "nt":
-        address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)", transcript)
-        pin = re.search(rb"Trusted pin: ([0-9a-f]{64})(?![0-9a-f])", transcript)
-        code = re.search(rb"Six-word code \(secret; do not log\): ([a-z]+(?:[ -][a-z]+){5})(?![a-z])", transcript)
-    else:
-        address = re.search(rb"Control address: ((?:127\.0\.0\.1|\[::1\]):[0-9]+)\r?\n", transcript)
-        pin = re.search(rb"Trusted pin: ([0-9a-f]{64})\r?\n", transcript)
-        code = re.search(rb"Six-word code \(secret; do not log\): ([a-z -]+)\r?\n", transcript)
-    if address is None or pin is None or code is None:
-        raise AssertionError("candidate publication fields unavailable")
-    return address[1].decode(), pin[1].decode(), code[1]
+    return parse_fields(sender.transcript, windows=os.name == "nt")
 
 
 def sender_command(binary, root, ttl="120", resume=False):
@@ -517,6 +505,7 @@ def cancelled_and_expired(binary):
 def main():
     binary = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
     diagnostic_self_test()
+    publication_self_test()
     if os.name != "nt":
         control_link_self_test()
     for mode in ["success", "empty", "sender-deny", "sender-stale", "receiver-deny", "wrong-pin", "wrong-code"]:
