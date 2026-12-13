@@ -22,7 +22,7 @@ sendmer uses 256-bit node IDs, so tickets remain valid even if IP addresses chan
 
 ## Installation
 
-The pinned examples below target the published immutable v0.14.1 release. A development branch is not a release.
+The pinned examples below target the [published immutable v0.14.1 release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1). A development branch is not a release. Directory invitations and discovery adapters under development are not released capabilities. See the [deployment and installation handbook](docs/DEPLOYMENT.md) for supported targets, verification and rollback.
 
 ### Windows (PowerShell)
 
@@ -91,7 +91,7 @@ sendmer --help
 ### Cargo
 
 ```bash
-cargo install sendmer --locked --all-features
+cargo install sendmer --version 0.14.1 --locked --all-features
 ```
 
 ## Usage
@@ -349,6 +349,9 @@ The library re-exports:
 
 - [DEVELOPMENT.md](DEVELOPMENT.md)
 - [Mainline Design and Development Plan](docs/MAINLINE.md)
+- [Changelog — released and unreleased changes](CHANGELOG.md)
+- [Release standard](docs/RELEASE.md)
+- [Deployment and installation handbook](docs/DEPLOYMENT.md)
 - [v0.8.0 Migration Guide](docs/V0_8_MIGRATION.md)
 
 ## License

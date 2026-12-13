@@ -32,7 +32,7 @@ cargo test --locked --workspace --all-features --bins --tests --examples
 
 v0.14.x 是维护与验证基线；v0.15.0（发现适配）、v0.16.0（目录邀请）、v0.17.0（文本与批量）是建议范围，不冻结版本号或发布日期。实际版本依据公开接口、协议兼容性和产品改动确定；测试/文档变更不单独要求发行。
 
-发行前保证根及独立锁文件、双语安装示例、发行说明、正式/演练目标矩阵一致；候选和主线验收通过，未发布版本五目标无上传演练及 crate dry-run 通过，trusted-main 配置检查通过。正式流程保留 immutable Release、归档校验、Sigstore、SBOM、provenance、实际安装及版本 smoke。预检只确认 registry token 存在，不宣称权限已经实际验证。
+[Release 发布规范](../RELEASE.md) 是具体发行流程的唯一规范；[部署与安装手册](../DEPLOYMENT.md) 定义交付验收，[变更日志](../../CHANGELOG.md) 是面向用户的版本记录。发行前同步根及独立锁文件、双语 README、CHANGELOG、候选发行说明、部署说明及正式/演练目标矩阵。版本准备 PR 通过候选审查与适用 CI 后 Rebase；最终 main SHA 的普通 CI、PAKE、五目标无上传演练、crate dry-run 与 trusted-main 配置预检全部成功后，才可创建正式 Tag。任何缺失、跳过、失败、取消或 SHA 不一致均阻塞。纯文档路径过滤不适用于版本准备，因为 Cargo.toml 和锁文件实际变更必须触发对应门禁。正式流程保留 immutable Release、归档校验、Sigstore、SBOM、provenance、实际安装及版本 smoke；有镜像才执行镜像 digest 与签名验收。预检只确认 registry token 存在，不宣称权限已经实际验证。
 
 正式 Tag 和 Release 单独授权；维护者负责启动或明确指定发布者。禁止覆盖历史 Tag、重复发行、跳过门禁或将演练称为正式发行。下游适配器/客户端使用正式 registry 版本独立验收，不形成循环发布依赖。
 

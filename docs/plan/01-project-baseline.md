@@ -7,11 +7,12 @@
 sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输基础设施，同时提供 Rust crate 与 CLI。
 它基于 iroh / iroh-blobs，不引入账号、托管存储或后台同步控制面。
 
-## 当前事实基线（2026-12-12）
+## 当前事实基线（2026-12-13）
 
 - 正式版本 v0.14.1；Tag 解引用提交 `568155b773e88fc3c9038b533dba1bd644b16677`。[正式 Release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1)、[crate](https://crates.io/crates/sendmer/0.14.1)、[发行 CI 11/11](https://github.com/bruceblink/sendmer/actions/runs/48657518159)。
 - 最后已验收的代码基线 `9cdb16c8fc6d94001b8f3cce7a2cb6b40d8cce5f`，Git Tree `3ef8e2a766f9c4aa389b00e2761fc69fd7f399e6`。[主线常规 CI 20/20（原提交复验）](https://github.com/bruceblink/sendmer/actions/runs/48933492078)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/48933492010)。首次 Windows 控制台故障未复现，根因未确认。此为研发代码基线，不是 v0.14.1 Tag 所指代码。
-- v0.14.0 历史 Tag 的发行工作流失败，不重写、不补发。macOS 正式资产仅 ARM64。五个目标为 Linux GNU x86_64 / ARM64、Windows MSVC / GNU x86_64、macOS ARM64。
+- 2026-12-13 主线 `3eb2fcdd679a1ae58be0eb48774f1132762f1f61` [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48965871060) 成功、[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/48965871099) 编译失败。PR #63 的 [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49044177258) 与 [PAKE CI 4/4](https://github.com/bruceblink/sendmer/actions/runs/49044177154) 成功，Rebase 合并为 `c67b078c43b0541f42bcc851f2ff9e328b1cd519`，候选与 main Git Tree 均为 `c9c9f3c8f866222dd5f42fd53402972387d4ef56`。合并后 [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49047205047) 与 [PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49047205067) 仍待实际结果；不提升最后已验收基线。
+- v0.14.0 历史 Tag 的发行工作流失败，存在未发布 Draft Release，不重写、不补发。macOS 正式资产仅 ARM64。五个正式资产目标为 Linux musl x86_64 / ARM64、Windows MSVC / GNU x86_64、macOS ARM64。普通 CI 的 Linux GNU 测试目标与正式资产的 musl 目标不同。
 - 正式二进制启用全部 feature；保留最小、默认与全功能构建，Rust MSRV 1.91。具体版本和依赖以根 Cargo.toml 与锁文件为准。
 
 ## 已发布及已验收能力

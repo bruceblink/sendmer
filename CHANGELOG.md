@@ -1,0 +1,42 @@
+# Changelog / 变更日志
+
+本文件记录面向使用者的变更。研发主线、已验收切片及实际发布是不同状态。
+正式版本以公开且非 Draft 的 [GitHub Releases](https://github.com/bruceblink/sendmer/releases) 和实际 registry 为准；
+候选版本的变更在正式发布前不得宣称已经交付。历史发行详情保留原链接。
+维护规则见 [Release 发布规范](docs/RELEASE.md)。
+
+## Unreleased / 未发行
+
+以下是相对于 v0.14.1 的研发记录，不承诺下一版本号、发布日期或功能已经可用。
+
+### 研发与验证 / Development and validation
+
+- R13.1-DualPath：完成隔离环境中的双路径切换及真实 relay、重启、缺失范围请求验证；物理网络验证不在证明范围。
+- P13.1：独立内容导入及资源基准切片已验收。
+- A13.1-A/B：公告契约及隔离 Linux IPv4 multicast 适配器已验收；没有正式发现入口。
+- E13.2-A 完成目录邀请设计审查；E13.2-B 的 TM1 目录摘要绑定、双端批准、目录交付及接收预检仍为研发切片。目录邀请未发行。
+- 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选 CI 通过，合并后验收待确认。
+
+### 工程与文档 / Engineering and documentation
+
+- 统一双语安装说明、开发计划、部署核验与 Release 门禁；正式 Tag 只能在最终准备提交通过 CI 后创建。
+- 保留现有五目标发布演练、不可变 Release、Sigstore、SPDX SBOM 与 SLSA provenance。
+
+[研发主线和阶段证据](docs/MAINLINE.md) · [与 v0.14.1 的当前开发差异](https://github.com/bruceblink/sendmer/compare/v0.14.1...main)
+
+## 0.14.1 — 2026-12-11（UTC+8）
+
+- 正式维护发行；Tag 解引用提交 `568155b773e88fc3c9038b533dba1bd644b16677`。
+- 包含直接 Ticket 文件/目录传输及可选交互式单普通文件邀请，支持可信指纹、双方明确批准、显式签名恢复与签名回执。
+- 正式发布五个原生资产目标（Linux musl x86_64 / ARM64、macOS ARM64、Windows MSVC / GNU x86_64）；不提供 Intel macOS 预编译资产。
+- [正式 GitHub Release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1) · [crates.io](https://crates.io/crates/sendmer/0.14.1) · [发行 CI](https://github.com/bruceblink/sendmer/actions/runs/48657518159)
+
+## 历史版本 / Earlier releases
+
+- [v0.13.0](https://github.com/bruceblink/sendmer/releases/tag/v0.13.0)
+- [v0.12.0](https://github.com/bruceblink/sendmer/releases/tag/v0.12.0)
+- [v0.11.2](https://github.com/bruceblink/sendmer/releases/tag/v0.11.2)
+- [完整历史 Release](https://github.com/bruceblink/sendmer/releases)
+
+v0.14.0 是历史失败发行，存在未发布 Draft；保留历史 Tag 和[候选说明](docs/RELEASE_NOTES_V0.14.0.md)，
+不将它列为正式版本，不覆盖或补发。未在此重写早期版本的原始发行说明。
