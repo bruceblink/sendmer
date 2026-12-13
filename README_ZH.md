@@ -31,7 +31,7 @@ $env:SENDMER_VERSION="v0.14.1"
 iwr https://raw.githubusercontent.com/bruceblink/sendmer/v0.14.1/install.ps1 -useb | iex
 ```
 
-Git Bash、MSYS2 或 Cygwin 请改用 shell 安装器，并确保已安装 `unzip`：
+Git Bash、MSYS2 或 Cygwin 请改用 shell 安装器，并确保已安装 `unzip`。该安装器与 PowerShell 一样安装 Windows x86_64 MSVC 资产；GNU 目标需要单独下载并核验：
 
 ```bash
 export SENDMER_VERSION=v0.14.1

@@ -7,7 +7,7 @@
 ## 0. 当前执行状态
 
 - 正式版本、已验收主线及已完成能力：[01 项目基线与架构](plan/01-project-baseline.md)。
-- **当前唯一开发任务：E13.2-B 目录安全邀请。** A13.1-B 已完成独立主线验收。E13.2-A 已完成威胁模型和审查记录。目录摘要已连接真实 TM1 导入、双方批准和 Ticket 交付。当前验证接收端对完整摘要的核对。PR #63 已修复独立邀请测试依赖并 Rebase 合并，候选普通 CI 20/20、PAKE 4/4；合并后 main 独立验收待确认。保持 E13.2-B 打开，随后按专题退出条件推进目录导出验收。
+- **当前唯一开发任务：E13.2-C 真实目录传输与安全导出。** A13.1-B 已完成独立主线验收；E13.2-A/B 已完成设计审查及真实 TM1 摘要绑定、provider 预检验收。PR #63 候选及 Rebase 后 main 常规 CI 均 20/20、PAKE 均 4/4。现有跨进程目录、空目录、可移植元数据和目标冲突已有证据；继续补齐来源符号链接、路径 traversal、无半导出及嵌套组合。目录邀请仍未发行，不进入 E13.2-D。
 - S14.1、R13.1-DualPath 已验收；E13.1 单普通文件邀请已发布。保留回归门禁，不重新启动已完成的阶段。实体设备、物理网络及断电实验不阻塞一般研发，未执行不等于通过。
 
 ## 1. 计划文件与阅读顺序
@@ -18,7 +18,7 @@
 | 02 | [02-core-contracts.md](plan/02-core-contracts.md) | 现有核心接口、安全、事件与恢复契约 |
 | 03 | [03-quality-and-release.md](plan/03-quality-and-release.md) | 统一工程验收、合并与发布规则 |
 | 04 | [04-performance-and-resources.md](plan/04-performance-and-resources.md) | 已验收：P13.1 性能与资源收尾 |
-| 05 | [05-local-discovery.md](plan/05-local-discovery.md) | 当前：A13.1 / D13.1 局域网发现 |
+| 05 | [05-local-discovery.md](plan/05-local-discovery.md) | A13.1-A/B 已验收，后续发现能力待独立立项 |
 | 06 | [06-secure-invitation-extension.md](plan/06-secure-invitation-extension.md) | E13.2 目录安全邀请 |
 | 07 | [07-text-and-batch-input.md](plan/07-text-and-batch-input.md) | T13.1 文本、链接与批量输入 |
 | 08 | [08-interoperability-and-mobile.md](plan/08-interoperability-and-mobile.md) | I13.1 接入、互通与移动端评估 |

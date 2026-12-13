@@ -1,6 +1,6 @@
 # E13.2-B：目录摘要的实际 provider 请求边界
 
-状态：候选；保持现行 E13.2-B 为唯一执行切片。基线
+状态：E13.2-B 已验收（2026-12-13，最终证据见第 5 节）；以下为原候选设计及历史记录。基线
 9cdb16c8fc6d94001b8f3cce7a2cb6b40d8cce5f，
 Git Tree 3ef8e2a766f9c4aa389b00e2761fc69fd7f399e6。
 不变更目录摘要 99 字节契约、Core 生产实现、PAKE、默认重试、
@@ -74,3 +74,41 @@ Sprite 本地完成 Python 脱敏自测、语法、Rustfmt 和代码规模检查
 既有目录交付/缓存/安全邀请和原生控制台门禁均必须通过。
 保留现有全部矩阵和触发范围。准确候选及合并后独立 main 通过后
 记录真实 GET 证据并决定 B 退出；不提前发布或进入 E13.2-C。
+
+## 5. 最终验收与阶段退出
+
+2026-12-13：PR #62 的真实请求边界测试已进入 main。后续目录
+metadata 测试在独立适配器缺少直接 filetime dev-dependency，
+导致 main PAKE 编译失败；PR #63 修复 manifest 与锁文件，不改生产行为。
+准确候选 e44c015cd186b1b2f0f97f20ff793804ef476c2e
+的普通 [CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49044177258)
+与 [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49044177154)
+均成功。Rebase 后 main 为 c67b078c43b0541f42bcc851f2ff9e328b1cd519，
+候选及 main Tree 均为 c9c9f3c8f866222dd5f42fd53402972387d4ef56。
+独立主线 [CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49047205047)
+及 [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49047205067)
+实际成功。
+
+- [候选 Linux GNU stable](https://github.com/bruceblink/sendmer/actions/runs/49044177258/job/150857426037)、
+  [main Linux GNU stable](https://github.com/bruceblink/sendmer/actions/runs/49047205047/job/150867392212)、
+  [main Windows MSVC stable](https://github.com/bruceblink/sendmer/actions/runs/49047205047/job/150867392029)
+  均实际执行 directory_wire_preflight_rejects_unapproved_bulk_requests 与
+  directory_wire_rejects_actual_payload_mapping_mismatch，两项均 ok。
+  源代码断言比较实际完整 GET request 序列，覆盖 0/1/2/3/3/4 个 GET
+  和正确摘要的输出字节；普通 cargo test 捕获成功测试的 stderr，
+  日志没有独立逐阶段计数输出。这里报告已执行断言，不将其写成新的流量测量。
+- main Linux/Windows 日志均通过目录摘要篡改、完整缓存复验、输出与缓存重叠、
+  真实目录、空目录、目标冲突及签名回执；真实目录成功 fixture 断言
+  文件和空子目录的可移植权限与 mtime。原单文件授权门禁保留。
+- [独立适配器 Linux stable PAKE](https://github.com/bruceblink/sendmer/actions/runs/49047205067/job/150867392208)
+  的 opt-in Core composition 实际 100 passed、0 failed、1 ignored
+  （既有子进程辅助测试）；其余三个 PAKE 作业亦通过。
+- 当前复用 TM1 硬上限：100000 条目、8 MiB 清单、256 组件的路径深度
+  上限（发送端扫描严格限制相应深度），并要求目录邀请显式设置文件数、
+  payload 字节及导入内存上限。接收端独立校验条目、文件、总 payload 与清单字节四项配额。
+  不将合同上限写成已完成的最大规模物理实测；不提高上限。
+
+结论：E13.2-B 的真实摘要绑定、配额与请求边界验收已完成；
+进入 E13.2-C 的路径安全、嵌套、元数据与无半导出组合验收。
+物理网络吞吐、目录取消/恢复和最终发行仍不在本切片的证明范围。
+历史 Windows 控制台间歇性故障根因未确认，保留诊断和回归。
