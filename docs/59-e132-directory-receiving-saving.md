@@ -1,6 +1,6 @@
 # E13.2-C：多层目录接收与已有目标保护
 
-状态：候选（2026-12-13）。基线 main e4b05066c3bccca130409ef5a9d2af0dd6aa12c3，
+状态：已验收（2026-12-13，第 5 节）。原候选基线 main e4b05066c3bccca130409ef5a9d2af0dd6aa12c3，
 Git Tree d9f7c6fcc2452461f19fb0210ec012c5e082caa2。
 已验收代码基线为 306bdf9854dd0dee72ed12e6c7ee97153cbcdf33。
 [阶段计划](plan/06-secure-invitation-extension.md)，[前置验收](58-e132-tm1-source-preflight.md)。
@@ -86,3 +86,24 @@ Linux Sprite 本地：
 
 不修改生产字典、口令解析、安全确认、终端模式、等待期限、协议、依赖、
 版本或 CI 门禁。E13.2-C 保持未完成，不提前发布。
+
+## 5. 最终验收
+
+修订候选 f8821100cc914fcf95058fa0bb5e9d1b4277f824，
+Tree 43aa9fe4ee730bdbdb55d5cd6097db6e60eaaeef；
+[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49090746843)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49090746882) 首次运行通过。
+[PR #68](https://github.com/bruceblink/sendmer/pull/68) Rebase 合并为
+45986034314bbb0ecf9cbc9f60f89702ed11ee25，Tree 与修订候选一致。
+独立 main [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49092382419)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49092382370) 均首次通过。
+
+- 实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49092382419/job/151011614807)、
+  [macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49092382419/job/151011614691)、
+  [Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49092382419/job/151011614779)、
+  [Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49092382419/job/151011614716)
+  stable 日志确认四项目录测试、130/35 口令解析自测、脱敏及原 receiver-deny 场景通过。
+- 独立 Linux/macOS 适配器各 103 passed、0 failed、1 ignored；Windows 101 passed、
+  0 failed、1 ignored，Unix 专属来源测试不适用。
+- 保留第 4 节历史首败和确定性解析缺陷的区别；未证明历史失败的唯一根因。
+- 目录接收及已有目标保护切片已验收，E13.2-C 不退出；继续 [60](60-e132-invalid-directory-manifest.md)。
