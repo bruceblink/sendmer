@@ -28,6 +28,8 @@
 
 - E13.2-C 阶段退出证据及 E13.2-D 目录传输取消与恢复的实施顺序见 [62](docs/62-e132c-exit-e132d-plan.md)；目录邀请仍未发行。
 
+- E13.2-D 当前候选：真实多文件目录接收中途取消，保留首个完整载荷和第二个文件的实际已验证部分范围；唯一 Cancelled 终态，无半保存或自动第二次请求。重新取得缓存租约并复验实际 Blob Store；独立显式 Core 调用的实际数据 GET 等于缺失范围，完成保存和缓存清理。本地通过，跨平台验收待完成，见 [63](docs/63-e132d-directory-cancellation.md)。不等于目录邀请签名恢复。
+
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
 ### 工程与文档 / Engineering and documentation

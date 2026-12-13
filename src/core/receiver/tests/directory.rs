@@ -334,3 +334,7 @@ mod wire;
 #[cfg(feature = "persistent-recovery")]
 #[path = "directory/save_failure.rs"]
 mod save_failure;
+
+#[cfg(feature = "persistent-recovery")]
+#[path = "directory/cancellation.rs"]
+mod cancellation;
