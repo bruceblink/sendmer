@@ -115,26 +115,6 @@ fn verify_output(root: &Path, empty: bool) {
     assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
 }
 
-fn verify_directory_output(root: &Path) {
-    let output = root.join("output").join("directory");
-    assert_eq!(std::fs::read(output.join("one.bin")).unwrap(), b"one");
-    assert_eq!(std::fs::read(output.join("two.bin")).unwrap(), b"two");
-    assert!(output.join("empty").is_dir());
-    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
-}
-
-fn verify_empty_directory_output(root: &Path) {
-    let output = root.join("output").join("directory");
-    assert!(output.is_dir());
-    assert_eq!(std::fs::read_dir(output).unwrap().count(), 0);
-    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
-}
-
-fn verify_directory_conflict_output(root: &Path) {
-    let sentinel = root.join("output").join("directory").join("keep.txt");
-    assert_eq!(std::fs::read(sentinel).unwrap(), b"existing");
-}
-
 // Only the parent fixture supplies public control location, a trusted pin
 // and the synthetic local code via stdin. No Ticket crosses this boundary
 // other than the actual encrypted invitation connection.
@@ -151,10 +131,7 @@ fn receiver_worker() {
     assert!(
         matches!(
             mode.as_str(),
-            "directory-conflict"
-                | "directory-empty"
-                | "directory-success"
-                | "success"
+            "success"
                 | "empty"
                 | "wrong-size"
                 | "wrong-root"
@@ -165,7 +142,8 @@ fn receiver_worker() {
                 | "grant-replay"
                 | "grant-forged"
                 | "grant-disabled"
-        ) || slot_wait::is_mode(&mode)
+        ) || directory::is_mode(&mode)
+            || slot_wait::is_mode(&mode)
     );
     let mut input = Zeroizing::new(Vec::new());
     std::io::stdin().take(289).read_to_end(&mut input).unwrap();
@@ -179,34 +157,8 @@ fn receiver_worker() {
     } else {
         1024
     };
-    if matches!(
-        mode.as_str(),
-        "directory-conflict" | "directory-empty" | "directory-success"
-    ) {
-        if mode == "directory-conflict" {
-            let target = root.join("output").join("directory");
-            std::fs::create_dir_all(&target).unwrap();
-            std::fs::write(target.join("keep.txt"), b"existing").unwrap();
-        }
-        let reservation = owner
-            .connect(address, &pin, &code)
-            .unwrap()
-            .confirm_directory(8, 4, 1024, 8 * 1024 * 1024, |_| Decision::Allow)
-            .unwrap();
-        let received = reservation.receive_directory(receive_options(&root), None);
-        if mode == "directory-conflict" {
-            assert!(received.is_err());
-            verify_directory_conflict_output(&root);
-            return;
-        }
-        let received = received.unwrap();
-        assert!(received.result.file_path.ends_with("directory"));
-        assert_eq!(received.receipt, Ok(()));
-        if mode == "directory-empty" {
-            verify_empty_directory_output(&root);
-        } else {
-            verify_directory_output(&root);
-        }
+    if directory::is_mode(&mode) {
+        directory::receive_worker(&owner, address, &pin, &code, &root, &mode);
         return;
     }
     let reservation = owner
