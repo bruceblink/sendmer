@@ -369,7 +369,7 @@ A completed development slice does not mean a feature has been released.
 
 ### Outstanding features and acceptance gates
 
-- [ ] **E13.2-D (current): Directory transfer cancellation and recovery.** Real transfer cancellation, retained partial-cache inspection and explicit checked Core missing-range reuse passed cross-platform acceptance ([PR #73](https://github.com/bruceblink/sendmer/pull/73)). Authenticated directory control close and sender revocation passed local candidate tests; cross-platform acceptance is pending. Signed one-time directory recovery remains unimplemented.
+- [ ] **E13.2-D (current): Directory transfer cancellation and recovery.** Real transfer cancellation, retained partial-cache inspection and explicit checked Core missing-range reuse passed cross-platform acceptance ([PR #73](https://github.com/bruceblink/sendmer/pull/73)). Authenticated directory control close and sender revocation passed cross-platform acceptance ([PR #74](https://github.com/bruceblink/sendmer/pull/74)). Duplicate authentication and disabled directory recovery passed local candidate tests; cross-platform acceptance is pending. Signed one-time directory recovery remains unimplemented.
 - [ ] E13.2-E/F: protected invitation QR and adapter integration evaluation, complete cross-platform directory invitation acceptance.
 - [ ] A13.1-C–F and D13.1: bounded discovery session registry, fallback, invitation integration and end-to-end acceptance; subsequent work requires its own approved scope. See [discovery plan](docs/plan/05-local-discovery.md).
 - [ ] T13.1: text, links as text, and batch file/directory input, subject to [design and acceptance](docs/plan/07-text-and-batch-input.md).

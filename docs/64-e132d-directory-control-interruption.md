@@ -1,6 +1,6 @@
 # E13.2-D：认证目录控制服务关闭、撤销与资源结算
 
-状态：候选（2026-12-13）。已验收基线 main 6b88689bedc58beeba31df4864ef4b631181c491，
+状态：已验收（2026-12-13，第 5 节）。原候选已验收基线 main 6b88689bedc58beeba31df4864ef4b631181c491，
 Git Tree 210ac780a1c6dc8d64783835b4f9f42b7a883532。
 [阶段计划](62-e132c-exit-e132d-plan.md) · [前置验收](63-e132d-directory-cancellation.md)。
 
@@ -51,3 +51,28 @@ PR #73 合并后确认准确 Git Tree 一致，切换至其 main，两个专项�
 下一项验证同一目录授权重复请求、恢复禁用以及失败/过期/撤销竞争边界，
 再审查目录专用恢复凭证及一次性签名许可。不提前开放目录恢复，不进入 E13.2-E，
 不创建 Tag 或 Release，正式版本保持 v0.14.1。
+
+## 5. 最终验收
+
+候选 aec35860fddb3bfc7c68ee4ba0800b83a71b9bb3，
+Tree 5e6ea4b3b5a03e6153ad4f464b9470b573e62fd8；
+[全量常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49116724966)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49116725026) 首次通过。
+[PR #74](https://github.com/bruceblink/sendmer/pull/74) Rebase 合并为
+06c43eb8597e38ace70cdbd66a4d540849360951，Tree 与候选一致。
+[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49117695780)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49117695775) 首次通过。
+
+候选五个 stable 平台实际日志均通过两项新增测试：
+[Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49116724966/job/151088572549)、
+[Linux ARM64 GNU](https://github.com/bruceblink/sendmer/actions/runs/49116724966/job/151088572698)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49116724966/job/151088572568)、
+[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49116724966/job/151088572628)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49116724966/job/151088572721)。
+独立 PAKE 四项作业的新增测试亦实际通过；Linux stable/MSRV、macOS 各 105/0/1，Windows 103/0/1（Unix 专属测试不适用）。
+
+独立 main 实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49117695780/job/151091653424)、
+[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49117695780/job/151091653583)、
+[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49117695780/job/151091653506)、
+[独立 PAKE Linux](https://github.com/bruceblink/sendmer/actions/runs/49117695775/job/151091652976)
+均执行并通过两项新增测试。保持第 2 节的证据边界；E13.2-D 不退出，继续 [65](65-e132d-directory-authorization-boundary.md)。
