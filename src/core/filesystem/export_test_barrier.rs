@@ -1,4 +1,4 @@
-//! Test-only cancellation boundary driven by real export progress.
+//! Task-scoped test-only export boundaries.
 
 use std::future::{Future, pending};
 use std::sync::Arc;
@@ -7,6 +7,34 @@ use tokio::sync::Notify;
 
 tokio::task_local! {
     static EXPORT_PROGRESS_BARRIER: Arc<Notify>;
+}
+
+// The callback is consumed only by a successfully exported and size-checked
+// TM1 file in the scoped task. No production build contains this hook.
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+type ManifestFileHook = Box<dyn FnOnce(&std::path::Path) + Send>;
+
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+tokio::task_local! {
+    static MANIFEST_FILE_HOOK: std::cell::RefCell<Option<ManifestFileHook>>;
+}
+
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub(super) fn after_manifest_file(path: &std::path::Path) {
+    let hook = MANIFEST_FILE_HOOK.try_with(|hook| hook.borrow_mut().take());
+    if let Ok(Some(hook)) = hook {
+        hook(path);
+    }
+}
+
+#[cfg(all(feature = "manifest", feature = "persistent-recovery"))]
+pub(in crate::core) async fn with_completed_manifest_file<F: Future>(
+    hook: impl FnOnce(&std::path::Path) + Send + 'static,
+    receive: F,
+) -> F::Output {
+    MANIFEST_FILE_HOOK
+        .scope(std::cell::RefCell::new(Some(Box::new(hook))), receive)
+        .await
 }
 
 /// Pause only the explicitly scoped test future. The normal export path,
