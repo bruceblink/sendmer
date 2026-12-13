@@ -1,31 +1,49 @@
 name: tests
 
+# Daily: relevant PRs and main pushes. Full: release/* or ci/full-* PRs,
+# or an explicit workflow_dispatch on the exact source.
 on:
+  workflow_dispatch:
   push:
-    branches:
-      # This helps fill the caches properly, caches are not shared between PRs.
-      - main
-    # Don't run CI for changes that only touch docs or license files
-    paths-ignore:
-      - '**/*.md'
-      - 'README*'
-      - 'LICENSE'
-      - 'LICENSE*'
-      - '.gitignore'
-      - 'docs/**'
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - '.github/scripts/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'clippy.toml'
+      - 'src/**'
+      - 'shared/**'
+      - 'adapters/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'benches/**'
+      - 'scripts/**'
+      - 'install.sh'
+      - 'install.ps1'
+      - '!**/*.md'
   pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - '**/*.md'
-      - 'README*'
-      - 'LICENSE'
-      - 'LICENSE*'
-      - '.gitignore'
-      - 'docs/**'
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - '.github/scripts/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'clippy.toml'
+      - 'src/**'
+      - 'shared/**'
+      - 'adapters/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'benches/**'
+      - 'scripts/**'
+      - 'install.sh'
+      - 'install.ps1'
+      - '!**/*.md'
 
 env:
   MSRV: "1.91"
+  FULL_CI: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && 'true' || 'false' }}
   RUST_BACKTRACE: 1
   RUSTFLAGS: -Dwarnings
   IROH_FORCE_STAGING_RELAYS: "1"
@@ -116,29 +134,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - os: "ubuntu-latest"
-            toolchain: "x86_64-unknown-linux-gnu"
-            name: "Linux GNU"
-          - os: "ubuntu-24.04-arm"
-            toolchain: "aarch64-unknown-linux-gnu"
-            name: "Linux ARM64 GNU"
-          - os: "macos-15"
-            toolchain: "aarch64-apple-darwin"
-            name: "macOS ARM64"
-          - os: "windows-latest"
-            toolchain: "x86_64-pc-windows-msvc"
-            name: "Windows MSVC"
-          - os: "windows-latest"
-            toolchain: "x86_64-pc-windows-gnu"
-            name: "Windows GNU"
-        # Temporarily pin nightly to the last all-platform pass (run 37933637953;
-        # rustc 1.101.0-nightly a30aa9064). The 2026-10-10 nightly ICEs in iroh-blobs
-        # (run 38055295590); remove the pin after a current nightly passes all five platforms.
-        channel:
-          - "stable"
-          - "beta"
-          - "nightly"
+        # Daily stable: one native target per OS. Full retains the old 5x3 matrix.
+        # Keep the pinned nightly until a current nightly passes all five targets.
+        target: >-
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"ubuntu-24.04-arm","toolchain":"aarch64-unknown-linux-gnu","name":"Linux ARM64 GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-gnu","name":"Windows GNU"}]' || '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"}]') }}
+        channel: >-
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && '["stable","beta","nightly"]' || '["stable"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -149,7 +150,7 @@ jobs:
       - name: cargo test
         run: cargo test --locked --workspace --all-features --bins --tests --examples
       - name: Repeat signed-resume revocation on Linux GNU
-        if: matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && (matrix.channel == 'stable' || matrix.channel == 'nightly')
+        if: env.FULL_CI == 'true' && (matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && (matrix.channel == 'stable' || matrix.channel == 'nightly'))
         timeout-minutes: 5
         shell: bash
         run: |
@@ -184,7 +185,7 @@ jobs:
             cargo test --locked --all-features --lib core::results::tests::send_handle_cancel_revokes_ticket_for_later_receives -- --exact --nocapture
           done
       - name: Native missing-range recovery evidence
-        if: matrix.channel == 'stable'
+        if: env.FULL_CI == 'true' && (matrix.channel == 'stable')
         run: cargo test --locked --all-features --test cli recovery_ranges::persistent_receive_cache_proves_actual_missing_range_request -- --exact --nocapture
       - name: macOS system Bash installer target validation
         if: matrix.target.toolchain == 'aarch64-apple-darwin' && matrix.channel == 'stable'
@@ -226,7 +227,7 @@ jobs:
             --uid "$(id -u)" --gid "$(id -g)" \
             "$CARGO_TARGET_DIR/debug/examples/multicast_probe"
       - name: native release binary version smoke
-        if: matrix.channel == 'stable'
+        if: env.FULL_CI == 'true' && (matrix.channel == 'stable')
         shell: bash
         run: |
           set -euo pipefail

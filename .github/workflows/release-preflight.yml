@@ -7,7 +7,6 @@ on:
       - '.github/workflows/release-preflight.yml'
       - '.github/workflows/release.yml'
       - 'scripts/check-release-config.sh'
-      - 'Cargo.toml'
   workflow_dispatch:
 
 permissions:

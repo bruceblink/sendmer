@@ -27,16 +27,16 @@
 
 ## 3. 正式 Tag 前的强制门禁
 
-`release-rehearsal.yml` 在同仓库 release/ PR 上执行只读、无 Tag、无上传演练。要求准确候选普通 CI、PAKE CI、演练及审查通过。Rebase 合并后记录准确 main commit 和 Git Tree。即使 Tree 相同，也不能把候选 SHA 的 CI 当作最终 main SHA 的 CI。
+`release-rehearsal.yml` 在同仓库 release/ PR 上执行只读、无 Tag、无上传演练。要求准确 release/ 候选的全量普通 CI、全量 PAKE CI、演练及审查通过。Rebase 合并后记录准确 main commit 和 Git Tree。即使 Tree 相同，也不能把候选 SHA 的 CI 当作最终 main SHA 的 CI。
 
 在最终 main SHA 上必须取得以下四项独立、实际成功的证据：
 
-- `ci.yml`：push 到 main 后常规 20 个作业成功；以后矩阵变化以该 SHA 的 workflow 契约为准。
-- `pake-prototype.yml`：同一 SHA 的 PAKE 4 个作业成功，包含独立工作区、密码向量和 Core 组合。
+- `ci.yml`：在准确 main 上显式 workflow_dispatch，全量常规 20 个作业成功。日常 push 的 8 个作业不能替代全量发行门禁。
+- `pake-prototype.yml`：在同一准确 main 上显式 workflow_dispatch，全量 PAKE 4 个作业成功，包含独立工作区、密码向量、MSRV、Core 组合及原生终端。日常 Linux 单作业不能替代。
 - `release-rehearsal.yml`：在 main 上手动 dispatch；准确 SHA、未发布版本、五目标构建与资产/本地临时信任验收、crate publish dry-run、最终汇总均成功。临时信任不等于正式 Sigstore 证书。
 - `release-preflight.yml`：可信 main 上的配置预检实际成功。确认 immutable releases 与所需凭证存在；不得把 token 存在解释为 registry 发布权限已验证。
 
-版本准备修改 Cargo.toml 与锁文件，不能通过纯文档路径过滤跳过 CI。需要手动触发只读演练/预检时，先确认 main 未移动：
+版本准备修改 Cargo.toml 与锁文件，不能通过纯文档路径过滤跳过 CI。需要手动触发全量 CI、只读演练及预检时，先确认 main 未移动：
 
 ```bash
 set -euo pipefail
@@ -44,6 +44,8 @@ git fetch origin main --tags
 SOURCE="$(git rev-parse origin/main)"
 test "$(git rev-parse HEAD)" = "$SOURCE"
 test -z "$(git status --porcelain)"
+gh workflow run ci.yml --ref main
+gh workflow run pake-prototype.yml --ref main
 gh workflow run release-rehearsal.yml --ref main
 gh workflow run release-preflight.yml --ref main
 ```
@@ -98,10 +100,21 @@ done
         .status == "completed" and .conclusion == "success"
       ' >/dev/null
   }
-  verify_run "$CI_RUN" ci.yml push
-  verify_run "$PAKE_RUN" pake-prototype.yml push
+  verify_run "$CI_RUN" ci.yml workflow_dispatch
+  verify_run "$PAKE_RUN" pake-prototype.yml workflow_dispatch
   verify_run "$REHEARSAL_RUN" release-rehearsal.yml workflow_dispatch
   verify_run "$PREFLIGHT_RUN" release-preflight.yml preflight
+
+  verify_full_jobs() {
+    local id="$1" expected="$2"
+    gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" | jq -e \
+      --argjson expected "$expected" '
+        .total_count == $expected and (.jobs | length) == $expected and
+        all(.jobs[]; .status == "completed" and .conclusion == "success")
+      ' >/dev/null
+  }
+  verify_full_jobs "$CI_RUN" 20
+  verify_full_jobs "$PAKE_RUN" 4
 
   remote_tag="$(git ls-remote --tags origin "refs/tags/$VERSION")"
   test -z "$remote_tag"
@@ -121,7 +134,7 @@ done
 )
 ```
 
-该示例仅复查所选运行的元数据，不替代第 3 节对实际作业和日志的审查。
+该示例复查所选运行的元数据以及全量 CI/PAKE 作业数量和成功结论，不替代第 3 节对适用步骤和实际日志的审查。
 使用之前须确认 origin 指向本仓库，并确保没有其他发布者在途；不使用 force。
 
 若 Git 签名是必需策略，将 `git tag -a` 替换为 `git tag -s` 并在 push 前运行

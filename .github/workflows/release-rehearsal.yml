@@ -3,22 +3,21 @@ name: release rehearsal (no publication)
 on:
   pull_request:
     branches: [main]
+    # Version preparation always changes the package/lockfiles. Source-only
+    # PRs do not need a skipped rehearsal; release/* remains a job guard.
     paths:
       - 'Cargo.toml'
-      - 'src/**'
-      - 'shared/**'
-      - 'adapters/**'
-      - 'tests/**'
-      - 'scripts/**'
       - 'Cargo.lock'
       - 'adapters/invitation/Cargo.lock'
       - 'tests/pake-prototype/Cargo.lock'
-      - 'README*'
       - 'docs/RELEASE_NOTES_V*.md'
       - '.github/workflows/release*.yml'
       - '.github/scripts/generate_release_notes.py'
       - 'scripts/rehearse-release-*.py'
-      - 'tests/release-rehearsal.py'
+      - 'scripts/rehearse-release.ps1'
+      - 'scripts/validate-release-sbom.py'
+      - 'tests/release-*.py'
+      - 'tests/release-*.sh'
       - 'install.sh'
       - 'install.ps1'
   workflow_dispatch:

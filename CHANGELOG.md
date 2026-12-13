@@ -30,6 +30,8 @@
 
 ### 工程与文档 / Engineering and documentation
 
+- CI 分层优化候选：日常三平台 stable、适用 Linux PAKE，保留严格 lint/MSRV/feature 与关键原生网络、终端门禁；全量保留原 20+4 作业及重复专项、Release smoke。缩小触发范围，更新发布前准确 main 全量验收合同，见 [工程验收规则](docs/plan/03-quality-and-release.md)。
+
 - 统一双语 README 功能 ToDo 与主线计划状态（已发布、已验收未发行、待完成）；保留阶段退出证据。
 - 统一双语安装说明、开发计划、部署核验与 Release 门禁；正式 Tag 只能在最终准备提交通过 CI 后创建。
 - 保留现有五目标发布演练、不可变 Release、Sigstore、SPDX SBOM 与 SLSA provenance。
