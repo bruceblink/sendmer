@@ -144,6 +144,7 @@ fn receiver_worker() {
                 | "grant-disabled"
         ) || directory::is_mode(&mode)
             || slot_wait::is_mode(&mode)
+            || directory_interrupt::is_mode(&mode)
     );
     let mut input = Zeroizing::new(Vec::new());
     std::io::stdin().take(289).read_to_end(&mut input).unwrap();
@@ -159,6 +160,10 @@ fn receiver_worker() {
     };
     if directory::is_mode(&mode) {
         directory::receive_worker(&owner, address, &pin, &code, &root, &mode);
+        return;
+    }
+    if directory_interrupt::is_mode(&mode) {
+        directory_interrupt::receive_worker(&owner, address, &pin, &code, &root, &mode);
         return;
     }
     let reservation = owner
@@ -460,4 +465,5 @@ fn opted_in_receive_success_does_not_require_resume_grant() {
 }
 
 mod directory;
+mod directory_interrupt;
 mod slot_wait;

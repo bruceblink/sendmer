@@ -1,6 +1,6 @@
 # E13.2-D：真实目录接收取消与部分缓存验证
 
-状态：候选（2026-12-13）。从阶段文档合并后的 main a11034dd01e18a3798c5215d18b12529e2ad4019、
+状态：已验收（2026-12-13，第 5 节）。原候选从阶段文档合并后的 main a11034dd01e18a3798c5215d18b12529e2ad4019、
 Git Tree fb99358be386c2bec8cdf8b34b4b4d93735a3419 开始。
 [阶段计划](62-e132c-exit-e132d-plan.md) · [工程验收规则](plan/03-quality-and-release.md)。
 
@@ -59,3 +59,25 @@ Linux Sprite，锁定依赖离线执行：
 后续先验证实际认证目录传输的控制连接中断、撤销、拒绝重复授权及资源结算，
 再设计目录专用恢复凭证和一次性签名许可；不放宽单文件限制，不进入 E13.2-E。
 不创建 Tag 或 Release，正式版本保持 v0.14.1。
+
+## 5. 最终验收
+
+候选 972d3ee18a3fc41118d8f5b94396f21baf39e41a，
+Tree 210ac780a1c6dc8d64783835b4f9f42b7a883532；
+[全量常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49114906767) 首次通过。
+[PR #73](https://github.com/bruceblink/sendmer/pull/73) Rebase 合并为
+6b88689bedc58beeba31df4864ef4b631181c491，Tree 与候选一致。
+[独立日常 main CI 8/8](https://github.com/bruceblink/sendmer/actions/runs/49116005580) 首次通过。
+Core 测试与文档路径未触发 PAKE 或发布演练，符合已验收 CI 策略，不将未运行记为通过。
+
+- 候选实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49114906767/job/151082856905)、
+  [Linux ARM64 GNU](https://github.com/bruceblink/sendmer/actions/runs/49114906767/job/151082856940)、
+  [macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49114906767/job/151082856847)、
+  [Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49114906767/job/151082857003)、
+  [Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49114906767/job/151082856938)
+  stable 日志均确认新取消测试执行成功。
+- 独立 main 实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49116005580/job/151086305664)、
+  [macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49116005580/job/151086305651)、
+  [Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49116005580/job/151086305724)
+  stable 日志确认新增测试与口令解析自测执行通过。
+- 第 2 节显式 Core 正向对照不是取消后的邀请授权。E13.2-D 保持开启，继续 [64](64-e132d-directory-control-interruption.md)。
