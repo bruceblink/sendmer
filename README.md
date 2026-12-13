@@ -365,10 +365,11 @@ A completed development slice does not mean a feature has been released.
 - [x] E13.2-A/B: directory-invitation design, authentic TM1 summary and approval binding, receive preflight and provider request boundary.
 - [x] E13.2-C sender-side source checks: root/nested symlinks refused without authorization; static invalid TM1 sources rejected before endpoint/storage setup, with import rechecks. Candidate and mainline CI verified ([PR #65](https://github.com/bruceblink/sendmer/pull/65), [PR #66](https://github.com/bruceblink/sendmer/pull/66)).
 
+- [x] E13.2-C: Directory receiving and saving improvements. Verified nested/empty directories, file contents, portable metadata, existing-target protection, invalid-manifest rejection, mid-save failure cleanup and complete-cache reopening. Candidate and independent mainline acceptance complete; not released. See [acceptance and recovery plan](docs/62-e132c-exit-e132d-plan.md).
+
 ### Outstanding features and acceptance gates
 
-- [ ] **E13.2-C (current): Improve directory receiving and saving.** Receive nested and empty directories, preserve file attributes and modification times, verify received contents, avoid overwriting existing files or directories, and leave no incomplete destination directory if saving fails. Multi-level receiving and existing-target protection passed cross-platform mainline CI ([PR #68](https://github.com/bruceblink/sendmer/pull/68)). Invalid directory manifest rejection passed cross-platform mainline CI ([PR #69](https://github.com/bruceblink/sendmer/pull/69)). Mid-save failure cleanup and verified-cache reopening have passed local candidate tests; cross-platform CI is still required. See [directory-invitation plan](docs/plan/06-secure-invitation-extension.md) for sender-side preparation and technical acceptance tests.
-- [ ] E13.2-D: directory cancellation, partial cache, scoped recovery and revocation races.
+- [ ] **E13.2-D (current): Directory transfer cancellation and recovery.** Start with real cancellation and retained partial-cache evidence; later allow only explicitly authorized, one-time recovery for the same approved directory.
 - [ ] E13.2-E/F: protected invitation QR and adapter integration evaluation, complete cross-platform directory invitation acceptance.
 - [ ] A13.1-C–F and D13.1: bounded discovery session registry, fallback, invitation integration and end-to-end acceptance; subsequent work requires its own approved scope. See [discovery plan](docs/plan/05-local-discovery.md).
 - [ ] T13.1: text, links as text, and batch file/directory input, subject to [design and acceptance](docs/plan/07-text-and-batch-input.md).
