@@ -22,6 +22,8 @@
 
 - E13.2-C 当前候选：真实多层目录、空目录、零字节文件、同名文件、内容和可移植元数据核对；已有文件及目录冲突时保留原内容，并核对输出目录无多余条目。候选本地验证通过，跨平台 CI 与 main 验收待完成。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
+- 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
+
 ### 工程与文档 / Engineering and documentation
 
 - 统一双语 README 功能 ToDo 与主线计划状态（已发布、已验收未发行、待完成）；保留阶段退出证据。

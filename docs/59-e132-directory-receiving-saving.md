@@ -46,3 +46,43 @@ Unix 测试验证支持的 POSIX mode；Windows 路径使用原可移植 readonl
 要求候选常规 CI 20/20、PAKE 4/4，实际 Linux/macOS/Windows 新目录测试日志，
 审查、Rebase、准确 main Git Tree 和独立 main 复验全部通过。
 E13.2-C 目录接收与保存功能完善不提前退出；无新 Tag 或 Release。
+
+## 4. Windows 原生交互测试故障及确定性修复
+
+初始候选 51d61b4e90b2b453603473b9ef10f39f7effb6d0，
+Tree 0cfbd268ec2a257c8ae571997efec51632966478：
+[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49085716374)
+首次 19/20，[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49085716404) 4/4。
+实际 Linux GNU、macOS ARM64、Windows MSVC/GNU 的四项目录测试均通过。
+[Windows GNU stable 首次作业](https://github.com/bruceblink/sendmer/actions/runs/49085716374/job/150990562243)
+失败于原单文件 receiver-deny 场景（双方 opt-in 签名恢复），等待发送方确认提示。
+脱敏诊断显示接收方已观察到口令提示，退出码为 3，发送方仍在等待。
+该退出码覆盖终端不可用与本地拒绝，不能仅凭日志证明具体拒绝原因。
+同一提交只重跑失败作业一次；[复验作业](https://github.com/bruceblink/sendmer/actions/runs/49085716374/job/151002315266)
+实际通过原失败场景和原生控制台门禁，常规 CI 20/20。保留首次失败，不把复验写成根因修复。
+
+源码核查发现确定性缺陷：Windows fixture 使用五个空格或连字符分隔符提取六词口令，
+但生产生成器以空格分隔六个完整词，冻结 EFF large v1 的 7776 词包含 4 个内含连字符的词。
+在真实字典的四个连字符词各六种位置的合成输入上，旧提取规则 24/24 截断。
+该缺陷能够导致不完整输入被本地口令解析拒绝，与当前故障相符；
+由于历史日志不保存口令，不宣称已证明首次故障由该缺陷唯一导致。
+
+修复仅在测试工具：publication_fields.py 按六个空格分隔的完整词提取口令，
+词内允许单个连字符；以实际已观察到的下一条等待提示作为完整边界。
+保持 Windows ConPTY 的无换行、CR/LF 与空格填充兼容，以及 POSIX 换行合同。
+cli_pty.py 使用同一提取函数，在每次原生交互 smoke 前执行确定性自测；
+仍执行所有真实交互场景和原有断言，不允许缺词、多词或额外后缀，
+不打印实际口令或原始终端文本。
+
+Linux Sprite 本地：
+- 旧 Windows 解析器在 24 个确定性合成样例中全部截断。
+- 新解析器 130 个正向、35 个负向样例全部通过；原脱敏自测和 Python 语法检查通过。
+- 使用锁定依赖重新编译实际独立 CLI（前两次构建限时退出，后续构建成功）。
+  Linux POSIX PTY 实际完成 14 个基本/签名恢复授权场景及 1 个无效恢复缓存场景。
+  根/独立适配器 Rustfmt、212 个代码文件规模、diff 检查通过。
+- 本地未运行 Windows ConPTY 或需要额外网络隔离权限的全部网络故障场景；
+  修订候选仍需完整普通 CI 20/20、PAKE 4/4、Windows 原生控制台及解析器自测日志、
+  Linux/macOS/Windows 四项目录测试、审查、Rebase 和独立 main 复验。
+
+不修改生产字典、口令解析、安全确认、终端模式、等待期限、协议、依赖、
+版本或 CI 门禁。E13.2-C 保持未完成，不提前发布。
