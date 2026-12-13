@@ -105,6 +105,8 @@ pub async fn export_manifest_atomically(
                         "manifest payload {} size does not match",
                         payload.collection_name
                     );
+                    #[cfg(all(test, feature = "persistent-recovery"))]
+                    export_test_barrier::after_manifest_file(&target);
                 }
             }
             targets.push((target, entry));

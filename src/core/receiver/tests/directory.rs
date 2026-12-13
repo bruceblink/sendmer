@@ -61,22 +61,39 @@ async fn share_directory_bytes_with_events(
     declared_size: u64,
     events: Option<EventSender>,
 ) -> (Router, BlobTicket, ReceiveDirectoryExpectation, [Hash; 2]) {
-    let payload_name = ".sendmer/entry/00000000";
+    share_directory_payloads_with_events(
+        bytes,
+        &[(".sendmer/entry/00000000", payload_bytes)],
+        1,
+        declared_size,
+        events,
+    )
+    .await
+}
+
+async fn share_directory_payloads_with_events(
+    bytes: Vec<u8>,
+    payloads: &[(&str, &[u8])],
+    entry_count: u64,
+    declared_size: u64,
+    events: Option<EventSender>,
+) -> (Router, BlobTicket, ReceiveDirectoryExpectation, [Hash; 2]) {
     let manifest_bytes = bytes.len() as u64;
     let manifest_digest = Sha256::digest(&bytes).into();
     let store = MemStore::new();
     let manifest = store.add_bytes(bytes).temp_tag().await.unwrap();
-    let payload = store
-        .add_bytes(payload_bytes.to_vec())
-        .temp_tag()
-        .await
-        .unwrap();
-    let collection: Collection = [
-        (MANIFEST_COLLECTION_NAME, manifest.hash()),
-        (payload_name, payload.hash()),
-    ]
-    .into_iter()
-    .collect();
+    let mut tags = Vec::with_capacity(payloads.len());
+    for &(_, bytes) in payloads {
+        tags.push(store.add_bytes(bytes.to_vec()).temp_tag().await.unwrap());
+    }
+    let collection: Collection = std::iter::once((MANIFEST_COLLECTION_NAME, manifest.hash()))
+        .chain(
+            payloads
+                .iter()
+                .zip(&tags)
+                .map(|((name, _), tag)| (*name, tag.hash())),
+        )
+        .collect();
     let root = collection.store(&store).await.unwrap();
     let links = HashSeq::new(store.get_bytes(root.hash()).await.unwrap()).unwrap();
     let metadata = [links.get(0).unwrap(), manifest.hash()];
@@ -100,8 +117,8 @@ async fn share_directory_bytes_with_events(
     );
     let expected = ReceiveDirectoryExpectation {
         root_hash: *root.hash().as_bytes(),
-        entry_count: 1,
-        file_count: 1,
+        entry_count,
+        file_count: payloads.len() as u64,
         total_size_bytes: declared_size,
         manifest_bytes,
         manifest_digest,
@@ -313,3 +330,7 @@ async fn checked_directory_rejects_overlapping_cache_without_creating_directorie
 
 #[path = "directory/wire.rs"]
 mod wire;
+
+#[cfg(feature = "persistent-recovery")]
+#[path = "directory/save_failure.rs"]
+mod save_failure;

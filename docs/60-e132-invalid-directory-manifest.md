@@ -1,6 +1,6 @@
 # E13.2-C：接收端无效目录清单拒绝
 
-状态：候选（2026-12-13）。已验收基线 main 45986034314bbb0ecf9cbc9f60f89702ed11ee25，
+状态：已验收（2026-12-13，第 5 节）。原候选已验收基线 main 45986034314bbb0ecf9cbc9f60f89702ed11ee25，
 Git Tree 43aa9fe4ee730bdbdb55d5cd6097db6e60eaaeef。
 [阶段计划](plan/06-secure-invitation-extension.md)，[前置验收](59-e132-directory-receiving-saving.md)。
 
@@ -49,3 +49,24 @@ Linux Sprite，Rust 锁定依赖离线验证：
 候选常规 CI 20/20、PAKE 4/4，核对 Linux/macOS/Windows 实际新增测试日志；
 审查、Rebase、准确 main Tree 及独立 main 复验通过后才关闭本切片。
 E13.2-C 仍有保存过程中故障清理等验证，不进入 E13.2-D，不发行。
+
+## 5. 最终验收
+
+候选 61a5de7cae7433332db160eb968c32bc24548546，
+Tree 5a4baa95ec1e897fa38cf340116fb8e0da03333f；
+[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49094345649)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49094345635) 首次运行通过。
+[PR #69](https://github.com/bruceblink/sendmer/pull/69) Rebase 合并为
+ddf1ba62a23b625724fd39f5fe0e58f893b091e3，Tree 与候选一致。
+独立 main [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49096647952)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49096647987) 均首次通过。
+
+- 实际 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49096647952/job/151025100995)、
+  [macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49096647952/job/151025100965)、
+  [Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49096647952/job/151025101126)、
+  [Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49096647952/job/151025101100)
+  stable 日志确认三项目录 wire 测试及 130/35 口令解析自测通过。
+- 每类实际 GET 证据来自本地 --nocapture；CI 成功测试输出被捕获，
+  不宣称 CI 日志打印了每类 GET 细节。
+- 无效清单拒绝切片完成独立 main 验收，E13.2-C 保持开启，
+  继续 [61](61-e132-directory-save-failure.md)。
