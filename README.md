@@ -363,7 +363,7 @@ A completed development slice does not mean a feature has been released.
 - [x] R13.1-DualPath and P13.1: isolated failover/recovery evidence and independent import/resource benchmarks.
 - [x] A13.1-A/B: discovery announcement contract and isolated Linux IPv4 multicast adapter; no public discovery CLI.
 - [x] E13.2-A/B: directory-invitation design, authentic TM1 summary and approval binding, receive preflight and provider request boundary.
-- [x] E13.2-C initial source-rejection evidence: root/nested symlinks refused without authorization; Linux/macOS candidate and mainline CI verified ([PR #65](https://github.com/bruceblink/sendmer/pull/65)).
+- [x] E13.2-C sender-side source checks: root/nested symlinks refused without authorization; static invalid TM1 sources rejected before endpoint/storage setup, with import rechecks. Candidate and mainline CI verified ([PR #65](https://github.com/bruceblink/sendmer/pull/65), [PR #66](https://github.com/bruceblink/sendmer/pull/66)).
 
 ### Outstanding features and acceptance gates
 
