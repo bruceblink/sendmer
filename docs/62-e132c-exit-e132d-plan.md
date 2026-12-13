@@ -56,8 +56,8 @@ PR #70 最终功能基线的常规 CI 20/20、PAKE 4/4 均首次通过，实际�
 
 ## 4. 工程执行
 
-PR #71 的 CI 策略变更独立验收；本文不证明该策略已合并或已完成日常矩阵实测。
-阶段状态文档合并前核对准确基线、PR #71 最终结果和无并行开发冲突。
+[PR #71](https://github.com/bruceblink/sendmer/pull/71) 全量候选 [20/20](https://github.com/bruceblink/sendmer/actions/runs/49101233526)、[4/4](https://github.com/bruceblink/sendmer/actions/runs/49101233528) 已通过，Rebase 合并为 29b0a50b1e53780c62577746dd5c5f2186289994。准确 main 日常 [常规 CI 8/8](https://github.com/bruceblink/sendmer/actions/runs/49102415146)、[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49102415145)、[只读配置预检](https://github.com/bruceblink/sendmer/actions/runs/49102415156) 均通过。实际三平台日志确认原生交互和缺失范围全量 CLI 回归执行；独立重复专项与 Release smoke 不再执行。macOS 作业步骤摘要将交互 smoke 标为 skipped，但实际日志 151043339615 显示该命令及通过记录；以实际日志为证据。24→9 为两项日常工作流作业数，另有本次发布配置改动触发的独立预检，不等于耗时或计费降幅。
+阶段文档合并前已核对 PR #71 准确 main 和实际日常验收结果；继续保持单一主线切片。
 纯文档合并不重跑代码矩阵；新增 D 的安全、取消和恢复切片采用适用全量/专项门禁，
 按实际 GitHub 作业、日志、审查、Rebase 和独立 main 结果收敛，不降低安全验收。
 不创建 Tag 或 Release，正式版本保持 v0.14.1。
