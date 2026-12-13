@@ -9,6 +9,9 @@ use std::sync::Mutex;
 const WINDOW: Duration = Duration::from_secs(30);
 const CONTENT: &[u8] = b"real bounded invitation payload";
 
+#[cfg(unix)]
+mod source_rejection;
+
 fn listen(owner: &ControlOwner) -> PublishedControl<'_> {
     owner
         .listen(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), 120_000)
