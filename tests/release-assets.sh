@@ -289,18 +289,10 @@ validate_immutable_release_contract() {
 # Keep CI's native acceptance matrix aligned with the platform contract. Release
 # cross-builds alone cannot prove native filesystem semantics on ARM runners.
 validate_ci_native_matrix() {
-  local target
-  for target in \
-    'os: "ubuntu-latest"' \
-    'os: "ubuntu-24.04-arm"' \
-    'os: "macos-15"' \
-    'toolchain: "aarch64-apple-darwin"' \
-    'toolchain: "x86_64-pc-windows-msvc"' \
-    'toolchain: "x86_64-pc-windows-gnu"'; do
-    grep -Fq "$target" .github/workflows/ci.yml
-  done
+  # Check both actual matrix profiles, their native runner mappings, and the
+  # explicit full-release gate, rather than the old static YAML spelling.
+  python3 -B tests/ci-policy.py
 }
-
 expect_rejection() {
   local description="$1"
   shift

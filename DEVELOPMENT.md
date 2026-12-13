@@ -125,6 +125,15 @@ python -B scripts/run-recovery-benchmark.py "$env:TEMP/sendmer-recovery-baseline
 负载不匹配或指标不一致均为失败。不要将十万同内容逻辑条目解释为十万独立 payload，
 不要将检查点与采样耗时解释为文件传输吞吐。完整测量范围见 [主线计划 P13.1](docs/MAINLINE.md)。
 
+## CI 日常与全量验收
+
+普通相关源码 PR 和 main push 使用日常三平台 stable CI；适用独立邀请路径时另外运行 Linux stable PAKE。
+需要完整五平台、beta/nightly、MSRV 独立邀请、重复专项与 Release 二进制 smoke 时，使用 ci/full- 前缀 PR
+（相关路径命中）或在准确分支显式 dispatch。release/ 版本准备 PR 自动使用全量模式。
+正式 Tag 前必须在准确 main 上手动完成两项全量工作流，并核验真实作业日志和其余发布门禁。
+详细范围见 [工程验收规则](docs/plan/03-quality-and-release.md) 与 [Release 发布规范](docs/RELEASE.md)。
+本地可执行 python3 -B tests/ci-policy.py 核对矩阵及触发范围，再运行 actionlint。
+
 ## R13.1 跨进程缺失范围验收
 
 ```bash
@@ -138,7 +147,7 @@ cargo test --locked --all-features --test cli recovery_ranges::persistent_receiv
 载荷与非载荷字节、元数据探测的独立计数及完整 blob 数。只输出数值和固定标签，不输出
 Ticket、hash、设备身份、文件路径或请求正文。
 本机回环不代表真实设备网络切换；provider 字节统计也不代表链路上的 QUIC 重传字节。
-native stable CI 会输出该记录，其他工具链按普通全功能 CLI 回归执行。
+全量验收的五目标 native stable CI 会重复执行并输出该记录；日常三平台 stable CI 已在全功能 CLI 回归中执行该测试，不单独重复。
 
 ## Windows 原生弱网验收
 
