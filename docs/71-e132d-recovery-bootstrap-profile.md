@@ -1,6 +1,6 @@
 # E13.2-D：独立认证 profile 与控制帧测试原型
 
-状态：测试专用候选，2026-12-14。生产目录网络恢复保持禁用。
+状态：测试专用原型已完成全量候选及独立 main 验收（2026-12-14，第 6 节）。生产目录网络恢复保持禁用。
 基线 main：`3042a5cd8f01e999ea9b67cc161154d6edec5ab6`，
 Git Tree：`cbb55d1f1f543874994b6d91bef23638e32cdba8`。
 [目录恢复能力契约](70-e132d-directory-resume-capability.md) ·
@@ -89,3 +89,19 @@ core-transfer 工具连接中断后回读实际进程与完整日志确认通过
 双语 ToDo 15/15、diff 检查通过。
 共享邀请测试变更使用同仓库 ci/full- 候选，全量常规 20 和 PAKE 4；
 准确候选实际日志及审查通过后 Rebase，独立日常 main 8+1 验收。
+
+
+## 6. 最终验收记录（2026-12-14）
+
+[PR #81](https://github.com/bruceblink/sendmer/pull/81) 精确候选 head
+`d1f662b479d0a026683e32ec9c00f9cb70380b93`，
+[全量常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49222250879)、
+[全量 PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49222250910)。
+实际五平台 stable 与四个独立 PAKE 作业日志均已核对；
+六项新增 profile 测试、目录禁用及原单文件签名恢复回归通过。
+Rebase 后 main `51e32fd642a9f0ab803194c772d878dd8fb77a0c` 的 Git Tree
+`fe020641b0b7e9f951fb175b0946f3c6abc02f84` 与测试候选完全一致。
+[独立常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/49277786814)、
+[独立 PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49277786887)。
+实际三个 native 作业与独立适配器日志已核对，合并分支已不存在。
+下一切片：[72](72-e132d-authenticated-capability-binding.md)。
