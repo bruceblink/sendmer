@@ -39,32 +39,55 @@ fn envelope(sealed: &Sealed) -> Vec<u8> {
     [sealed.nonce.as_slice(), &sealed.ciphertext].concat()
 }
 
+#[derive(Clone, Copy)]
+enum ApprovalStep {
+    Authenticated,
+    Sender(bool),
+    Receiver(bool),
+    Accepted,
+}
+
 fn send_directory<'a>(
-    mut s: ConfirmedSender<'a>,
+    s: ConfirmedSender<'a>,
     wire: &mut CandidateWire<'_>,
     summary: DirectorySummary,
     ticket: &[u8],
     allow: bool,
 ) -> Result<SenderDelivery<'a>, ControlError> {
+    send_directory_with(s, wire, summary, ticket, allow, |_, _| Ok(()))
+}
+
+fn send_directory_with<'a>(
+    mut s: ConfirmedSender<'a>,
+    wire: &mut CandidateWire<'_>,
+    summary: DirectorySummary,
+    ticket: &[u8],
+    allow: bool,
+    mut authorize: impl FnMut(&Context, ApprovalStep) -> Result<(), ControlError>,
+) -> Result<SenderDelivery<'a>, ControlError> {
     wire.check()?;
+    authorize(&s.attempt.context, ApprovalStep::Authenticated)?;
     let encrypted = s.crypto.seal_summary(&summary.encode())?;
     wire.send(Kind::DirectorySummary, &envelope(&encrypted))?;
     let digest = summary.digest();
     let a = s
         .transcript
         .sign_approval(s.attempt.key, &s.attempt.context, 4, &digest, allow, &[]);
+    authorize(&s.attempt.context, ApprovalStep::Sender(allow))?;
     wire.send(Kind::SenderApproval, &a)?;
     if !allow {
         return Err(Error::ApprovalFrame.into());
     }
     let b = wire.receive::<65>(Kind::ReceiverApproval)?;
-    if !s
+    let allowed = s
         .transcript
-        .verify_approval(&s.attempt.context, 5, &digest, &b, &a)?
-    {
+        .verify_approval(&s.attempt.context, 5, &digest, &b, &a)?;
+    authorize(&s.attempt.context, ApprovalStep::Receiver(allowed))?;
+    if !allowed {
         return Err(Error::ApprovalFrame.into());
     }
     wire.check()?;
+    authorize(&s.attempt.context, ApprovalStep::Accepted)?;
     let encrypted = envelope(&s.crypto.seal(ticket)?);
     let binding = DirectoryResumeBinding::new(
         s.attempt.context.clone(),
@@ -73,8 +96,10 @@ fn send_directory<'a>(
         [a, b],
         &encrypted,
     )?;
+    authorize(&s.attempt.context, ApprovalStep::Accepted)?;
     wire.write_envelope(&encrypted)?;
     wire.check()?;
+    authorize(&s.attempt.context, ApprovalStep::Accepted)?;
     Ok(SenderDelivery {
         attempt: s.attempt,
         binding,
@@ -249,3 +274,5 @@ fn synthetic_pair<'a, 'w>(
 }
 
 mod tests;
+
+mod registry_control;

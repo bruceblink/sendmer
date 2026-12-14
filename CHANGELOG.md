@@ -48,7 +48,9 @@
 
 - E13.2-D：PR #82 原认证会话与目录恢复能力绑定及新签名用途测试组合已通过全量候选 20/20、PAKE 4/4 并合并，见 [72](docs/72-e132d-authenticated-capability-binding.md)。
 
-- E13.2-D 当前候选：真实认证 TCP 控制连接、原目录批准/Ticket/能力记录交换及实际 Wire/租约生命周期测试原型，见 [73](docs/73-e132d-live-control-lifecycle.md)。
+- E13.2-D：PR #83 已通过全量候选 20/20、PAKE 4/4 及独立日常 main 8/8、PAKE 1/1；真实认证 TCP 控制连接、原目录批准/Ticket/能力记录交换及实际 Wire/租约生命周期测试原型，见 [73](docs/73-e132d-live-control-lifecycle.md)。
+
+- E13.2-D 当前候选：原 Registry publication、实际 PAKE permit/Session、双方批准、绝对期限及撤销绑定至原控制连接；六项测试专用回归覆盖所有权、竞争和资源结算，不产生恢复 grant，见 [74](docs/74-e132d-registry-control-ownership.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
