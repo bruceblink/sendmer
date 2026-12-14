@@ -1,5 +1,5 @@
 //! Candidate fixed directory resume signature encoding.
-//! No wire, live registry, signing key exposure or retry authorization.
+//! Test-only proof encoding. No wire, key exposure or production retry authorization.
 
 use super::*;
 use crate::invitation::{MAX_TICKET_PAYLOAD, TAG_BYTES, admission::consent::DirectorySummary};
@@ -14,17 +14,48 @@ const CONTEXT_BYTES: usize = 171;
 const REQUEST_BYTES: usize = 473;
 const GRANT_BYTES: usize = 537;
 
-struct DirectoryResumeRequest([u8; 64]);
-struct DirectoryResumeGrant([u8; 64]);
+pub struct DirectoryResumeRequest([u8; 64]);
+pub struct DirectoryResumeGrant([u8; 64]);
 
-struct DirectoryResumeBinding {
+pub struct DirectoryResumeBinding {
     context: Context,
     summary: DirectorySummary,
     approvals: [[u8; 65]; 2],
     envelope_digest: [u8; 32],
 }
 
+#[cfg(feature = "invitation")]
+impl DirectoryResumeRequest {
+    pub(crate) const fn bytes(&self) -> &[u8; 64] {
+        &self.0
+    }
+}
+
+#[cfg(feature = "invitation")]
+impl DirectoryResumeGrant {
+    pub(crate) const fn bytes(&self) -> &[u8; 64] {
+        &self.0
+    }
+}
+
 impl DirectoryResumeBinding {
+    // Only called by the test bridge on an existing typed approved delivery.
+    // The approval and AEAD checks are performed by that original delivery.
+    #[cfg(feature = "invitation")]
+    pub(crate) const fn from_approved_delivery(
+        context: Context,
+        summary: DirectorySummary,
+        approvals: [[u8; 65]; 2],
+        envelope_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            context,
+            summary,
+            approvals,
+            envelope_digest,
+        }
+    }
+
     // Test-only construction from checked bilateral approvals. Actual live
     // construction must consume the original typed approved delivery.
     fn new(
@@ -86,7 +117,7 @@ impl DirectoryResumeBinding {
         .expect("fixed candidate transcript")
     }
 
-    fn sign_request(&self, key: &SigningKey) -> Result<DirectoryResumeRequest, Error> {
+    pub(crate) fn sign_request(&self, key: &SigningKey) -> Result<DirectoryResumeRequest, Error> {
         if key.verifying_key().to_bytes() != self.context.receiver_id {
             return Err(Error::Identity);
         }
@@ -95,14 +126,18 @@ impl DirectoryResumeBinding {
         ))
     }
 
-    fn verify_request(&self, request: &[u8]) -> Result<DirectoryResumeRequest, Error> {
+    pub(crate) fn verify_request(&self, request: &[u8]) -> Result<DirectoryResumeRequest, Error> {
         verify(&self.context.receiver_id, &self.request_message(), request)?;
         Ok(DirectoryResumeRequest(
             request.try_into().map_err(|_| Error::Identity)?,
         ))
     }
 
-    fn sign_grant(&self, key: &SigningKey, request: &[u8]) -> Result<DirectoryResumeGrant, Error> {
+    pub(crate) fn sign_grant(
+        &self,
+        key: &SigningKey,
+        request: &[u8],
+    ) -> Result<DirectoryResumeGrant, Error> {
         if key.verifying_key().to_bytes() != self.context.sender_id {
             return Err(Error::Identity);
         }
@@ -112,7 +147,7 @@ impl DirectoryResumeBinding {
         ))
     }
 
-    fn verify_grant(&self, request: &[u8], grant: &[u8]) -> Result<(), Error> {
+    pub(crate) fn verify_grant(&self, request: &[u8], grant: &[u8]) -> Result<(), Error> {
         let request = self.verify_request(request)?;
         verify(
             &self.context.sender_id,

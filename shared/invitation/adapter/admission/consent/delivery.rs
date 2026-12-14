@@ -314,3 +314,6 @@ impl OpenedTicket {
         Ok(self.attempt.sign_receipt(&self.binding.parts()))
     }
 }
+
+#[cfg(test)]
+mod directory_resume;

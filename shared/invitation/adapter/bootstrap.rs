@@ -157,6 +157,15 @@ impl PublishedOffer {
         sign_proof(&self.key, context, 8, parts)
     }
 
+    #[cfg(all(test, feature = "invitation"))]
+    pub(crate) fn sign_directory_resume_candidate(
+        &self,
+        binding: &crate::invitation::proof::directory_resume::DirectoryResumeBinding,
+        request: &[u8],
+    ) -> Result<crate::invitation::proof::directory_resume::DirectoryResumeGrant, Error> {
+        binding.sign_grant(&self.key, request)
+    }
+
     pub fn new(now_ms: u64, ttl_ms: u64, port: u16) -> Result<Self, Error> {
         Self::new_with(now_ms, ttl_ms, port, entropy::os_fill)
     }
@@ -320,6 +329,14 @@ impl ReceiverAttempt {
     #[cfg(feature = "invitation")]
     pub(crate) fn sign_resume_request(&self, parts: &[&[u8]]) -> [u8; 64] {
         sign_proof(&self.key, &self.context, 7, parts)
+    }
+
+    #[cfg(all(test, feature = "invitation"))]
+    pub(crate) fn sign_directory_resume_candidate(
+        &self,
+        binding: &crate::invitation::proof::directory_resume::DirectoryResumeBinding,
+    ) -> Result<crate::invitation::proof::directory_resume::DirectoryResumeRequest, Error> {
+        binding.sign_request(&self.key)
     }
 
     pub fn verify_sender_share(&self, pa: &[u8], pb: &[u8], signature: &[u8]) -> Result<(), Error> {
