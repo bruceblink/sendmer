@@ -115,8 +115,9 @@ resume_expected_directory 按值消费原目录凭证，不返回下一凭证；
 验证后复用原 Registry 原子单次许可；接收端按值消费 pending grant 验证状态。PR #79 已完成候选及独立 main 验收。
 [70](../70-e132d-directory-resume-capability.md) 仅测试双方显式意愿、独立签名用途、固定记录及兼容性。PR #80 已通过全量候选及独立 main 验收。
 [71](../71-e132d-recovery-bootstrap-profile.md) 验证独立 bootstrap profile、实际 TCP PAKE 确认及旧帧拒绝，仅测试构建。PR #81 已通过全量候选及独立 main 验收。
-当前 [72](../72-e132d-authenticated-capability-binding.md) 从实际 PAKE 确认状态组合原目录批准、加密 Ticket 和双方能力记录，测试独立 663/727 字节签名用途。
-生产目录恢复入口仍禁用；真实控制连接、provider 槽、Core 证据及 Worker 结算必须独立验收。
+[72](../72-e132d-authenticated-capability-binding.md) 从实际 PAKE 确认状态组合原目录批准、加密 Ticket 和双方能力记录，测试独立 663/727 字节签名用途；PR #82 已通过全量候选 CI 并合并。
+当前 [73](../73-e132d-live-control-lifecycle.md) 通过原 TCP 实际传输批准、Ticket 和能力记录，复用原 Wire 与真实 connection/KSF 租约。
+生产目录恢复入口仍禁用；真实 Registry 会话、provider 槽、Core 证据及 Worker 结算必须独立验收。
 
 
 ## 5. 安全邀请边界

@@ -1,6 +1,6 @@
 # E13.2-D：认证会话与目录恢复能力绑定测试原型
 
-状态：测试专用候选，2026-12-14。生产目录网络恢复仍禁用。
+状态：测试专用原型已通过全量候选 CI 并合并，独立 main 验收尚未完成（2026-12-14，第 5 节）。生产目录网络恢复仍禁用。
 基线 main：`51e32fd642a9f0ab803194c772d878dd8fb77a0c`，
 Git Tree：`fe020641b0b7e9f951fb175b0946f3c6abc02f84`。
 [独立 bootstrap](71-e132d-recovery-bootstrap-profile.md) ·
@@ -72,3 +72,20 @@ Core 组合编译期间工具连接中断，回读实际进程与完整日志确
 共享邀请测试变更使用同仓库 ci/full- 候选，全量常规 20 和 PAKE 4；
 实际跨平台日志及审查通过后 Rebase，独立日常 main 8+1 验收。
 变更文档 172 个相对链接、双语 ToDo 15/15 一致性检查通过。
+
+## 5. 合并及独立主线验收记录（2026-12-14）
+
+[PR #82](https://github.com/bruceblink/sendmer/pull/82) 精确候选 head
+`44677d13de0fc4c5c8e71216c15a69e01af17b73`，
+[全量常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49280307088)、
+[全量 PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49280307089)。
+实际五平台 Stable 及四个 PAKE 作业日志已核对；八项新增测试、目录禁用、
+原单文件签名恢复回归通过，无未解决审查问题。
+Rebase 后 main `426b8d1b656e149e2b6695a617b076a72b33ff27` 的 Git Tree
+`055afa6f16593d6fe9b18996f76df2cc7a41811f` 与测试候选完全一致，合并分支已不存在。
+本轮记录时，[独立常规](https://github.com/bruceblink/sendmer/actions/runs/49283151253)
+7/8 已成功，macOS ARM64 Stable 尚排队；
+[独立 PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49283151299) 已成功。
+Linux GNU、Windows MSVC 与独立适配器实际日志已核对。
+完整独立主线验收仍待 macOS 作业及日志核实，不能以候选通过替代。
+下一候选：[73](73-e132d-live-control-lifecycle.md)，其合并门禁包含上述待验收项。
