@@ -7,10 +7,10 @@
 sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输基础设施，同时提供 Rust crate 与 CLI。
 它基于 iroh / iroh-blobs，不引入账号、托管存储或后台同步控制面。
 
-## 当前事实基线（2026-12-13）
+## 当前事实基线（2026-12-14）
 
 - 正式版本 v0.14.1；Tag 解引用提交 `568155b773e88fc3c9038b533dba1bd644b16677`。[正式 Release](https://github.com/bruceblink/sendmer/releases/tag/v0.14.1)、[crate](https://crates.io/crates/sendmer/0.14.1)、[发行 CI 11/11](https://github.com/bruceblink/sendmer/actions/runs/48657518159)。
-- 最后已验收的代码基线 `7cf53aa9b86439161f7a92e9a66ae2af1cc42b24`，Git Tree `a0cd76977197d1feb326a41909687e9de1e1e8a9`。[PR #76 全量候选 20/20](https://github.com/bruceblink/sendmer/actions/runs/49121346946)、[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49122520279)；仅 Core 测试和文档，PAKE 不适用。[PR #71 CI 策略基线](https://github.com/bruceblink/sendmer/actions/runs/49102415146) 日常 8/8、[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49102415145)。此为研发代码基线，不是 v0.14.1 Tag 所指代码。历史基线 `9cdb16c8fc6d94001b8f3cce7a2cb6b40d8cce5f` 的首次 Windows 控制台故障未复现，根因未确认；[原提交复验](https://github.com/bruceblink/sendmer/actions/runs/48933492078) 20/20、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/48933492010) 4/4。
+- 最后已验收的代码基线 `022a75bf939411c8f95dbcd46c799473aac8d97f`，Git Tree `3e0baf1de9dee9801127b7b6f6b9c76723c4cdd1`。[PR #77](https://github.com/bruceblink/sendmer/pull/77) [全量常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49124131009)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49124131145)；[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49125671734)、[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49125671724)。见 [67 最终验收](../67-e132d-directory-core-recovery-evidence.md#5-最终验收)。此为研发代码基线，不是 v0.14.1 Tag 所指代码。历史基线 `9cdb16c8fc6d94001b8f3cce7a2cb6b40d8cce5f` 的首次 Windows 控制台故障未复现，根因未确认；[原提交复验](https://github.com/bruceblink/sendmer/actions/runs/48933492078) 20/20、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/48933492010) 4/4。
 - 2026-12-13 主线 `3eb2fcdd679a1ae58be0eb48774f1132762f1f61` [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/48965871060) 成功、[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/48965871099) 编译失败。PR #63 的 [常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49044177258) 与 [PAKE CI 4/4](https://github.com/bruceblink/sendmer/actions/runs/49044177154) 成功，Rebase 合并为 `c67b078c43b0541f42bcc851f2ff9e328b1cd519`，候选与 main Git Tree 均为 `c9c9f3c8f866222dd5f42fd53402972387d4ef56`。合并后 [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49047205047) 与 [PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49047205067) 均已通过（20/20、4/4），完成独立 main 验收。
 - v0.14.0 历史 Tag 的发行工作流失败，存在未发布 Draft Release，不重写、不补发。macOS 正式资产仅 ARM64。五个正式资产目标为 Linux musl x86_64 / ARM64、Windows MSVC / GNU x86_64、macOS ARM64。普通 CI 的 Linux GNU 测试目标与正式资产的 musl 目标不同。
 - 正式二进制启用全部 feature；保留最小、默认与全功能构建，Rust MSRV 1.91。具体版本和依赖以根 Cargo.toml 与锁文件为准。
@@ -25,7 +25,7 @@ sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输
 - R13.1 已取得真实 relay、发送方/接收进程重启、实际缺失 GET、隔离 QUIC 数据故障和双链路路由切换证据。PR #55 已合并且主线通过；候选/主线切换结算分别 6191/6125 ms，主链路切断后转发零字节。[主线实际日志](https://github.com/bruceblink/sendmer/actions/runs/48719763547/job/149763025131)、[最终记录](https://github.com/bruceblink/sendmer/pull/55#issuecomment-7611013450)。物理设备与网络切换不在证明范围。
 - A13.1-A 公告参考契约已验收，PR #58 候选及独立主线 CI 各 20/20，15 个平台/工具链作业分别执行七项公告测试；尚无正式发现网络入口。见 [51](../51-a131-discovery-announcement-contract.md) 与 [最终验收](https://github.com/bruceblink/sendmer/pull/58#issuecomment-7616109041)。
 - A13.1-B 已完成隔离 Linux multicast 验收；PR #60 的 A13.1-C 未合并，按[关闭审计](https://github.com/bruceblink/sendmer/pull/60#issuecomment-7645525697)保留候选分支，不将发现后续功能记为完成。
-- E13.2-A 已完成设计审查。E13.2-B 目录摘要、同源 TM1、双方批准、接收端绑定、缓存复验及 provider 请求边界已完成验收；E13.2-C 目录接收与保存功能已完成研发验收，当前进入 E13.2-D 目录传输取消与恢复的首项验证；尚未发行目录邀请功能，正式 CLI 不自动放开目录输入。见 [06](06-secure-invitation-extension.md)。
+- E13.2-A 已完成设计审查。E13.2-B 目录摘要、同源 TM1、双方批准、接收端绑定、缓存复验及 provider 请求边界已完成验收；E13.2-C 目录接收与保存功能已完成研发验收，当前处于 E13.2-D 目录传输取消与恢复，Core 恢复证据已验收，目录签名用途域测试原型待跨平台验收；尚未发行目录邀请功能，正式 CLI 不自动放开目录输入。见 [06](06-secure-invitation-extension.md)。
 - P13.1 原检查点基准、Windows 原生资源采样及独立内容导入切片均已验收。PR #56 的三组检查点及两组实际 1000 文件配对导入通过，原始工件校验与合并后主线门禁均完成；见 [04](04-performance-and-resources.md)。十万独立文件压力测量仍是非阻塞研究。
 
 ## 架构与职责

@@ -39,7 +39,7 @@ PR #70 最终功能基线的常规 CI 20/20、PAKE 4/4 均首次通过，实际�
 保留符合现有规则的有效缓存；在释放接收资源后重新取得缓存租约，核对真实 Blob Store
 的已验证范围，而非仅凭事件或 recovery.json 判断。保留正向对照。之后验证实际认证目录的
 控制连接中断、发送端撤销和拒绝重复授权，确认 worker、provider、连接和 KDF 资源结算。
-首项 Core 取消和部分缓存测试已通过 PR #73 全量候选及独立 main 验收，见 [63](63-e132d-directory-cancellation.md)；实际认证目录控制服务关闭与发送方撤销已通过 PR #74 全量候选和独立 main 验收，见 [64](64-e132d-directory-control-interruption.md)。重复认证拒绝及当前恢复禁用已通过 PR #75 全量候选和独立 main 验收，见 [65](65-e132d-directory-authorization-boundary.md)。目录恢复证据设计及测试专用原型已通过 PR #76 候选与独立 main 验收，见 [66](66-e132d-directory-recovery-evidence-design.md)。当前独立 Core 目录本地凭证候选见 [67](67-e132d-directory-core-recovery-evidence.md)；尚未接入邀请网络恢复。
+首项 Core 取消和部分缓存测试已通过 PR #73 全量候选及独立 main 验收，见 [63](63-e132d-directory-cancellation.md)；实际认证目录控制服务关闭与发送方撤销已通过 PR #74 全量候选和独立 main 验收，见 [64](64-e132d-directory-control-interruption.md)。重复认证拒绝及当前恢复禁用已通过 PR #75 全量候选和独立 main 验收，见 [65](65-e132d-directory-authorization-boundary.md)。目录恢复证据设计及测试专用原型已通过 PR #76 候选与独立 main 验收，见 [66](66-e132d-directory-recovery-evidence-design.md)。PR #77 独立 Core 目录本地凭证已完成候选和独立 main 验收，见 [67](67-e132d-directory-core-recovery-evidence.md)；目录专用签名编码测试候选见 [68](68-e132d-directory-resume-signature-design.md)，尚未接入邀请网络恢复。
 
 在取消边界验收后，才审查目录专用的本地恢复凭证设计。任何新生产接口须先更新
 [核心合同](plan/02-core-contracts.md)，并核对 [威胁模型](53-e132-directory-invitation-threat-model.md)。
