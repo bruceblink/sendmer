@@ -8,7 +8,7 @@ fn targeted_revocation_preserves_other_admitted_worker_and_route_tombstone() {
     let (c, _, _) = route(&mut owner, 3);
     let parked_a = connect(a);
     let parked_b = connect(b);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(()), Ok(())]);
+    wait_admissions(&mut owner, &[Ok(()), Ok(())], Instant::now() + DEADLINE);
 
     // Unknown local ID must not affect any worker.
     assert_eq!(owner.revoke([99; 16]), Err(Fault::Authorization));
@@ -48,7 +48,7 @@ fn targeted_revocation_preserves_other_admitted_worker_and_route_tombstone() {
     // A fresh unrelated route can use the joined slot, while the original
     // admitted B connection can complete without a replacement Gate.
     let fresh = connect(c);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
     fresh.shutdown(Shutdown::Both).unwrap();
     assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Closed)]);
     assert_eq!(receive_fixture(parked_b, &context_b, &receiver_b), Ok(()));
@@ -65,7 +65,7 @@ fn targeted_revocation_of_consumed_invitation_keeps_route_closed() {
     let mut owner = ListenerOwner::new(2).unwrap();
     let (a, context, key) = route(&mut owner, 1);
     let peer = connect(a);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
     assert_eq!(receive_fixture(peer, &context, &key), Ok(()));
     assert_eq!(wait_completed(&mut owner, 1), vec![Ok(())]);
     // Verified completion is now an authoritative Used terminal, not
@@ -97,7 +97,7 @@ fn targeted_revocation_fails_closed_when_registry_is_already_terminal() {
     let mut owner = ListenerOwner::new(2).unwrap();
     let (a, context, _) = route(&mut owner, 1);
     let parked = connect(a);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
     // Model a Registry transition that precedes the local routing action.
     owner
         .sender

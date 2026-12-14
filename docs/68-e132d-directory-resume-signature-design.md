@@ -92,6 +92,30 @@ Linux Sprite，锁定依赖、离线编译执行：
 首次代码规模检查使用了缺少 tree-sitter 的默认 Python，切换已有隔离环境后实际通过。
 独立 Python 固定向量四项与 Rust 常量全部匹配。
 
+### 首次跨平台 CI 阻塞与修订
+
+原候选 `b406acf0371233453a1c723e81471fd8d13d00fc`：
+[全量常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49196872565)，
+[全量 PAKE 3/4](https://github.com/bruceblink/sendmer/actions/runs/49196872680)。
+[macOS ARM64 PAKE 作业](https://github.com/bruceblink/sendmer/actions/runs/49196872680/job/151344840528)
+的独立邀请适配器 114 passed、0 failed、1 existing ignored；
+后续独立 exchange 的 targeted_revocation_of_consumed_invitation_keeps_route_closed
+在 revocation.rs:68 失败：一次非阻塞 poll 的 admissions 为 []，预期 [Ok(())]。
+失败发生于真实撤销断言之前，不是已观察到的目录签名失败或撤销授权扩张。
+
+测试假设有缺陷：TCP 客户端 connect 成功不保证服务端下一次非阻塞 accept 已就绪。
+采用同一连接、现有单调期限内的有界轮询收集准确准入结果；不重连、不延长期限，
+不丢弃意外完成记录，额外准入和错误结果仍立即失败。
+同步修复同一 listener 测试组的同类即时准入假设；单端口突发测试仍要求每次恰好一项拒绝，
+且整个突发共享同一等待期限，保留原 Registry、撤销、Worker 与资源结算断言。
+生产 Listener、控制协议、密钥、授权和恢复逻辑未变。
+
+Linux Sprite 锁定依赖离线执行：原失败测试首次实际通过，另连续 10 次通过；
+独立 exchange 全量 83 passed、0 failed、2 existing ignored；严格 Clippy、
+根及两独立工作区 Rustfmt、224 个代码文件规模、CI 策略、发行版本约束和 diff 检查通过。
+首次编译的工具连接中断；回读日志确认实际编译完成且测试通过。
+没有本地 macOS 环境；仍须修订候选的准确 macOS 及全量 CI 证明，不将 Linux 复验视为原平台修复验收。
+
 ## 5. 验收与后续
 
 共享邀请测试变更适用同仓库 ci/full- 候选全量普通 CI 20 和 PAKE 4。
