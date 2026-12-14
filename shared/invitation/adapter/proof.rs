@@ -110,3 +110,8 @@ impl ApprovalTranscript {
         Ok(frame[0] == 1)
     }
 }
+
+// Directory recovery message contract is intentionally test-only until the
+// separate lifecycle and wire review is accepted.
+#[cfg(test)]
+mod directory_resume;

@@ -1,6 +1,6 @@
 # E13.2-D：目录 Core 恢复凭证与严格结算
 
-状态：候选（2026-12-13），本地验收完成，跨平台验收待完成。
+状态：已完成候选和独立 main 代码及 CI 验收（2026-12-13，第 5 节）；未接入邀请。
 基线 main 7cf53aa9b86439161f7a92e9a66ae2af1cc42b24，
 Git Tree a0cd76977197d1feb326a41909687e9de1e1e8a9。
 [恢复证据设计](66-e132d-directory-recovery-evidence-design.md) · [核心接口合同](plan/02-core-contracts.md)。
@@ -69,3 +69,20 @@ Linux Sprite、锁定依赖离线验证：
 随后独立审查目录签名用途域、字段精确编码、版本兼容与一次性许可，
 验证旧 provider 槽释放、取消、撤销、过期、重放和错误绑定；未验收前不调用生产邀请恢复接口。
 E13.2-D 保持开启，不创建 Tag 或 Release，正式版本保持 v0.14.1。
+
+## 5. 最终验收
+
+[PR #77](https://github.com/bruceblink/sendmer/pull/77) 已 Rebase 合并。
+候选 `69f2bf1bd17903299be8dbb624a7989dc92c87f4`，
+Git Tree `3e0baf1de9dee9801127b7b6f6b9c76723c4cdd1`（候选树见
+[人工验收记录](https://github.com/bruceblink/sendmer/pull/77#issuecomment-7674687497)）。
+[候选常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49124131009)、
+[候选 PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49124131145) 首次通过。
+实际 main `022a75bf939411c8f95dbcd46c799473aac8d97f`，本地核对 Git Tree 相同；
+[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49125671734)、
+[独立 PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49125671724) 全部通过。
+2026-12-14 再核对全部作业和三个原生平台及 Linux PAKE 实际日志；
+Linux PAKE 的目录禁用恢复回归通过，106 passed、0 failed、1 existing ignored。
+上一轮人工记录已核对候选五平台专项，Codex 自动审查摘要仍显示运行中，
+不能计为已完成的自动审查。未进行真实目录网络恢复测试。
+下一切片见 [68](68-e132d-directory-resume-signature-design.md)。

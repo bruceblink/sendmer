@@ -83,7 +83,7 @@ relay token 或底层连接标识。`file_names` 只能携带使用 `/` 分隔�
   但不提供任意内容的离线下载或永久会话。
 
 
-### E13.2-D：目录 Core 恢复证据（候选，未接入邀请）
+### E13.2-D：目录 Core 恢复证据（已验收，未接入邀请）
 
 在 manifest 与 persistent-recovery 同时启用时，内部受信适配器接口
 receive_expected_directory_recoverable 返回原始接收结果与可选 DirectoryRecoveryEvidence。
@@ -104,6 +104,12 @@ resume_expected_directory 按值消费原目录凭证，不返回下一凭证；
 同一可信本地调用不等于网络许可。当前生产邀请仍使用原直接检查入口并拒绝 ResumeRequest；
 适配器只有在后续独立签名设计、原会话及 provider 槽验收后才能调用消费接口。
 现有单文件语义不变。参见 [67](../67-e132d-directory-core-recovery-evidence.md)。
+
+目录签名消息原型采用独立用途域、固定角色与用途、完整 99 字节目录摘要、原 Context、
+双方批准及原加密 Ticket 信封 SHA-256、固定序号 1；许可绑定原请求签名。
+精确 473/537 字节编码、固定向量及兼容边界见 [68](../68-e132d-directory-resume-signature-design.md)。
+仅测试构建可用，生产帧、权限、许可状态机和现有单文件协议不变；
+密码学验签不等于真实 Core 失败证据或原会话一次消费。
 
 
 ## 5. 安全邀请边界
