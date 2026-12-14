@@ -6,7 +6,7 @@ use super::*;
 
 const CAPABILITY_DOMAIN: &[u8] = b"sendmer/invitation-directory-resume-capability/v1\0";
 const PROFILE_V1: [u8; 2] = 1_u16.to_be_bytes();
-const RECORD_BYTES: usize = 67;
+pub const RECORD_BYTES: usize = 67;
 
 #[derive(Clone, Copy)]
 enum ExpectedProfile {
@@ -301,3 +301,6 @@ fn capability_fixed_vectors_match_independent_ed25519() {
     // Offline verification is stateless, not replay prevention.
     assert_eq!(both_opted_in(V1, &binding, &offer, &reply), Ok(true));
 }
+
+mod negotiated;
+pub use negotiated::NegotiatedBinding;

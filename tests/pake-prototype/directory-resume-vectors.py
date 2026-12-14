@@ -91,6 +91,32 @@ def main():
     )
     assert capability_actual == capability_expected, capability_actual
     print("directory capability vectors: 4/4 match; no wire profile allocated")
+    negotiated_domain = b"sendmer/invitation-directory-resume-negotiated/v1\0"
+    bootstrap_profile = bytes([0, 3, 0, 1, 1])
+    common = bootstrap_profile + request_message + offer + reply
+    negotiated_request_message = negotiated_domain + bytes([1]) + common
+    negotiated_request = receiver.sign(negotiated_request_message)
+    negotiated_grant_message = negotiated_domain + bytes([2]) + common + negotiated_request
+    negotiated_grant = sender.sign(negotiated_grant_message)
+    receiver.public_key().verify(negotiated_request, negotiated_request_message)
+    sender.public_key().verify(negotiated_grant, negotiated_grant_message)
+    assert (len(negotiated_request_message), len(negotiated_grant_message)) == (663, 727)
+    negotiated_expected = (
+        "9de03fbadf31efa03573a6a12d39c117f8f5b10b1174e35fdeec425c7e78bd03",
+        "60044917a3c79b3470a45e7d4d6ebb4cc0a3c6bb8a94a96ebf7b6f0cf96b17c6",
+        "b3aa6f7aa8d38a201e06f1f8e765af9ac3d5571ea2e4386b8ee9aa817848569f"
+        "055beca4311ba763f88280d314229e9c5d132bf4f40c2c815746277cff308701",
+        "83a51e495ca0093dd7f99a354457526ae59e83987fd9f90b453e9f9c76fc39f1e"
+        "aa3468d8e69d42ad60d298acb1d68f6143c01a72e9c9069055a3864f188390b",
+    )
+    negotiated_actual = (
+        sha256(negotiated_request_message).hexdigest(),
+        sha256(negotiated_grant_message).hexdigest(),
+        negotiated_request.hex(),
+        negotiated_grant.hex(),
+    )
+    assert negotiated_actual == negotiated_expected, negotiated_actual
+    print("directory negotiated resume vectors: 4/4 match; test-only purpose")
 
 
 if __name__ == "__main__":

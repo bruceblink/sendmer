@@ -58,7 +58,7 @@ impl DirectoryResumeBinding {
 
     // Test-only construction from checked bilateral approvals. Actual live
     // construction must consume the original typed approved delivery.
-    fn new(
+    pub(crate) fn new(
         context: Context,
         summary: DirectorySummary,
         transcript: &ApprovalTranscript,
@@ -593,4 +593,4 @@ fn directory_resume_accepts_envelope_length_boundaries_only_as_binding() {
     }
 }
 
-mod capability;
+pub mod capability;

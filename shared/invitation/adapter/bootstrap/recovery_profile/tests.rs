@@ -125,7 +125,23 @@ fn recovery_profile_actual_pake_rejects_context_substitution() {
     assert!(matches!(b.confirm(&ca), Err(Error::Confirmation)));
 }
 
-fn sender_handshake(p: &RecoveryPublisher, socket: &mut TcpStream, code: &ShortCode) -> Sender {
+struct ConfirmedSender<'a> {
+    attempt: SenderAttempt<'a>,
+    crypto: Sender,
+    transcript: ApprovalTranscript,
+}
+
+struct ConfirmedReceiver {
+    attempt: ReceiverAttempt,
+    crypto: Receiver,
+    transcript: ApprovalTranscript,
+}
+
+fn sender_handshake<'a>(
+    p: &'a RecoveryPublisher,
+    socket: &mut TcpStream,
+    code: &ShortCode,
+) -> ConfirmedSender<'a> {
     write_frame(socket, Kind::Offer, &p.offer.encode()).unwrap();
     let hello = read_frame::<HELLO_BYTES>(socket, Kind::Hello).unwrap();
     let attempt = p.bind(&hello, NOW).unwrap();
@@ -154,10 +170,18 @@ fn sender_handshake(p: &RecoveryPublisher, socket: &mut TcpStream, code: &ShortC
         &ready,
     )
     .unwrap();
-    confirmed
+    ConfirmedSender {
+        attempt,
+        crypto: confirmed,
+        transcript: ApprovalTranscript::from_parts(pa, &pb, &ca, &cb).unwrap(),
+    }
 }
 
-fn receiver_handshake(socket: &mut TcpStream, pin: &[u8; 32], code: &ShortCode) -> Receiver {
+fn receiver_handshake(
+    socket: &mut TcpStream,
+    pin: &[u8; 32],
+    code: &ShortCode,
+) -> ConfirmedReceiver {
     let offer = read_frame::<OFFER_BYTES>(socket, Kind::Offer).unwrap();
     let attempt = RecoveryOffer::parse(V1, &offer, pin, NOW)
         .unwrap()
@@ -182,7 +206,11 @@ fn receiver_handshake(socket: &mut TcpStream, pin: &[u8; 32], code: &ShortCode) 
     let confirmed = pending.confirm(&cb).unwrap();
     let ready = attempt.sign_ready(&confirmed, &pa, pb, &ca, &cb).unwrap();
     write_frame(socket, Kind::Ready, &ready).unwrap();
-    confirmed
+    ConfirmedReceiver {
+        attempt,
+        crypto: confirmed,
+        transcript: ApprovalTranscript::from_parts(&pa, pb, &ca, &cb).unwrap(),
+    }
 }
 
 #[test]
@@ -209,8 +237,16 @@ fn recovery_profile_real_tcp_authenticated_handshake() {
     });
     // Actual mutually confirmed AEAD, with synthetic payload only; not
     // directory approval, Registry admission, or a Core transfer.
-    let sealed = sender.seal(b"test-only-payload").unwrap();
-    assert_eq!(&*receiver.open(sealed).unwrap(), b"test-only-payload");
+    assert_eq!(
+        sender.attempt.context.bytes(),
+        receiver.attempt.context.bytes()
+    );
+    assert_eq!(sender.transcript.ca, receiver.transcript.ca);
+    let sealed = sender.crypto.seal(b"test-only-payload").unwrap();
+    assert_eq!(
+        &*receiver.crypto.open(sealed).unwrap(),
+        b"test-only-payload"
+    );
 }
 
 #[test]
@@ -251,3 +287,5 @@ fn recovery_profile_frame_parser_rejects_legacy_unknown_order_and_lengths() {
     assert!(write_frame(&mut output, Kind::Offer, &[0]).is_err());
     assert!(output.is_empty());
 }
+
+mod capability_binding;
