@@ -1,6 +1,6 @@
 # E13.2-D：原目录会话一次性签名授权组合
 
-状态：测试专用候选，2026-12-14。真实网络恢复仍禁用。
+状态：测试专用原型已完成全量候选及独立 main 验收（2026-12-14，第 5 节）。真实网络恢复仍禁用。
 基线 main `b8cea5f5dbec8ba675e5a85121fde48d52028801`，
 Git Tree `a3720eec371c7f9d6478092d38b38e598d8c999f`。
 [Core 证据](67-e132d-directory-core-recovery-evidence.md) ·
@@ -75,3 +75,19 @@ Linux Sprite 锁定依赖离线执行，四项新增原会话授权专项首次�
 独立日常 main 8+1 全部通过后完成本切片。
 其后评估原认证会话能力协商及实际 provider 槽/Worker 结算，
 不得直接启用目录网络恢复，不进入 E13.2-E，不创建 Tag 或 Release。
+
+
+## 5. 最终验收记录（2026-12-14）
+
+[PR #79](https://github.com/bruceblink/sendmer/pull/79) 精确候选 head
+`76b9901f238172fa39e9772dce2959dbb1d309e5`，
+[常规全量 20/20](https://github.com/bruceblink/sendmer/actions/runs/49213247848)、
+[PAKE 全量 4/4](https://github.com/bruceblink/sendmer/actions/runs/49213247828)。
+实际五平台 stable 日志及四个 PAKE 作业日志已核对，四项新专项及旧目录禁用、
+原单文件恢复回归通过，无未解决审查问题。
+Rebase 后 main `ec20dfb790e97cacadc844fce69c642f6bf8bab2` 的 Git Tree
+`22718b70d286b3f509fa426e5c8ad3e3f86f30f6` 与实际测试候选完全一致。
+[独立日常 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49217733494)、
+[独立 PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49217733490)。
+实际 Linux GNU、macOS ARM64、Windows MSVC 与独立适配器日志已核对。
+已合并分支不存在。下一切片：[70](70-e132d-directory-resume-capability.md)。

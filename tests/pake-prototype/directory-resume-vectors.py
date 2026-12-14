@@ -68,6 +68,29 @@ def main():
     )
     assert actual == expected, actual
     print("directory resume vectors: 4/4 match; strict Rust verification tested separately")
+    capability_domain = b"sendmer/invitation-directory-resume-capability/v1\0"
+    header = pack(">HB", 1, 1)
+    offer_message = capability_domain + bytes([1]) + request_message + header
+    offer = header + sender.sign(offer_message)
+    reply_message = capability_domain + bytes([2]) + request_message + header + offer
+    reply = header + receiver.sign(reply_message)
+    assert (len(offer_message), len(reply_message), len(offer), len(reply)) == (527, 594, 67, 67)
+    sender.public_key().verify(offer[3:], offer_message)
+    receiver.public_key().verify(reply[3:], reply_message)
+    capability_expected = (
+        "ae1f4fe3ae9557f058e88214a5c552d54ee66770f5d83a095143cc2e3437022b",
+        "bea4f298a179d8babe13242a3cdc4e271eafa96066b9dd239229d28cb2d13812",
+        "000101295874de195ebd85a9c4429d62f3b7ae8189b0a9acfbe6622f708b06ec05c9"
+        "f19050db4547c0246cb7286cba6b9b0edf3a5e678636230d9c76a3dd603b903d0d",
+        "000101d84a3550ad97cd553795cf343bfe00e67c47bf5046ac652635496e34653c7"
+        "134f8036be1c91c018404941cef65b85e7ff1f8b4877cd3e8ceb15a39c7db1e0408",
+    )
+    capability_actual = (
+        sha256(offer_message).hexdigest(), sha256(reply_message).hexdigest(),
+        offer.hex(), reply.hex(),
+    )
+    assert capability_actual == capability_expected, capability_actual
+    print("directory capability vectors: 4/4 match; no wire profile allocated")
 
 
 if __name__ == "__main__":

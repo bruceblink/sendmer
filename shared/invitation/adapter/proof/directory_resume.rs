@@ -592,3 +592,5 @@ fn directory_resume_accepts_envelope_length_boundaries_only_as_binding() {
         binding.verify_grant(&request.0, &grant.0).unwrap();
     }
 }
+
+mod capability;
