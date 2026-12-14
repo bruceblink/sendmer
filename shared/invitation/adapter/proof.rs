@@ -114,4 +114,4 @@ impl ApprovalTranscript {
 // Directory recovery message contract is intentionally test-only until the
 // separate lifecycle and wire review is accepted.
 #[cfg(test)]
-mod directory_resume;
+pub mod directory_resume;

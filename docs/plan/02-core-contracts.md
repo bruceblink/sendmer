@@ -109,7 +109,11 @@ resume_expected_directory 按值消费原目录凭证，不返回下一凭证；
 双方批准及原加密 Ticket 信封 SHA-256、固定序号 1；许可绑定原请求签名。
 精确 473/537 字节编码、固定向量及兼容边界见 [68](../68-e132d-directory-resume-signature-design.md)。
 仅测试构建可用，生产帧、权限、许可状态机和现有单文件协议不变；
-密码学验签不等于真实 Core 失败证据或原会话一次消费。
+密码学验签不等于真实 Core 失败证据或原会话一次消费。PR #78 已完成候选与独立 main 验收。
+
+当前 [69](../69-e132d-directory-resume-authorization.md) 测试专用组合从原目录交付对象构造签名绑定，
+验证后复用原 Registry 原子单次许可；接收端按值消费 pending grant 验证状态。
+生产目录恢复入口仍禁用；双方协商、provider 槽、实际 Core 证据及 Worker 结算必须独立验收。
 
 
 ## 5. 安全邀请边界

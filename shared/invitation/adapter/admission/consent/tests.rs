@@ -16,7 +16,9 @@ const DIRECTORY: DirectorySummary = DirectorySummary {
     payload_root_digest: [8; 32],
 };
 
-fn authenticate<'a>(p: &'a PublishedInvitation<'_>) -> (Authenticated<'a>, ReceiverAuthenticated) {
+pub(super) fn authenticate<'a>(
+    p: &'a PublishedInvitation<'_>,
+) -> (Authenticated<'a>, ReceiverAuthenticated) {
     let receiver = PinnedOffer::parse(&p.offer().encode(), &p.offer().fingerprint(), 0)
         .unwrap()
         .begin(0)

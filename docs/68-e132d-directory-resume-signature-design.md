@@ -1,6 +1,6 @@
 # E13.2-D：目录恢复签名用途域与兼容性设计
 
-状态：测试专用候选，2026-12-14。尚未接入生产控制协议。
+状态：测试专用签名契约已完成候选及独立 main 验收（2026-12-14，第 6 节）。尚未接入生产控制协议。
 基线 main `022a75bf939411c8f95dbcd46c799473aac8d97f`，
 Git Tree `3e0baf1de9dee9801127b7b6f6b9c76723c4cdd1`。
 [已验收 Core 证据](67-e132d-directory-core-recovery-evidence.md) ·
@@ -123,3 +123,25 @@ Linux Sprite 锁定依赖离线执行：原失败测试首次实际通过，另�
 准确候选 Git Tree、Rebase 与独立日常 main 8+1。
 只有本候选验收后，才进入原会话单次授权、协议协商及 provider 槽结算切片。
 E13.2-D 未退出，正式版本仍为 v0.14.1，不创建 Tag 或 Release。
+
+## 6. 最终验收
+
+[PR #78](https://github.com/bruceblink/sendmer/pull/78) 修订候选
+`6be3b63b4d4498207679ffd20a66c0432441ecb5`，Git Tree
+`a3720eec371c7f9d6478092d38b38e598d8c999f`。
+[全量常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49208279478)、
+[全量 PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49208279540) 通过。
+五个 stable 原生作业实际执行八项签名测试、六项目录 Core 恢复、真实取消及目录恢复禁用回归。
+四个 PAKE 作业均通过新增签名、原单文件恢复和目录禁用回归；
+[macOS 原失败测试](https://github.com/bruceblink/sendmer/actions/runs/49208279540/job/151381716096)
+实际通过，exchange 83 passed、0 failed、2 existing ignored。
+首次 macOS 失败及修订保留在第 4 节，不宣称所有 TCP 时序竞争已消除。
+
+Rebase main `b8cea5f5dbec8ba675e5a85121fde48d52028801`，
+重新拉取确认 Git Tree 与准确候选一致。已合并分支不再存在于远端。
+[独立日常 main 常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/49210947824)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49210947808) 全部通过。
+三个 stable 原生作业及 Linux 独立 PAKE 实际专项日志已核对；
+[最终主线验收](https://github.com/bruceblink/sendmer/pull/78#issuecomment-7687490949)。
+无未解决审查线程；没有独立第三方密码学审计。未开放目录网络恢复。
+下一切片见 [69](69-e132d-directory-resume-authorization.md)。
