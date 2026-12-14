@@ -179,21 +179,42 @@ fn sender_handshake<'a>(
     socket: &mut impl HandshakeWire,
     code: &ShortCode,
 ) -> Result<ConfirmedSender<'a>, ControlError> {
+    let (confirmed, ()) = sender_handshake_with(p, socket, code, NOW, |_| Ok(()), |_| Ok(()))?;
+    Ok(confirmed)
+}
+
+// The registered candidate admits only the actual verified hello/share,
+// before KSF; it retains the unique permit until Ready has been verified.
+// Older isolated crypto tests supply a unit guard, not Registry authority.
+fn sender_handshake_with<'a, G>(
+    p: &'a RecoveryPublisher,
+    socket: &mut impl HandshakeWire,
+    code: &ShortCode,
+    now_ms: u64,
+    admit: impl FnOnce(&Context) -> Result<G, ControlError>,
+    check: impl Fn(&G) -> Result<(), ControlError>,
+) -> Result<(ConfirmedSender<'a>, G), ControlError> {
     socket.send(Kind::Offer, &p.offer.encode())?;
     let hello = socket.receive::<HELLO_BYTES>(Kind::Hello)?;
-    let attempt = p.bind(&hello, NOW)?;
+    let attempt = p.bind(&hello, now_ms)?;
     let share = socket.receive::<129>(Kind::ReceiverShare)?;
     let pa = &share[..65];
     attempt.verify_receiver_share(pa, &share[65..])?;
+    let guard = admit(&attempt.context)?;
+    check(&guard)?;
     let (pb, pending) = attempt.start_pake(code)?;
     let signature = attempt.sign_share(pa, &pb)?;
+    check(&guard)?;
     socket.send(Kind::SenderShare, &[pb.as_slice(), &signature].concat())?;
     let pending = pending.finish(pa)?;
     let ca = socket.receive::<32>(Kind::ReceiverMac)?;
+    check(&guard)?;
     let cb = pending.confirmation().to_vec();
     let confirmed = pending.confirm(&ca)?;
+    check(&guard)?;
     socket.send(Kind::SenderMac, &cb)?;
     let ready = socket.receive::<64>(Kind::Ready)?;
+    check(&guard)?;
     verify_proof(
         &attempt.context.receiver_id,
         &attempt.context,
@@ -201,11 +222,16 @@ fn sender_handshake<'a>(
         &[pa, &pb, &ca, &cb],
         &ready,
     )?;
-    Ok(ConfirmedSender {
-        attempt,
-        crypto: confirmed,
-        transcript: ApprovalTranscript::from_parts(pa, &pb, &ca, &cb)?,
-    })
+    let transcript = ApprovalTranscript::from_parts(pa, &pb, &ca, &cb)?;
+    check(&guard)?;
+    Ok((
+        ConfirmedSender {
+            attempt,
+            crypto: confirmed,
+            transcript,
+        },
+        guard,
+    ))
 }
 
 fn receiver_handshake(
@@ -213,8 +239,17 @@ fn receiver_handshake(
     pin: &[u8; 32],
     code: &ShortCode,
 ) -> Result<ConfirmedReceiver, ControlError> {
+    receiver_handshake_at(socket, pin, code, NOW)
+}
+
+fn receiver_handshake_at(
+    socket: &mut impl HandshakeWire,
+    pin: &[u8; 32],
+    code: &ShortCode,
+    now_ms: u64,
+) -> Result<ConfirmedReceiver, ControlError> {
     let offer = socket.receive::<OFFER_BYTES>(Kind::Offer)?;
-    let attempt = RecoveryOffer::parse(V1, &offer, pin, NOW)?.begin(NOW)?;
+    let attempt = RecoveryOffer::parse(V1, &offer, pin, now_ms)?.begin(now_ms)?;
     socket.send(Kind::Hello, &attempt.hello())?;
     let (pa, pending) = attempt.start_pake(code)?;
     let signature = attempt.sign_share(&pa)?;

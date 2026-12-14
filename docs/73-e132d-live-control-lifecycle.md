@@ -1,6 +1,6 @@
 # E13.2-D：真实认证控制连接生命周期测试原型
 
-状态：测试专用候选，2026-12-14。生产目录网络恢复仍禁用。
+状态：测试专用原型已通过候选及独立主线验收，2026-12-14。生产目录网络恢复仍禁用。
 基线 main：`426b8d1b656e149e2b6695a617b076a72b33ff27`，
 Git Tree：`055afa6f16593d6fe9b18996f76df2cc7a41811f`。
 [认证能力绑定](72-e132d-authenticated-capability-binding.md) ·
@@ -83,3 +83,15 @@ core-transfer 编译及 Clippy 工具连接中断，回读实际完成日志确�
 候选使用同仓库 ci/full- 分支，全量常规 20 和 PAKE 4；
 PR #82 独立 main 及本候选适用验收全部通过后才允许 Rebase。
 变更文档 179 个相对链接、双语 ToDo 15/15 一致性检查通过。
+
+
+## 5. 独立主线验收
+
+PR #83 已完成 Rebase 合并，main 提交
+`78827f2da9d26bbf9c6dad16045b0f5d3b7e48b8`，
+Git Tree `f11f59979be87ac932a9350df5cdf838d6f47cd3` 与通过验收的候选一致。
+候选 20/20、PAKE 4/4；独立 main
+[常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/49312574743)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49312574887)。
+实际三平台 stable 及独立 PAKE 日志确认七项 live_control 测试和原恢复边界。
+下一候选：[74](74-e132d-registry-control-ownership.md)。
