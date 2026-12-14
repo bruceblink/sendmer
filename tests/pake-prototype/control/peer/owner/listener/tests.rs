@@ -39,18 +39,29 @@ fn assert_replay_denied(owner: &mut ListenerOwner, addr: SocketAddr, deadline: I
     let remaining = deadline.saturating_duration_since(Instant::now());
     assert!(!remaining.is_zero(), "replay deadline before connect");
     let replay = TcpStream::connect_timeout(&addr, remaining).unwrap();
-    loop {
-        assert!(Instant::now() < deadline, "replay admission deadline");
-        let report = owner.poll().unwrap();
-        assert!(report.completed.is_empty());
-        if !report.admissions.is_empty() {
-            assert_eq!(report.admissions, vec![Err(Fault::Authorization)]);
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
+    wait_admissions(owner, &[Err(Fault::Authorization)], deadline);
     let mut wire = Wire::new(replay, deadline).unwrap();
     assert_eq!(wire.expect_closed(), Ok(()));
+}
+
+// Client connect completion is not an accept-readiness barrier. Poll the
+// original sockets until exactly the expected admissions are observed.
+// Never reconnect, ignore a wrong outcome, or discard a completed worker.
+fn wait_admissions(owner: &mut ListenerOwner, expected: &[Result<(), Fault>], deadline: Instant) {
+    assert!(!expected.is_empty());
+    let mut seen = 0;
+    while seen < expected.len() {
+        assert!(Instant::now() < deadline, "listener admission deadline");
+        let report = owner.poll().unwrap();
+        assert!(report.completed.is_empty());
+        let end = seen + report.admissions.len();
+        assert!(end <= expected.len(), "unexpected extra admission");
+        assert_eq!(report.admissions.as_slice(), &expected[seen..end]);
+        seen = end;
+        if seen < expected.len() {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
 }
 
 fn receive_fixture(socket: TcpStream, context: &Context, key: &SigningKey) -> Result<(), Fault> {
@@ -119,15 +130,16 @@ fn listener_bounds_accept_bursts_and_reaps_before_readmission() {
     let (a, _, _) = route(&mut owner, 1);
     let (b, _, _) = route(&mut owner, 2);
     let parked = connect(a);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
 
     // More connections are queued by the OS on the second port. A tick
     // accepts at most one per route and never queues denied sockets in memory.
     let burst: Vec<_> = (0..3).map(|_| connect(b)).collect();
+    // One route may contribute at most one admission per tick. Wait for
+    // each original queued socket; the same deadline bounds the whole burst.
+    let deadline = Instant::now() + DEADLINE;
     for _ in 0..burst.len() {
-        let report = owner.poll().unwrap();
-        assert_eq!(report.admissions, vec![Err(Fault::Authorization)]);
-        assert!(report.completed.is_empty());
+        wait_admissions(&mut owner, &[Err(Fault::Authorization)], deadline);
         assert_eq!(owner.sender.workers.len(), 1);
     }
     for socket in burst {
@@ -141,7 +153,7 @@ fn listener_bounds_accept_bursts_and_reaps_before_readmission() {
 
     // The rejected connections never consumed Registry admission for b.
     let admitted = connect(b);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
     admitted.shutdown(Shutdown::Both).unwrap();
     assert_eq!(wait_completed(&mut owner, 1), vec![Err(Fault::Closed)]);
 }
@@ -153,11 +165,12 @@ fn listener_shares_ksf_budget_and_joins_on_close() {
     let (b, _, _) = route(&mut owner, 2);
     let (c, _, _) = route(&mut owner, 3);
     let parked = [connect(a), connect(b)];
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(()), Ok(())]);
+    wait_admissions(&mut owner, &[Ok(()), Ok(())], Instant::now() + DEADLINE);
     let denied = connect(c);
-    assert_eq!(
-        owner.poll().unwrap().admissions,
-        vec![Err(Fault::Authorization)]
+    wait_admissions(
+        &mut owner,
+        &[Err(Fault::Authorization)],
+        Instant::now() + DEADLINE,
     );
     assert_closed(denied);
     assert_eq!(owner.sender.workers.len(), 2);
@@ -181,7 +194,7 @@ fn listener_preserves_pinned_context_and_one_shot_across_ports() {
     // Connecting to a different port does not select the receiver's claimed
     // invitation. The existing signed context check fails on route a.
     let wrong = connect(a);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(())]);
+    wait_admissions(&mut owner, &[Ok(())], Instant::now() + DEADLINE);
     assert_eq!(
         receive_fixture(wrong, &context_b, &receiver_b),
         Err(Fault::Closed)
@@ -190,7 +203,7 @@ fn listener_preserves_pinned_context_and_one_shot_across_ports() {
 
     let peer_b = connect(b);
     let peer_c = connect(c);
-    assert_eq!(owner.poll().unwrap().admissions, vec![Ok(()), Ok(())]);
+    wait_admissions(&mut owner, &[Ok(()), Ok(())], Instant::now() + DEADLINE);
     thread::scope(|scope| {
         let b = scope.spawn(|| receive_fixture(peer_b, &context_b, &receiver_b));
         let c = scope.spawn(|| receive_fixture(peer_c, &context_c, &receiver_c));
