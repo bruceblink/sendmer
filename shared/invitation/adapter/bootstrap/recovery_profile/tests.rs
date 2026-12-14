@@ -137,80 +137,103 @@ struct ConfirmedReceiver {
     transcript: ApprovalTranscript,
 }
 
+use crate::invitation::control::{ControlError, recovery_candidate::CandidateWire};
+
+trait HandshakeWire {
+    fn receive<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError>;
+    fn send(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError>;
+}
+
+fn frame_error(error: &io::Error) -> ControlError {
+    match error.kind() {
+        io::ErrorKind::InvalidData => ControlError::Frame,
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => ControlError::Timeout,
+        io::ErrorKind::UnexpectedEof
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::BrokenPipe => ControlError::Closed,
+        _ => ControlError::Io,
+    }
+}
+
+impl HandshakeWire for TcpStream {
+    fn receive<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError> {
+        read_frame(self, kind).map_err(|e| frame_error(&e))
+    }
+    fn send(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError> {
+        write_frame(self, kind, body).map_err(|e| frame_error(&e))
+    }
+}
+
+impl HandshakeWire for CandidateWire<'_> {
+    fn receive<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError> {
+        self.read_fixed(kind.header())
+    }
+    fn send(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError> {
+        self.write_fixed(kind.header(), body)
+    }
+}
+
 fn sender_handshake<'a>(
     p: &'a RecoveryPublisher,
-    socket: &mut TcpStream,
+    socket: &mut impl HandshakeWire,
     code: &ShortCode,
-) -> ConfirmedSender<'a> {
-    write_frame(socket, Kind::Offer, &p.offer.encode()).unwrap();
-    let hello = read_frame::<HELLO_BYTES>(socket, Kind::Hello).unwrap();
-    let attempt = p.bind(&hello, NOW).unwrap();
-    let share = read_frame::<129>(socket, Kind::ReceiverShare).unwrap();
+) -> Result<ConfirmedSender<'a>, ControlError> {
+    socket.send(Kind::Offer, &p.offer.encode())?;
+    let hello = socket.receive::<HELLO_BYTES>(Kind::Hello)?;
+    let attempt = p.bind(&hello, NOW)?;
+    let share = socket.receive::<129>(Kind::ReceiverShare)?;
     let pa = &share[..65];
-    attempt.verify_receiver_share(pa, &share[65..]).unwrap();
-    let (pb, pending) = attempt.start_pake(code).unwrap();
-    let signature = attempt.sign_share(pa, &pb).unwrap();
-    write_frame(
-        socket,
-        Kind::SenderShare,
-        &[pb.as_slice(), &signature].concat(),
-    )
-    .unwrap();
-    let pending = pending.finish(pa).unwrap();
-    let ca = read_frame::<32>(socket, Kind::ReceiverMac).unwrap();
+    attempt.verify_receiver_share(pa, &share[65..])?;
+    let (pb, pending) = attempt.start_pake(code)?;
+    let signature = attempt.sign_share(pa, &pb)?;
+    socket.send(Kind::SenderShare, &[pb.as_slice(), &signature].concat())?;
+    let pending = pending.finish(pa)?;
+    let ca = socket.receive::<32>(Kind::ReceiverMac)?;
     let cb = pending.confirmation().to_vec();
-    let confirmed = pending.confirm(&ca).unwrap();
-    write_frame(socket, Kind::SenderMac, &cb).unwrap();
-    let ready = read_frame::<64>(socket, Kind::Ready).unwrap();
+    let confirmed = pending.confirm(&ca)?;
+    socket.send(Kind::SenderMac, &cb)?;
+    let ready = socket.receive::<64>(Kind::Ready)?;
     verify_proof(
         &attempt.context.receiver_id,
         &attempt.context,
         3,
         &[pa, &pb, &ca, &cb],
         &ready,
-    )
-    .unwrap();
-    ConfirmedSender {
+    )?;
+    Ok(ConfirmedSender {
         attempt,
         crypto: confirmed,
-        transcript: ApprovalTranscript::from_parts(pa, &pb, &ca, &cb).unwrap(),
-    }
+        transcript: ApprovalTranscript::from_parts(pa, &pb, &ca, &cb)?,
+    })
 }
 
 fn receiver_handshake(
-    socket: &mut TcpStream,
+    socket: &mut impl HandshakeWire,
     pin: &[u8; 32],
     code: &ShortCode,
-) -> ConfirmedReceiver {
-    let offer = read_frame::<OFFER_BYTES>(socket, Kind::Offer).unwrap();
-    let attempt = RecoveryOffer::parse(V1, &offer, pin, NOW)
-        .unwrap()
-        .begin(NOW)
-        .unwrap();
-    write_frame(socket, Kind::Hello, &attempt.hello()).unwrap();
-    let (pa, pending) = attempt.start_pake(code).unwrap();
-    let signature = attempt.sign_share(&pa).unwrap();
-    write_frame(
-        socket,
-        Kind::ReceiverShare,
-        &[pa.as_slice(), &signature].concat(),
-    )
-    .unwrap();
-    let share = read_frame::<129>(socket, Kind::SenderShare).unwrap();
+) -> Result<ConfirmedReceiver, ControlError> {
+    let offer = socket.receive::<OFFER_BYTES>(Kind::Offer)?;
+    let attempt = RecoveryOffer::parse(V1, &offer, pin, NOW)?.begin(NOW)?;
+    socket.send(Kind::Hello, &attempt.hello())?;
+    let (pa, pending) = attempt.start_pake(code)?;
+    let signature = attempt.sign_share(&pa)?;
+    socket.send(Kind::ReceiverShare, &[pa.as_slice(), &signature].concat())?;
+    let share = socket.receive::<129>(Kind::SenderShare)?;
     let pb = &share[..65];
-    attempt.verify_sender_share(&pa, pb, &share[65..]).unwrap();
-    let pending = pending.finish(pb).unwrap();
+    attempt.verify_sender_share(&pa, pb, &share[65..])?;
+    let pending = pending.finish(pb)?;
     let ca = pending.confirmation().to_vec();
-    write_frame(socket, Kind::ReceiverMac, &ca).unwrap();
-    let cb = read_frame::<32>(socket, Kind::SenderMac).unwrap();
-    let confirmed = pending.confirm(&cb).unwrap();
-    let ready = attempt.sign_ready(&confirmed, &pa, pb, &ca, &cb).unwrap();
-    write_frame(socket, Kind::Ready, &ready).unwrap();
-    ConfirmedReceiver {
+    socket.send(Kind::ReceiverMac, &ca)?;
+    let cb = socket.receive::<32>(Kind::SenderMac)?;
+    let confirmed = pending.confirm(&cb)?;
+    let ready = attempt.sign_ready(&confirmed, &pa, pb, &ca, &cb)?;
+    socket.send(Kind::Ready, &ready)?;
+    Ok(ConfirmedReceiver {
         attempt,
         crypto: confirmed,
-        transcript: ApprovalTranscript::from_parts(&pa, pb, &ca, &cb).unwrap(),
-    }
+        transcript: ApprovalTranscript::from_parts(&pa, pb, &ca, &cb)?,
+    })
 }
 
 #[test]
@@ -233,7 +256,7 @@ fn recovery_profile_real_tcp_authenticated_handshake() {
     let (sender, receiver) = std::thread::scope(|scope| {
         let sender = scope.spawn(|| sender_handshake(&p, &mut server, &code));
         let receiver = receiver_handshake(&mut client, &pin, &code);
-        (sender.join().unwrap(), receiver)
+        (sender.join().unwrap().unwrap(), receiver.unwrap())
     });
     // Actual mutually confirmed AEAD, with synthetic payload only; not
     // directory approval, Registry admission, or a Core transfer.

@@ -496,3 +496,6 @@ impl ReceiverDirectoryReservation<'_> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub mod recovery_candidate;

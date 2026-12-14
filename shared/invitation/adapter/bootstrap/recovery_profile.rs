@@ -120,8 +120,13 @@ enum Kind {
     ReceiverMac = 3,
     SenderMac = 4,
     Ready = 5,
+    SenderApproval = 7,
+    ReceiverApproval = 8,
     Offer = 13,
     Hello = 14,
+    DirectorySummary = 15,
+    CapabilityOffer = 16,
+    CapabilityReply = 17,
 }
 
 impl Kind {
@@ -130,6 +135,9 @@ impl Kind {
             Self::ReceiverShare | Self::SenderShare => 129,
             Self::ReceiverMac | Self::SenderMac => 32,
             Self::Ready => 64,
+            Self::SenderApproval | Self::ReceiverApproval => 65,
+            Self::DirectorySummary => 12 + 99 + crate::invitation::TAG_BYTES,
+            Self::CapabilityOffer | Self::CapabilityReply => 67,
             Self::Offer => OFFER_BYTES,
             Self::Hello => HELLO_BYTES,
         }

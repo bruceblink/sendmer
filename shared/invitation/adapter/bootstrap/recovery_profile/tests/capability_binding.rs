@@ -219,7 +219,7 @@ fn authenticate(p: &Fixture) -> (ConfirmedSender<'_>, ConfirmedReceiver) {
     std::thread::scope(|scope| {
         let sender = scope.spawn(|| sender_handshake(&p.publisher, &mut server, &code));
         let receiver = receiver_handshake(&mut client, &pin, &code);
-        (sender.join().unwrap(), receiver)
+        (sender.join().unwrap().unwrap(), receiver.unwrap())
     })
 }
 
@@ -357,3 +357,5 @@ async fn authenticated_capability_binds_real_tm1_ticket_and_root() {
     pending.verify(&grant).unwrap();
     handle.cancel().await.unwrap();
 }
+
+mod live_control;

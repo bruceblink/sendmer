@@ -202,6 +202,18 @@ impl<'a> Wire<'a> {
         self.check()
     }
 
+    // Test-only access to the original bounded socket I/O. The isolated
+    // candidate supplies its own exact frame header, never the legacy parser.
+    #[cfg(test)]
+    pub(super) fn candidate_read(&mut self, out: &mut [u8]) -> Result<(), ControlError> {
+        self.read_exact(out)
+    }
+
+    #[cfg(test)]
+    pub(super) fn candidate_write(&mut self, bytes: &[u8]) -> Result<(), ControlError> {
+        self.write_all(bytes)
+    }
+
     pub(super) fn read<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError> {
         if N != kind.len() {
             return Err(ControlError::Frame);

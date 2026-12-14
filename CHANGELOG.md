@@ -46,7 +46,9 @@
 
 - E13.2-D：PR #81 独立认证 bootstrap profile 与控制帧测试原型、实际 TCP PAKE 双向确认、旧协议双向拒绝与资源结算已通过全量候选 20/20、PAKE 4/4 与独立日常 main 8/8、PAKE 1/1，见 [71](docs/71-e132d-recovery-bootstrap-profile.md)。
 
-- E13.2-D 当前候选：原认证会话、批准目录、加密 Ticket 和双方能力记录绑定到独立恢复签名用途的测试专用组合，见 [72](docs/72-e132d-authenticated-capability-binding.md)。
+- E13.2-D：PR #82 原认证会话与目录恢复能力绑定及新签名用途测试组合已通过全量候选 20/20、PAKE 4/4 并合并，见 [72](docs/72-e132d-authenticated-capability-binding.md)。
+
+- E13.2-D 当前候选：真实认证 TCP 控制连接、原目录批准/Ticket/能力记录交换及实际 Wire/租约生命周期测试原型，见 [73](docs/73-e132d-live-control-lifecycle.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
