@@ -1,6 +1,6 @@
 # E13.2-D：目录恢复能力与兼容性契约候选
 
-状态：测试专用候选，2026-12-14。生产目录网络恢复仍禁用。
+状态：测试专用原型已完成全量候选及独立 main 验收（2026-12-14，第 5 节）。生产目录网络恢复仍禁用。
 基线 main：`ec20dfb790e97cacadc844fce69c642f6bf8bab2`，
 Git Tree：`22718b70d286b3f509fa426e5c8ad3e3f86f30f6`。
 [原会话授权](69-e132d-directory-resume-authorization.md) ·
@@ -97,3 +97,19 @@ CI 策略、发行版本、原/新 Python 向量 4/4 + 4/4、159 个变更文档
 共享邀请测试变更使用同仓库 ci/full- 候选，全量常规 20 和 PAKE 4；
 候选实际日志及审查通过后 Rebase，独立日常 main 8+1 验收。
 本轮不分配生产协议、不开放实际恢复、不进入 E13.2-E。
+
+
+## 5. 最终验收记录（2026-12-14）
+
+[PR #80](https://github.com/bruceblink/sendmer/pull/80) 精确候选 head
+`ff0189b209682606132a5e888f259a3ce3099854`，
+[全量常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49219633330)、
+[全量 PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49219633276)。
+实际五平台 stable 与四个独立 PAKE 作业日志均已核对；
+六项新增能力测试、原授权、目录禁用及原单文件恢复回归通过，无未解决审查问题。
+Rebase 后 main `3042a5cd8f01e999ea9b67cc161154d6edec5ab6` 的 Git Tree
+`cbb55d1f1f543874994b6d91bef23638e32cdba8` 与实际测试候选完全一致。
+[独立常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/49220940303)、
+[独立 PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49220940098)。
+实际 Linux GNU、macOS ARM64、Windows MSVC 与独立适配器日志已核对。
+合并分支已不存在。下一切片：[71](71-e132d-recovery-bootstrap-profile.md)。

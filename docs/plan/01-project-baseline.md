@@ -25,7 +25,7 @@ sendmer 是轻量级、安全、可嵌入、支持恢复的点对点文件传输
 - R13.1 已取得真实 relay、发送方/接收进程重启、实际缺失 GET、隔离 QUIC 数据故障和双链路路由切换证据。PR #55 已合并且主线通过；候选/主线切换结算分别 6191/6125 ms，主链路切断后转发零字节。[主线实际日志](https://github.com/bruceblink/sendmer/actions/runs/48719763547/job/149763025131)、[最终记录](https://github.com/bruceblink/sendmer/pull/55#issuecomment-7611013450)。物理设备与网络切换不在证明范围。
 - A13.1-A 公告参考契约已验收，PR #58 候选及独立主线 CI 各 20/20，15 个平台/工具链作业分别执行七项公告测试；尚无正式发现网络入口。见 [51](../51-a131-discovery-announcement-contract.md) 与 [最终验收](https://github.com/bruceblink/sendmer/pull/58#issuecomment-7616109041)。
 - A13.1-B 已完成隔离 Linux multicast 验收；PR #60 的 A13.1-C 未合并，按[关闭审计](https://github.com/bruceblink/sendmer/pull/60#issuecomment-7645525697)保留候选分支，不将发现后续功能记为完成。
-- E13.2-A 已完成设计审查。E13.2-B 目录摘要、同源 TM1、双方批准、接收端绑定、缓存复验及 provider 请求边界已完成验收；E13.2-C 目录接收与保存功能已完成研发验收，当前处于 E13.2-D 目录传输取消与恢复，Core 恢复证据、目录签名用途域测试原型及原已批准目录交付的一次性授权测试组合已验收，当前为目录恢复能力与兼容性契约测试原型；尚未发行目录邀请功能，正式 CLI 不自动放开目录输入。见 [06](06-secure-invitation-extension.md)。
+- E13.2-A 已完成设计审查。E13.2-B 目录摘要、同源 TM1、双方批准、接收端绑定、缓存复验及 provider 请求边界已完成验收；E13.2-C 目录接收与保存功能已完成研发验收，当前处于 E13.2-D 目录传输取消与恢复，Core 恢复证据、目录签名用途域测试原型及原已批准目录交付的一次性授权测试组合已验收，目录恢复能力与兼容性契约测试原型已通过候选与独立 main 验收，当前为独立认证 bootstrap profile 与控制帧测试原型；尚未发行目录邀请功能，正式 CLI 不自动放开目录输入。见 [06](06-secure-invitation-extension.md)。
 - P13.1 原检查点基准、Windows 原生资源采样及独立内容导入切片均已验收。PR #56 的三组检查点及两组实际 1000 文件配对导入通过，原始工件校验与合并后主线门禁均完成；见 [04](04-performance-and-resources.md)。十万独立文件压力测量仍是非阻塞研究。
 
 ## 架构与职责

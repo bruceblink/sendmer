@@ -1,0 +1,253 @@
+use super::*;
+use crate::invitation::Sender;
+use std::{
+    io::Cursor,
+    net::{TcpListener, TcpStream},
+    time::Duration,
+};
+
+const NOW: u64 = 1_790_000_000_000;
+const V1: ExpectedProfile = ExpectedProfile::RecoveryV1;
+
+fn published() -> RecoveryPublisher {
+    RecoveryPublisher::new(NOW, 600_000, 53318).unwrap()
+}
+
+fn receiver(p: &RecoveryPublisher) -> ReceiverAttempt {
+    RecoveryOffer::parse(V1, &p.offer.encode(), &p.offer.0.fingerprint(), NOW)
+        .unwrap()
+        .begin(NOW)
+        .unwrap()
+}
+
+#[test]
+fn recovery_profile_strict_pin_version_and_legacy_isolation() {
+    let p = published();
+    let bytes = p.offer.encode();
+    let legacy = p.offer.0.encode();
+    let pin = p.offer.0.fingerprint();
+    assert_eq!(bytes.len(), legacy.len());
+    assert!(Offer::parse(&bytes).is_err());
+    assert!(PinnedOffer::parse(&bytes, &pin, NOW).is_err());
+    assert!(RecoveryOffer::parse(V1, &legacy, &pin, NOW).is_err());
+    assert!(RecoveryOffer::parse(ExpectedProfile::Legacy, &bytes, &pin, NOW).is_err());
+    assert!(matches!(
+        RecoveryOffer::parse(V1, &bytes, &[0; 32], NOW),
+        Err(Error::Identity)
+    ));
+    assert!(matches!(
+        RecoveryOffer::parse(V1, &bytes, &pin, NOW + 600_000),
+        Err(Error::Expired)
+    ));
+    for n in 0..bytes.len() {
+        assert!(RecoveryOffer::parse(V1, &bytes[..n], &pin, NOW).is_err());
+    }
+    let mut extra = bytes.to_vec();
+    extra.push(0);
+    assert!(RecoveryOffer::parse(V1, &extra, &pin, NOW).is_err());
+    for offset in [
+        0,
+        OFFER_DOMAIN.len() + 1,
+        OFFER_DOMAIN.len() + 3,
+        OFFER_DOMAIN.len() + 4,
+        OFFER_BYTES - 1,
+    ] {
+        let mut bad = bytes;
+        bad[offset] ^= 1;
+        assert!(RecoveryOffer::parse(V1, &bad, &pin, NOW).is_err());
+    }
+    let mut weak = bytes;
+    weak[OFFER_DOMAIN.len() + 29..OFFER_DOMAIN.len() + 61].fill(0);
+    assert!(RecoveryOffer::parse(V1, &weak, &pin, NOW).is_err());
+    assert_ne!(p.offer.digest(), p.offer.0.digest());
+}
+
+#[test]
+fn recovery_profile_binds_exact_offer_and_rejects_legacy_hello() {
+    let p = published();
+    let r = receiver(&p);
+    let s = p.bind(&r.hello(), NOW).unwrap();
+    assert_eq!(s.context.bytes(), r.context.bytes());
+    assert_eq!(s.context.envelope_digest, p.offer.digest());
+
+    // Same invitation/identity fingerprint, different endpoint in the
+    // actual recovery offer: the original publisher must reject its hello.
+    let mut changed = p.offer.encode();
+    changed[OFFER_DOMAIN.len() + 62] ^= 1;
+    let changed = RecoveryOffer::parse(V1, &changed, &p.offer.0.fingerprint(), NOW)
+        .unwrap()
+        .begin(NOW)
+        .unwrap();
+    assert!(matches!(p.bind(&changed.hello(), NOW), Err(Error::Offer)));
+    let legacy = PinnedOffer::parse(&p.offer.0.encode(), &p.offer.0.fingerprint(), NOW)
+        .unwrap()
+        .begin(NOW)
+        .unwrap();
+    assert!(matches!(p.bind(&legacy.hello(), NOW), Err(Error::Offer)));
+    let mut hello = r.hello();
+    hello[48..].copy_from_slice(&p.offer.0.digest());
+    assert!(matches!(p.bind(&hello, NOW), Err(Error::Offer)));
+    assert!(matches!(
+        p.bind(&r.hello(), NOW + 600_000),
+        Err(Error::Expired)
+    ));
+    assert!(matches!(p.bind(&r.hello()[..79], NOW), Err(Error::Offer)));
+}
+
+#[test]
+fn recovery_profile_actual_pake_rejects_context_substitution() {
+    let p = published();
+    let r = receiver(&p);
+    let s = p.bind(&r.hello(), NOW).unwrap();
+    let legacy_context = Context {
+        envelope_digest: p.offer.0.digest(),
+        ..r.context
+    };
+    let code = ShortCode::generate().unwrap();
+    let (pa, a) = r.start_pake(&code).unwrap();
+    let old_signature = sign_proof(&r.key, &legacy_context, 1, &[&pa]);
+    assert_eq!(
+        s.verify_receiver_share(&pa, &old_signature),
+        Err(Error::Identity)
+    );
+    let w = code.scalar(&legacy_context).unwrap();
+    let (pb, b) = crate::invitation::start_sender(&legacy_context, &w).unwrap();
+    let old_signature = sign_proof(&p.key, &legacy_context, 2, &[&pa, &pb]);
+    assert_eq!(
+        r.verify_sender_share(&pa, &pb, &old_signature),
+        Err(Error::Identity)
+    );
+    let a = a.finish(&pb).unwrap();
+    let b = b.finish(&pa).unwrap();
+    let ca = a.confirmation().to_vec();
+    let cb = b.confirmation().to_vec();
+    assert!(matches!(a.confirm(&cb), Err(Error::Confirmation)));
+    assert!(matches!(b.confirm(&ca), Err(Error::Confirmation)));
+}
+
+fn sender_handshake(p: &RecoveryPublisher, socket: &mut TcpStream, code: &ShortCode) -> Sender {
+    write_frame(socket, Kind::Offer, &p.offer.encode()).unwrap();
+    let hello = read_frame::<HELLO_BYTES>(socket, Kind::Hello).unwrap();
+    let attempt = p.bind(&hello, NOW).unwrap();
+    let share = read_frame::<129>(socket, Kind::ReceiverShare).unwrap();
+    let pa = &share[..65];
+    attempt.verify_receiver_share(pa, &share[65..]).unwrap();
+    let (pb, pending) = attempt.start_pake(code).unwrap();
+    let signature = attempt.sign_share(pa, &pb).unwrap();
+    write_frame(
+        socket,
+        Kind::SenderShare,
+        &[pb.as_slice(), &signature].concat(),
+    )
+    .unwrap();
+    let pending = pending.finish(pa).unwrap();
+    let ca = read_frame::<32>(socket, Kind::ReceiverMac).unwrap();
+    let cb = pending.confirmation().to_vec();
+    let confirmed = pending.confirm(&ca).unwrap();
+    write_frame(socket, Kind::SenderMac, &cb).unwrap();
+    let ready = read_frame::<64>(socket, Kind::Ready).unwrap();
+    verify_proof(
+        &attempt.context.receiver_id,
+        &attempt.context,
+        3,
+        &[pa, &pb, &ca, &cb],
+        &ready,
+    )
+    .unwrap();
+    confirmed
+}
+
+fn receiver_handshake(socket: &mut TcpStream, pin: &[u8; 32], code: &ShortCode) -> Receiver {
+    let offer = read_frame::<OFFER_BYTES>(socket, Kind::Offer).unwrap();
+    let attempt = RecoveryOffer::parse(V1, &offer, pin, NOW)
+        .unwrap()
+        .begin(NOW)
+        .unwrap();
+    write_frame(socket, Kind::Hello, &attempt.hello()).unwrap();
+    let (pa, pending) = attempt.start_pake(code).unwrap();
+    let signature = attempt.sign_share(&pa).unwrap();
+    write_frame(
+        socket,
+        Kind::ReceiverShare,
+        &[pa.as_slice(), &signature].concat(),
+    )
+    .unwrap();
+    let share = read_frame::<129>(socket, Kind::SenderShare).unwrap();
+    let pb = &share[..65];
+    attempt.verify_sender_share(&pa, pb, &share[65..]).unwrap();
+    let pending = pending.finish(pb).unwrap();
+    let ca = pending.confirmation().to_vec();
+    write_frame(socket, Kind::ReceiverMac, &ca).unwrap();
+    let cb = read_frame::<32>(socket, Kind::SenderMac).unwrap();
+    let confirmed = pending.confirm(&cb).unwrap();
+    let ready = attempt.sign_ready(&confirmed, &pa, pb, &ca, &cb).unwrap();
+    write_frame(socket, Kind::Ready, &ready).unwrap();
+    confirmed
+}
+
+#[test]
+fn recovery_profile_real_tcp_authenticated_handshake() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut client = TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    for socket in [&client, &server] {
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        socket
+            .set_write_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+    }
+    let p = RecoveryPublisher::new(NOW, 600_000, address.port()).unwrap();
+    let pin = p.offer.0.fingerprint();
+    let code = ShortCode::generate().unwrap();
+    let (sender, receiver) = std::thread::scope(|scope| {
+        let sender = scope.spawn(|| sender_handshake(&p, &mut server, &code));
+        let receiver = receiver_handshake(&mut client, &pin, &code);
+        (sender.join().unwrap(), receiver)
+    });
+    // Actual mutually confirmed AEAD, with synthetic payload only; not
+    // directory approval, Registry admission, or a Core transfer.
+    let sealed = sender.seal(b"test-only-payload").unwrap();
+    assert_eq!(&*receiver.open(sealed).unwrap(), b"test-only-payload");
+}
+
+#[test]
+fn recovery_profile_frame_parser_rejects_legacy_unknown_order_and_lengths() {
+    let p = published();
+    let mut good = Vec::new();
+    write_frame(&mut good, Kind::Offer, &p.offer.encode()).unwrap();
+    assert_eq!(
+        read_frame::<OFFER_BYTES>(&mut Cursor::new(&good), Kind::Offer).unwrap(),
+        p.offer.encode()
+    );
+    for n in 0..good.len() {
+        assert!(read_frame::<OFFER_BYTES>(&mut Cursor::new(&good[..n]), Kind::Offer).is_err());
+    }
+    let mut legacy_header = Kind::Offer.header();
+    legacy_header[..4].copy_from_slice(b"SMI3");
+    for header in [
+        legacy_header,
+        Kind::Hello.header(),
+        [b'S', b'M', b'I', b'4', 255, 0, 0, 0, 0],
+        [b'S', b'M', b'I', b'4', 13, 255, 255, 255, 255],
+    ] {
+        let mut bad = good.clone();
+        bad[..9].copy_from_slice(&header);
+        let mut input = Cursor::new(&bad);
+        assert_eq!(
+            read_frame::<OFFER_BYTES>(&mut input, Kind::Offer)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(input.position(), 9);
+    }
+    let mut wrong = Cursor::new(&good);
+    assert!(read_frame::<1>(&mut wrong, Kind::Offer).is_err());
+    assert_eq!(wrong.position(), 0);
+    let mut output = Vec::new();
+    assert!(write_frame(&mut output, Kind::Offer, &[0]).is_err());
+    assert!(output.is_empty());
+}

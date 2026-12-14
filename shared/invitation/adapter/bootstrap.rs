@@ -388,3 +388,6 @@ impl SenderAttempt<'_> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod recovery_profile;

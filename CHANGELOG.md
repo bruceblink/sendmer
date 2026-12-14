@@ -42,7 +42,9 @@
 
 - E13.2-D：PR #79 原已批准目录交付与 Registry 单次签名许可测试组合及接收方按值消费许可状态已完成全量候选 20/20、PAKE 4/4 和独立日常 main 8/8、PAKE 1/1；不新增生产恢复帧或实际 Core 恢复调用，见 [69](docs/69-e132d-directory-resume-authorization.md)。
 
-- E13.2-D 当前候选：目录恢复能力契约及双方意愿固定签名记录、原会话/批准/Ticket 绑定与兼容性设计；仅测试构建，无生产 profile 或帧变更，见 [70](docs/70-e132d-directory-resume-capability.md)。
+- E13.2-D：PR #80 目录恢复能力契约及双方意愿固定签名记录、原会话/批准/Ticket 绑定与兼容性设计已通过全量候选 20/20、PAKE 4/4 与独立日常 main 8/8、PAKE 1/1；仅测试构建，无生产 profile 或帧变更，见 [70](docs/70-e132d-directory-resume-capability.md)。
+
+- E13.2-D 当前候选：独立认证 bootstrap profile 与控制帧测试原型、实际 TCP PAKE 双向确认、旧协议双向拒绝与资源结算，见 [71](docs/71-e132d-recovery-bootstrap-profile.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
