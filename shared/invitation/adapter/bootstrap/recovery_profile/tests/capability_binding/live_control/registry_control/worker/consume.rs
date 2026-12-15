@@ -112,6 +112,7 @@ fn first_attempt(
 enum Mode {
     Complete,
     CompleteReceipt,
+    InvalidReceipt,
     RevokeBeforeGrant,
     RevokeAfterGrant,
     DenyGrant,
@@ -122,7 +123,10 @@ enum Mode {
 
 impl Mode {
     const fn completes(self) -> bool {
-        matches!(self, Self::Complete | Self::CompleteReceipt)
+        matches!(
+            self,
+            Self::Complete | Self::CompleteReceipt | Self::InvalidReceipt
+        )
     }
 
     const fn stalls_resume(self) -> bool {
@@ -133,6 +137,7 @@ impl Mode {
         match self {
             Self::Complete => None,
             Self::CompleteReceipt => Some("complete-receipt"),
+            Self::InvalidReceipt => Some("invalid-receipt"),
             Self::RevokeBeforeGrant => Some("revoke-before-grant"),
             Self::RevokeAfterGrant => Some("revoke-after-grant"),
             Self::DenyGrant => Some("deny-grant"),
@@ -145,6 +150,7 @@ impl Mode {
     fn from_root(root: &Path) -> Self {
         [
             Self::CompleteReceipt,
+            Self::InvalidReceipt,
             Self::RevokeBeforeGrant,
             Self::RevokeAfterGrant,
             Self::DenyGrant,
@@ -302,8 +308,8 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
     let (mut receiver, result) = granted.consume(&rt, events.clone()).unwrap();
     assert_completed(root, &events, &result);
     mark(root, "second-settled");
-    if mode == Mode::CompleteReceipt {
-        receipt::send(&mut receiver, root);
+    if matches!(mode, Mode::CompleteReceipt | Mode::InvalidReceipt) {
+        receipt::send(&mut receiver, root, mode == Mode::InvalidReceipt);
     }
     wait_marker(root, "settled");
     assert_eq!(transport.usage(), (1, 0));
@@ -433,6 +439,7 @@ fn settle_rejected(
         }
         Mode::Complete
         | Mode::CompleteReceipt
+        | Mode::InvalidReceipt
         | Mode::RevokeDuringRecovery
         | Mode::SecondTimeout => unreachable!(),
     }
@@ -493,8 +500,17 @@ fn exercise(mode: Mode) {
         assert_eq!(p.transport.usage(), (1, 0));
         assert_eq!(p.transport.shares(), 1);
         registry_used(&p, &owner);
-        if mode == Mode::CompleteReceipt {
-            receipt::settle(&p, &owner, &negotiated, &mut wire, &provider, root.path());
+        if matches!(mode, Mode::CompleteReceipt | Mode::InvalidReceipt) {
+            receipt::settle(
+                &p,
+                &owner,
+                &negotiated,
+                &mut wire,
+                &provider,
+                root.path(),
+                mode == Mode::InvalidReceipt,
+            );
+            provider.assert_resumed(&cache.missing);
         }
         rt.block_on(provider.close());
         mark(root.path(), "settled");

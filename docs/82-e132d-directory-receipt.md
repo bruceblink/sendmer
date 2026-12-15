@@ -1,6 +1,6 @@
 # E13.2-D：实际目录恢复后的原签名收据与 Registry 完成结算
 
-状态：仅 root 测试候选，尚未验收。基线 main：e3bc8cca6a05bcd4b25e01e4b2874fa8177b85c8；
+状态：PR #92 已通过全量候选与独立 main 验收；仅 root 测试范围。基线 main：e3bc8cca6a05bcd4b25e01e4b2874fa8177b85c8；
 Git Tree：15dff5cb87f08f1d14f7f6ca18486f0923dc57fb。
 [上一切片验收](81-e132d-second-directory-timeout.md)。
 
@@ -34,3 +34,11 @@ Git Tree：15dff5cb87f08f1d14f7f6ca18486f0923dc57fb。
 四项原 Worker 签名许可回归及原用途收据证明回归，检查实际原生日志。
 Rebase 后独立 main 8 + PAKE 1。下一切片分别验证真实错误收据/撤销、实际 CandidateWorker
 最终结算的边界，不声称本阶段已形成生产目录恢复入口。不进入 E13.2-E，不创建 Tag 或 Release。
+
+## 4. 验收记录
+
+- 最终候选：4cec00ca93034328e21b0aa6e7994d5765a0f897；Rebase main：c14536622c455882c109063e203a895365e9447c。
+- 候选 Git Tree 与 main 一致：5cea9127e256b334fb3ffb0970fec2bd34a3e2c6。
+- 候选常规 20/20、PAKE 4/4（49545016748、49545016693）；独立 main 8/8、PAKE 1/1（49555075455、49555075428）。
+- 核查 Linux/macOS 实际日志，八项真实恢复、四项 Worker grant、原用途收据证明均通过。
+- 下一切片：[83](83-e132d-invalid-directory-receipt.md)。
