@@ -25,6 +25,26 @@ pub(super) fn grant_on_original(
     check_provider: impl Fn() -> Result<(), ControlError>,
     await_slot: impl FnOnce(&CandidateWire<'_>) -> Result<(), ControlError>,
 ) -> Result<(), ControlError> {
+    grant_on_original_with_delivery(
+        owner,
+        negotiated,
+        wire,
+        check_provider,
+        await_slot,
+        |wire, grant| wire.send(Kind::DirectoryResumeGrant, &grant),
+    )
+}
+
+// Test-only injection at delivery, after the original Registry consumes
+// the permission and the original sender signs the verified request.
+pub(super) fn grant_on_original_with_delivery(
+    owner: &SessionOwner<'_>,
+    negotiated: &SenderNegotiated<'_>,
+    wire: &mut CandidateWire<'_>,
+    check_provider: impl Fn() -> Result<(), ControlError>,
+    await_slot: impl FnOnce(&CandidateWire<'_>) -> Result<(), ControlError>,
+    deliver: impl FnOnce(&mut CandidateWire<'_>, [u8; 64]) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
     let context = &negotiated.attempt.context;
     // Only the phase-specific bounded read may accept pending request bytes.
     owner.check(context)?;
@@ -51,7 +71,7 @@ pub(super) fn grant_on_original(
         .binding
         .sign_grant(negotiated.attempt.key, &request)?;
     check(wire)?;
-    wire.send(Kind::DirectoryResumeGrant, &grant)
+    deliver(wire, grant)
 }
 
 fn request(live: &LiveReceiver<'_>) -> [u8; 64] {

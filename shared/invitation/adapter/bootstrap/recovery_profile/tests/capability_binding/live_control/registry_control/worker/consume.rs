@@ -102,6 +102,8 @@ enum Mode {
     Complete,
     RevokeBeforeGrant,
     RevokeAfterGrant,
+    DenyGrant,
+    InvalidGrant,
 }
 
 impl Mode {
@@ -110,6 +112,8 @@ impl Mode {
             Self::Complete => None,
             Self::RevokeBeforeGrant => Some("revoke-before-grant"),
             Self::RevokeAfterGrant => Some("revoke-after-grant"),
+            Self::DenyGrant => Some("deny-grant"),
+            Self::InvalidGrant => Some("invalid-grant"),
         }
     }
 
@@ -118,6 +122,10 @@ impl Mode {
             Self::RevokeBeforeGrant
         } else if root.join("revoke-after-grant").is_file() {
             Self::RevokeAfterGrant
+        } else if root.join("deny-grant").is_file() {
+            Self::DenyGrant
+        } else if root.join("invalid-grant").is_file() {
+            Self::InvalidGrant
         } else {
             Self::Complete
         }
@@ -279,9 +287,16 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
     mark(root, "first-settled");
     wait_marker(root, "cache-inspected");
     let granted = evidenced.authorize();
-    if mode == Mode::RevokeBeforeGrant {
-        // The sender has already verified the request but did not sign/send a grant.
-        assert!(matches!(granted, Err(ControlError::Closed)));
+    let rejection = match mode {
+        Mode::RevokeBeforeGrant | Mode::DenyGrant => Some(ControlError::Closed),
+        Mode::InvalidGrant => Some(Error::Identity.into()),
+        _ => None,
+    };
+    if let Some(expected) = rejection {
+        match granted {
+            Err(error) => assert_eq!(error, expected),
+            Ok(_) => panic!("unexpected authorization before Core consumption"),
+        }
         assert_not_resumed(root, &events);
         drop(share);
         return;
@@ -351,6 +366,107 @@ fn registry_used(p: &RegisteredPublication, owner: &SessionOwner<'_>) {
     );
 }
 
+fn issue_grant(
+    mode: Mode,
+    p: &RegisteredPublication,
+    owner: &SessionOwner<'_>,
+    negotiated: &SenderNegotiated<'_>,
+    wire: &mut CandidateWire<'_>,
+    provider: &provider::Fixture,
+) -> Result<(), ControlError> {
+    if mode == Mode::InvalidGrant {
+        return grant::grant_on_original_with_delivery(
+            owner,
+            negotiated,
+            wire,
+            || provider.check_live(),
+            |wire| provider.await_slot(wire),
+            |wire, mut grant| {
+                grant[0] ^= 1;
+                wire.send(Kind::DirectoryResumeGrant, &grant)
+            },
+        );
+    }
+    grant::grant_on_original(
+        owner,
+        negotiated,
+        wire,
+        || provider.check_live(),
+        |wire| {
+            provider.await_slot(wire)?;
+            // Local policy acts only after the real request was verified
+            // and the provider slot is idle, before the Registry grant.
+            match mode {
+                Mode::RevokeBeforeGrant => p.revoke(),
+                Mode::DenyGrant => Err(ControlError::ResumeDisabled),
+                _ => Ok(()),
+            }
+        },
+    )
+}
+
+fn settle_rejected(
+    mode: Mode,
+    p: &RegisteredPublication,
+    owner: SessionOwner<'_>,
+    wire: CandidateWire<'_>,
+    receiver: &mut Process,
+    root: &Path,
+    result: Result<(), ControlError>,
+) {
+    match mode {
+        Mode::RevokeBeforeGrant => assert_eq!(
+            result,
+            Err(registry_error(RegistryError::Lifecycle(
+                crate::invitation::lifecycle::Error::Revoked,
+            ))),
+        ),
+        Mode::RevokeAfterGrant => {
+            result.unwrap();
+            receiver.wait_marker(root, "grant-verified");
+            registry_used(p, &owner);
+            p.revoke().unwrap();
+        }
+        Mode::DenyGrant => {
+            assert_eq!(result, Err(ControlError::ResumeDisabled));
+            // No grant was sent. Terminate the accepted handoff before EOF.
+            p.registry
+                .fail_handoff(&owner.session, Instant::now())
+                .unwrap();
+            registry_used(p, &owner);
+        }
+        Mode::InvalidGrant => {
+            result.unwrap();
+            registry_used(p, &owner);
+            // Wait for actual signature rejection while the original
+            // sender socket is still held open; EOF cannot explain it.
+            receiver.finish();
+            p.registry
+                .fail_handoff(&owner.session, Instant::now())
+                .unwrap();
+            registry_used(p, &owner);
+        }
+        Mode::Complete => unreachable!(),
+    }
+    if matches!(mode, Mode::RevokeBeforeGrant | Mode::RevokeAfterGrant) {
+        assert_eq!(
+            p.registry.grant_resume(&owner.session, Instant::now()),
+            Err(RegistryError::Lifecycle(
+                crate::invitation::lifecycle::Error::Revoked
+            ))
+        );
+    }
+    assert_eq!(p.transport.shares(), 1);
+    drop(owner);
+    drop(wire);
+    if mode == Mode::RevokeAfterGrant {
+        mark(root, "grant-revoked");
+    }
+    if mode != Mode::InvalidGrant {
+        receiver.finish();
+    }
+}
+
 fn exercise(mode: Mode) {
     let p = RegisteredPublication::new(Duration::from_secs(90));
     let root = tempfile::tempdir().unwrap();
@@ -373,21 +489,7 @@ fn exercise(mode: Mode) {
     provider.await_slot(&wire).unwrap();
     let missing = rt.block_on(provider.inspect(root.path()));
     mark(root.path(), "cache-inspected");
-    let result = grant::grant_on_original(
-        &owner,
-        &negotiated,
-        &mut wire,
-        || provider.check_live(),
-        |wire| {
-            provider.await_slot(wire)?;
-            // This hook is reached only after the actual original request
-            // has been read and verified. Revoke before Registry grant.
-            if mode == Mode::RevokeBeforeGrant {
-                p.revoke()?;
-            }
-            Ok(())
-        },
-    );
+    let result = issue_grant(mode, &p, &owner, &negotiated, &mut wire, &provider);
     if mode == Mode::Complete {
         result.unwrap();
         receiver.wait_marker(root.path(), "second-settled");
@@ -405,35 +507,15 @@ fn exercise(mode: Mode) {
             "directory_signed_recovery actual_timeout=true original_grant=true exact_missing_get=true cache_removed=true"
         );
     } else {
-        let revoked = RegistryError::Lifecycle(crate::invitation::lifecycle::Error::Revoked);
-        if mode == Mode::RevokeBeforeGrant {
-            assert_eq!(result, Err(registry_error(revoked)));
-        } else {
-            result.unwrap();
-            receiver.wait_marker(root.path(), "grant-verified");
-            registry_used(&p, &owner);
-            p.revoke().unwrap();
-        }
-        assert_eq!(
-            p.registry.grant_resume(&owner.session, Instant::now()),
-            Err(RegistryError::Lifecycle(
-                crate::invitation::lifecycle::Error::Revoked
-            ))
-        );
-        // Revocation closes the original control connection. Keep the data
-        // provider available so zero new GETs cannot be explained by its loss.
-        assert_eq!(p.transport.shares(), 1);
-        drop(owner);
-        drop(wire);
-        if mode == Mode::RevokeAfterGrant {
-            mark(root.path(), "grant-revoked");
-        }
-        receiver.finish();
+        settle_rejected(mode, &p, owner, wire, &mut receiver, root.path(), result);
+        // The data provider remains live after rejection, so an unchanged
+        // actual GET trace cannot be explained by provider shutdown.
         provider.check_live().unwrap();
         assert_eq!(rt.block_on(provider.inspect(root.path())), missing);
         rt.block_on(provider.close());
         eprintln!(
-            "directory_signed_recovery actual_timeout=true revoked=true no_second_get=true cache_preserved=true"
+            "directory_signed_recovery actual_timeout=true rejection={} no_second_get=true cache_preserved=true",
+            mode.marker().unwrap()
         );
     }
     drop(share);
@@ -454,4 +536,14 @@ fn registry_directory_real_timeout_revoked_before_grant_never_downloads_again() 
 #[test]
 fn registry_directory_real_timeout_revoked_after_verified_grant_never_downloads_again() {
     exercise(Mode::RevokeAfterGrant);
+}
+
+#[test]
+fn registry_directory_real_timeout_denied_grant_never_downloads_again() {
+    exercise(Mode::DenyGrant);
+}
+
+#[test]
+fn registry_directory_real_timeout_invalid_grant_never_downloads_again() {
+    exercise(Mode::InvalidGrant);
 }

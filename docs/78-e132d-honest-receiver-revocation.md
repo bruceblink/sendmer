@@ -1,6 +1,6 @@
 # E13.2-D：合规目录接收端许可前与验签后撤销测试候选
 
-状态：仅测试候选，尚未验收。基线 main：173f2cec43c658b73364796e4c4e97b21030b356；
+状态：测试原型已通过候选及独立 main 验收，不开放生产目录网络恢复。基线 main：173f2cec43c658b73364796e4c4e97b21030b356；
 Git Tree：c4ce11a1bc7d4c46233f078563f922fd3e0c4fb3。
 [真实空闲超时凭证与缺失 GET 验收](77-e132d-honest-directory-recovery.md)。
 
@@ -38,3 +38,19 @@ Git Tree：c4ce11a1bc7d4c46233f078563f922fd3e0c4fb3。
 Rebase 与独立 main 8+1。后续单独验证错误或拒绝的许可、恢复中撤销、
 第二次失败禁止再次恢复、签名收据与最终 Registry/Worker 结算。
 本切片没有生产目录网络恢复入口，不开放 E13.2-E，不发布。
+
+## 4. 最终验收（2026-12-15）
+
+[PR #88](https://github.com/bruceblink/sendmer/pull/88) 候选 head
+7df4508bd07983458783309e4230cf02ea1ec937；准确 Git Tree
+b9400636ca93f6329ce4a7b440369510e2b142cf。
+[全量候选 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49487046724)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49487046649) 全部通过。
+15 个原生候选矩阵日志均实际执行并通过三项真实超时恢复与撤销、四项旧 Worker 签名许可测试。
+Linux/macOS 根二进制 194 passed、7 ignored，Windows 190 passed、5 ignored，均 0 failed。
+ignored 为独立子进程入口。Sprite 本地指定测试达到 180 秒退出期限（124），不计为通过。
+Rebase 合并提交 329f7dc51c81770ee420e4082bd37bb042ea5261，准确 Tree 一致，候选分支已删除。
+[独立 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49488506940)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49488506934) 均通过，三平台实际专项测试通过。
+撤销仅证明已观察的原控制关闭；不外推未在网络显现的远端状态。
+下一切片见 [79](79-e132d-denied-invalid-directory-grant.md)。
