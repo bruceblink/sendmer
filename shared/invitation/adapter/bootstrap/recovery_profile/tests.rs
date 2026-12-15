@@ -346,4 +346,37 @@ fn recovery_profile_frame_parser_rejects_legacy_unknown_order_and_lengths() {
     assert!(output.is_empty());
 }
 
+#[cfg(feature = "invitation")]
+#[test]
+fn recovery_profile_receipt_frame_is_fixed_and_phase_specific() {
+    let receipt = [0x63; 64];
+    let mut frame = Vec::new();
+    write_frame(&mut frame, Kind::DirectoryReceipt, &receipt).unwrap();
+    assert_eq!(&frame[..9], b"SMI4\x14\x00\x00\x00\x40");
+    assert_eq!(
+        read_frame::<64>(&mut Cursor::new(&frame), Kind::DirectoryReceipt).unwrap(),
+        receipt
+    );
+    for size in 0..frame.len() {
+        assert!(
+            read_frame::<64>(&mut Cursor::new(&frame[..size]), Kind::DirectoryReceipt).is_err()
+        );
+    }
+    for kind in [Kind::DirectoryResumeRequest, Kind::DirectoryResumeGrant] {
+        assert!(read_frame::<64>(&mut Cursor::new(&frame), kind).is_err());
+        let mut wrong = frame.clone();
+        wrong[..9].copy_from_slice(&kind.header());
+        assert!(read_frame::<64>(&mut Cursor::new(&wrong), Kind::DirectoryReceipt).is_err());
+    }
+    let mut old = frame.clone();
+    old[..4].copy_from_slice(b"SMI3");
+    assert!(read_frame::<64>(&mut Cursor::new(&old), Kind::DirectoryReceipt).is_err());
+    let mut wrong_length = frame;
+    wrong_length[8] = 65;
+    assert!(read_frame::<64>(&mut Cursor::new(&wrong_length), Kind::DirectoryReceipt).is_err());
+    let mut output = Vec::new();
+    assert!(write_frame(&mut output, Kind::DirectoryReceipt, &receipt[..63]).is_err());
+    assert!(output.is_empty());
+}
+
 mod capability_binding;
