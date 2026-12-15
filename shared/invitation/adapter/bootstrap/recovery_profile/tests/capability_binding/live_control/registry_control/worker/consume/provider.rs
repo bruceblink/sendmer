@@ -36,7 +36,7 @@ async fn observe(
     let mut first = None;
     let mut bytes = 0_u64;
     let mut stalled = false;
-    let pause_resume = Mode::from_root(&root) == Mode::RevokeDuringRecovery;
+    let pause_resume = Mode::from_root(&root).stalls_resume();
     let mut resume = None;
     let mut resume_bytes = 0_u64;
     let mut resume_stalled = false;
@@ -326,7 +326,7 @@ impl Fixture {
         assert_eq!(state.requests.len(), 8);
     }
 
-    pub(super) async fn inspect_cancelled(&self, root: &Path, before: &CacheSnapshot) {
+    pub(super) async fn inspect_interrupted(&self, root: &Path, before: &CacheSnapshot) {
         self.check_live().unwrap();
         self.assert_resumed(&before.missing);
         let after = self.inspect_cache(root).await;

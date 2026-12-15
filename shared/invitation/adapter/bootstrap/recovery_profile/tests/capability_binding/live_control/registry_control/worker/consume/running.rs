@@ -1,6 +1,7 @@
-//! Real second Core transfer revoked while the original provider is busy.
-//! All coordination is test-only. Only the actual Wire can cancel the Core.
-use super::assertions::{assert_cancelled, assert_uncommitted};
+//! Real second Core transfer interrupted while the original provider is busy.
+//! All coordination is test-only. Only the actual Wire can cancel the Core;
+//! otherwise the stalled transfer must reach its actual idle timeout.
+use super::assertions::{assert_interrupted, assert_uncommitted};
 use super::*;
 
 struct RunningEvents {
@@ -33,6 +34,7 @@ pub(super) fn receive(
     rt: &tokio::runtime::Runtime,
     root: &Path,
     events: Arc<SenderEvents>,
+    mode: Mode,
 ) {
     let baseline = std::fs::read_to_string(root.join("cache-baseline"))
         .unwrap()
@@ -46,17 +48,22 @@ pub(super) fn receive(
     });
     // Same consuming entry as successful recovery. Original Wire monitoring
     // sends cancellation and awaits actual Core settlement; no marker cancels.
-    assert!(matches!(
-        granted.consume(rt, gate.clone()),
-        Err(ControlError::Closed)
-    ));
+    let expected = if mode == Mode::SecondTimeout {
+        ControlError::Core
+    } else {
+        ControlError::Closed
+    };
+    match granted.consume(rt, gate.clone()) {
+        Err(error) => assert_eq!(error, expected),
+        Ok(_) => panic!("unexpected successful second transfer"),
+    }
     assert!(gate.observed.load(Ordering::Acquire));
-    assert_cancelled(&events, baseline);
+    assert_interrupted(&events, baseline, mode);
     assert_uncommitted(root);
     mark(root, "second-settled");
 }
 
-pub(super) fn revoke(
+pub(super) fn settle(
     p: &RegisteredPublication,
     owner: SessionOwner<'_>,
     wire: CandidateWire<'_>,
@@ -74,16 +81,29 @@ pub(super) fn revoke(
     registry_used(p, &owner);
     assert_eq!(p.transport.usage(), (1, 0));
     assert_eq!(p.transport.shares(), 1);
-    p.revoke().unwrap();
-    assert_eq!(
-        p.registry.grant_resume(&owner.session, Instant::now()),
-        Err(RegistryError::Lifecycle(
-            crate::invitation::lifecycle::Error::Revoked
-        ))
-    );
-    // Close original control while leaving the actual provider available.
-    // Child must observe actual EOF and cancel the active Core.
-    drop(owner);
-    drop(wire);
-    receiver.finish();
+    if Mode::from_root(root) == Mode::SecondTimeout {
+        // Keep sender control and the actual provider alive through the
+        // second idle timeout; only the Core error can end consumption.
+        receiver.finish();
+        registry_used(p, &owner);
+        p.registry
+            .fail_handoff(&owner.session, Instant::now())
+            .unwrap();
+        registry_used(p, &owner);
+        drop(owner);
+        drop(wire);
+    } else {
+        p.revoke().unwrap();
+        assert_eq!(
+            p.registry.grant_resume(&owner.session, Instant::now()),
+            Err(RegistryError::Lifecycle(
+                crate::invitation::lifecycle::Error::Revoked
+            ))
+        );
+        // Close original control while leaving the actual provider alive.
+        // Child must observe actual EOF and cancel the active Core.
+        drop(owner);
+        drop(wire);
+        receiver.finish();
+    }
 }

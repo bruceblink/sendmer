@@ -57,7 +57,8 @@
 - E13.2-D：PR #87 真实 iroh 空闲超时凭证、原会话签名许可、按值消费、独立实际缺失范围 GET 和缓存清理已通过候选 20/20、PAKE 4/4 与独立 main 8/8、PAKE 1/1，见 [77](docs/77-e132d-honest-directory-recovery.md)。
 - E13.2-D PR #88 合规真实超时接收端许可前撤销、验签后但第二次 Core 前撤销已通过候选及独立 main 验收，见 [78](docs/78-e132d-honest-receiver-revocation.md)。
 - E13.2-D PR #89 合规真实超时接收端许可被拒绝或收到篡改签名已通过候选及独立 main 验收，见 [79](docs/79-e132d-denied-invalid-directory-grant.md)。
-- E13.2-D 当前候选：实际第二次缺失范围 GET 执行中撤销原控制，要求真实取消结算、部分缓存增长、无第三次 GET；仅测试构建，等待验收，见 [80](docs/80-e132d-running-directory-revocation.md)。
+- E13.2-D PR #90 第二次实际缺失范围 GET 执行中撤销原控制及真实取消结算已通过候选及独立 main 验收，见 [80](docs/80-e132d-running-directory-revocation.md)。
+- E13.2-D 当前候选：原控制保持存活时第二次实际可重试空闲超时，验证缓存保留、无第三次 GET 或许可及资源结算；仅测试构建，等待验收，见 [81](docs/81-e132d-second-directory-timeout.md)。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
