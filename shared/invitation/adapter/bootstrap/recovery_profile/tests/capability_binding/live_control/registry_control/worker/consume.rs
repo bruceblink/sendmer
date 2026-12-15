@@ -6,11 +6,13 @@ use std::future::Future;
 use tokio::sync::watch;
 
 mod assertions;
+mod mode;
 mod provider;
 mod receipt;
 mod running;
 
 use assertions::{assert_completed, assert_not_resumed};
+use mode::Mode;
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
@@ -106,65 +108,6 @@ fn first_attempt(
     drop(events);
     assert!(!root.join("output/directory").exists());
     evidence.expect("actual strictly settled Core idle-timeout evidence")
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Mode {
-    Complete,
-    CompleteReceipt,
-    InvalidReceipt,
-    RevokeBeforeGrant,
-    RevokeAfterGrant,
-    DenyGrant,
-    InvalidGrant,
-    RevokeDuringRecovery,
-    SecondTimeout,
-}
-
-impl Mode {
-    const fn completes(self) -> bool {
-        matches!(
-            self,
-            Self::Complete | Self::CompleteReceipt | Self::InvalidReceipt
-        )
-    }
-
-    const fn stalls_resume(self) -> bool {
-        matches!(self, Self::RevokeDuringRecovery | Self::SecondTimeout)
-    }
-
-    const fn marker(self) -> Option<&'static str> {
-        match self {
-            Self::Complete => None,
-            Self::CompleteReceipt => Some("complete-receipt"),
-            Self::InvalidReceipt => Some("invalid-receipt"),
-            Self::RevokeBeforeGrant => Some("revoke-before-grant"),
-            Self::RevokeAfterGrant => Some("revoke-after-grant"),
-            Self::DenyGrant => Some("deny-grant"),
-            Self::InvalidGrant => Some("invalid-grant"),
-            Self::RevokeDuringRecovery => Some("revoke-during-recovery"),
-            Self::SecondTimeout => Some("second-timeout"),
-        }
-    }
-
-    fn from_root(root: &Path) -> Self {
-        [
-            Self::CompleteReceipt,
-            Self::InvalidReceipt,
-            Self::RevokeBeforeGrant,
-            Self::RevokeAfterGrant,
-            Self::DenyGrant,
-            Self::InvalidGrant,
-            Self::RevokeDuringRecovery,
-            Self::SecondTimeout,
-        ]
-        .into_iter()
-        .find(|mode| {
-            mode.marker()
-                .is_some_and(|marker| root.join(marker).is_file())
-        })
-        .unwrap_or(Self::Complete)
-    }
 }
 
 // Capture the evidence together with the original receiver: the request
@@ -308,7 +251,7 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
     let (mut receiver, result) = granted.consume(&rt, events.clone()).unwrap();
     assert_completed(root, &events, &result);
     mark(root, "second-settled");
-    if matches!(mode, Mode::CompleteReceipt | Mode::InvalidReceipt) {
+    if mode.has_receipt() {
         receipt::send(&mut receiver, root, mode == Mode::InvalidReceipt);
     }
     wait_marker(root, "settled");
@@ -440,6 +383,7 @@ fn settle_rejected(
         Mode::Complete
         | Mode::CompleteReceipt
         | Mode::InvalidReceipt
+        | Mode::RevokeAfterReceipt
         | Mode::RevokeDuringRecovery
         | Mode::SecondTimeout => unreachable!(),
     }
@@ -500,7 +444,7 @@ fn exercise(mode: Mode) {
         assert_eq!(p.transport.usage(), (1, 0));
         assert_eq!(p.transport.shares(), 1);
         registry_used(&p, &owner);
-        if matches!(mode, Mode::CompleteReceipt | Mode::InvalidReceipt) {
+        if mode.has_receipt() {
             receipt::settle(
                 &p,
                 &owner,
@@ -508,7 +452,7 @@ fn exercise(mode: Mode) {
                 &mut wire,
                 &provider,
                 root.path(),
-                mode == Mode::InvalidReceipt,
+                mode,
             );
             provider.assert_resumed(&cache.missing);
         }
@@ -516,7 +460,7 @@ fn exercise(mode: Mode) {
         mark(root.path(), "settled");
         receiver.finish();
         // The legacy positive case deliberately has no verified receipt.
-        // The receipt case has already terminally completed the original session.
+        // Receipt cases have already settled the original session.
         drop(owner);
         drop(wire);
         eprintln!(
