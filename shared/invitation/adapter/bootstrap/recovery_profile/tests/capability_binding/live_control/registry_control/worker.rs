@@ -1,9 +1,10 @@
-//! Real original Worker/Registry/SMI4 owner composition. No grant or retry.
+//! Real original Worker/Registry/SMI4 owner composition. No Core retry.
 use super::*;
 use crate::invitation::control::recovery_candidate::CandidateWorker;
 use sendmer::{
-    AddrInfoOptions, AppHandle, EventEmitter, ReceiveDirectoryExpectation, ReceiveOptions,
-    RelayModeOption, SendOptions, TransferEventData, TransferEventEnvelope, TransferPhase,
+    AddrInfoOptions, AppHandle, EventEmitter, ReceiveCacheOptions, ReceiveDirectoryExpectation,
+    ReceiveOptions, RelayModeOption, SendOptions, TransferEventData, TransferEventEnvelope,
+    TransferPhase,
 };
 use std::{
     io::{Read, Write},
@@ -218,7 +219,11 @@ impl Drop for Process {
 
 impl Process {
     fn spawn(p: &RegisteredPublication, root: &Path) -> Self {
-        let name = format!("{}::registry_worker_receiver_process", module_path!());
+        Self::spawn_named(p, root, "registry_worker_receiver_process")
+    }
+
+    fn spawn_named(p: &RegisteredPublication, root: &Path, test: &str) -> Self {
+        let name = format!("{}::{test}", module_path!());
         let name = name.split_once("::").unwrap().1;
         let mut child = Self(
             Command::new(std::env::current_exe().unwrap())
@@ -274,6 +279,12 @@ impl Process {
 #[test]
 #[ignore = "child-only independent Core identity fixture"]
 fn registry_worker_receiver_process() {
+    run_worker_receiver(|transport, receiver, root| {
+        child_receive(transport, receiver, root, |_| {})
+    });
+}
+
+fn run_worker_receiver(exercise: impl FnOnce(&CandidateOwner, &mut WorkerReceiver<'_>, &Path)) {
     let address: std::net::SocketAddr = std::env::var("SENDMER_REGISTRY_WORKER_ADDRESS")
         .unwrap()
         .parse()
@@ -292,8 +303,8 @@ fn registry_worker_receiver_process() {
     let wire = transport
         .wire(socket, start, start + Duration::from_secs(90))
         .unwrap();
-    let receiver = prepare_worker_receiver(&pin, &code, &transport, wire).unwrap();
-    child_receive(&transport, &receiver, &root);
+    let mut receiver = prepare_worker_receiver(&pin, &code, &transport, wire).unwrap();
+    exercise(&transport, &mut receiver, &root);
     wait_marker(&root, "settled");
     assert_eq!(transport.shares(), 0);
     assert_eq!(transport.usage(), (1, 0));
@@ -302,7 +313,12 @@ fn registry_worker_receiver_process() {
     assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 0);
 }
 
-fn child_receive(transport: &CandidateOwner, receiver: &WorkerReceiver<'_>, root: &Path) {
+fn child_receive(
+    transport: &CandidateOwner,
+    receiver: &mut WorkerReceiver<'_>,
+    root: &Path,
+    before_busy: impl FnOnce(&mut LiveReceiver<'_>),
+) {
     let summary = receiver.summary;
     assert_eq!(summary.file_count, 2);
     assert_eq!(summary.total_size_bytes, (PAYLOAD + 3) as u64);
@@ -316,6 +332,7 @@ fn child_receive(transport: &CandidateOwner, receiver: &WorkerReceiver<'_>, root
     };
     let options = ReceiveOptions {
         output_dir: Some(root.join("output")),
+        receive_cache: Some(ReceiveCacheOptions::new(root.join("cache"))),
         relay_mode: RelayModeOption::Disabled,
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         ..Default::default()
@@ -335,7 +352,7 @@ fn child_receive(transport: &CandidateOwner, receiver: &WorkerReceiver<'_>, root
                 .enable_all()
                 .build()
                 .unwrap();
-            rt.block_on(sendmer::receive_expected_directory(
+            rt.block_on(sendmer::receive_expected_directory_recoverable(
                 ticket,
                 options,
                 expected,
@@ -346,20 +363,26 @@ fn child_receive(transport: &CandidateOwner, receiver: &WorkerReceiver<'_>, root
         let deadline = Instant::now() + WINDOW;
         while !root.join("partial").is_file() {
             if transfer.is_finished() {
-                let result = transfer.join().expect("actual directory receive worker");
-                panic!("actual directory receive ended before partial progress: {result:?}");
+                let (result, evidence) = transfer.join().expect("actual directory receive worker");
+                panic!(
+                    "actual directory receive ended before partial progress: {result:?}, evidence={}",
+                    evidence.is_some()
+                );
             }
             assert!(Instant::now() < deadline, "no actual partial progress");
             std::thread::sleep(Duration::from_millis(10));
         }
+        before_busy(&mut receiver.live);
         wait_marker(root, "busy");
         assert_eq!(transport.usage(), (1, 0));
         assert_eq!(transport.shares(), 1);
         assert_eq!(receiver.live.wire.boundary(), Ok(()));
         mark(root, "confirmed");
+        let (result, evidence) = transfer.join().unwrap();
+        assert!(result.is_err(), "cancelled directory must not commit");
         assert!(
-            transfer.join().unwrap().is_err(),
-            "cancelled directory must not commit"
+            evidence.is_none(),
+            "a user cancellation must not authorize recovery"
         );
     });
 }
@@ -515,3 +538,5 @@ fn registry_worker_registry_only_revocation_cannot_accept_slot_release() {
 fn registry_worker_revoke_stops_original_slot_wait_and_settles() {
     scenario(Action::Revoke);
 }
+
+mod grant;
