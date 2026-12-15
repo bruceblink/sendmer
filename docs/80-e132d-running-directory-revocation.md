@@ -1,6 +1,6 @@
 # E13.2-D：目录恢复实际第二次传输执行期间的原控制撤销
 
-状态：仅测试候选，尚未验收。基线 main：b20e4251f66698081442b2f0c61afe9693dd6da6；
+状态：PR #90 仅测试切片已完成候选及独立主线验收。基线 main：b20e4251f66698081442b2f0c61afe9693dd6da6；
 Git Tree：cb1a6570c3d1b46e88ec0f3feac5b41691121525。
 [许可拒绝与错误签名验收](79-e132d-denied-invalid-directory-grant.md)。
 
@@ -37,3 +37,18 @@ Git Tree：cb1a6570c3d1b46e88ec0f3feac5b41691121525。
 四项原 Worker 签名许可回归，实际原生日志。Rebase 合并后独立 main 8+1。
 后续单独验证第二次可重试失败禁止第三次网络恢复，签名收据及最终 Registry/Worker 结算。
 不提前进入 E13.2-E，不创建 Tag 或 Release。
+
+## 4. 实际验收记录
+
+- 候选 head：924dbee88c64183417e1b39cb1df5371d9c3ad42；
+  Git Tree：da56d73e5fcdd6340a72adf38b9f9f786d9613d0。
+- 候选 [常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/49492835209)、
+  [PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49492835299)。
+- Rebase 后 main：035edcab7c84fea7a2e0c6b3ea0fe7e30428068e，准确 Git Tree 与候选相同；
+  已合并远端分支不存在。独立 [常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/49495236969)
+  与 [PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49495236977) 均通过。
+- 独立主线三平台 actual native logs 的新增执行中撤销测试均为 ok；
+  Linux/macOS root 测试 197 passed、7 child-only ignored；Windows 193 passed、5 child-only ignored；
+  零失败。PAKE 独立作业 116 no-default、158 opt-in passed，零失败。
+- 本地 Sprite 180 秒编译超时未计作本地执行成功。参见 [PR #90](https://github.com/bruceblink/sendmer/pull/90)。
+- 下一切片：[实际第二次空闲超时耗尽原许可](81-e132d-second-directory-timeout.md)。

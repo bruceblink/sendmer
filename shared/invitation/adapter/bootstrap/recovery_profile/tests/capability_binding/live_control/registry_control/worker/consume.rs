@@ -63,15 +63,13 @@ fn first_attempt(
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         retry_policy: ReceiveRetryPolicy {
             download_retry_limit: 1,
-            // Give the running-revocation fixture time for its deliberately
+            // Give the stalled recovery fixtures time for their deliberately
             // paced second transfer. The first GET still really times out.
-            download_idle_timeout_ms: Some(
-                if Mode::from_root(root) == Mode::RevokeDuringRecovery {
-                    5000
-                } else {
-                    2000
-                },
-            ),
+            download_idle_timeout_ms: Some(if Mode::from_root(root).stalls_resume() {
+                5000
+            } else {
+                2000
+            }),
             metadata_timeout_ms: Some(15000),
             connect_timeout_ms: Some(10000),
             ..Default::default()
@@ -117,9 +115,14 @@ enum Mode {
     DenyGrant,
     InvalidGrant,
     RevokeDuringRecovery,
+    SecondTimeout,
 }
 
 impl Mode {
+    const fn stalls_resume(self) -> bool {
+        matches!(self, Self::RevokeDuringRecovery | Self::SecondTimeout)
+    }
+
     const fn marker(self) -> Option<&'static str> {
         match self {
             Self::Complete => None,
@@ -128,6 +131,7 @@ impl Mode {
             Self::DenyGrant => Some("deny-grant"),
             Self::InvalidGrant => Some("invalid-grant"),
             Self::RevokeDuringRecovery => Some("revoke-during-recovery"),
+            Self::SecondTimeout => Some("second-timeout"),
         }
     }
 
@@ -138,6 +142,7 @@ impl Mode {
             Self::DenyGrant,
             Self::InvalidGrant,
             Self::RevokeDuringRecovery,
+            Self::SecondTimeout,
         ]
         .into_iter()
         .find(|mode| {
@@ -281,8 +286,8 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
         drop(share);
         return;
     }
-    if mode == Mode::RevokeDuringRecovery {
-        running::receive(granted, &rt, root, events);
+    if mode.stalls_resume() {
+        running::receive(granted, &rt, root, events, mode);
         drop(share);
         return;
     }
@@ -415,7 +420,7 @@ fn settle_rejected(
                 .unwrap();
             registry_used(p, &owner);
         }
-        Mode::Complete | Mode::RevokeDuringRecovery => unreachable!(),
+        Mode::Complete | Mode::RevokeDuringRecovery | Mode::SecondTimeout => unreachable!(),
     }
     if matches!(mode, Mode::RevokeBeforeGrant | Mode::RevokeAfterGrant) {
         assert_eq!(
@@ -457,7 +462,7 @@ fn exercise(mode: Mode) {
     receiver.wait_marker(root.path(), "first-settled");
     provider.await_slot(&wire).unwrap();
     let cache = rt.block_on(provider.inspect(root.path()));
-    if mode == Mode::RevokeDuringRecovery {
+    if mode.stalls_resume() {
         // Numeric cache baseline is test coordination, never authority.
         std::fs::write(
             root.path().join("cache-baseline"),
@@ -483,9 +488,9 @@ fn exercise(mode: Mode) {
         eprintln!(
             "directory_signed_recovery actual_timeout=true original_grant=true exact_missing_get=true cache_removed=true"
         );
-    } else if mode == Mode::RevokeDuringRecovery {
+    } else if mode.stalls_resume() {
         result.unwrap();
-        running::revoke(
+        running::settle(
             &p,
             owner,
             wire,
@@ -495,10 +500,11 @@ fn exercise(mode: Mode) {
             &cache,
         );
         provider.await_released().unwrap();
-        rt.block_on(provider.inspect_cancelled(root.path(), &cache));
+        rt.block_on(provider.inspect_interrupted(root.path(), &cache));
         rt.block_on(provider.close());
         eprintln!(
-            "directory_signed_recovery actual_timeout=true running_revoked=true exact_missing_get=true cancelled=true cache_advanced=true"
+            "directory_signed_recovery actual_timeout=true second_failure={} exact_missing_get=true cache_advanced=true no_third_get=true",
+            mode.marker().unwrap()
         );
     } else {
         settle_rejected(mode, &p, owner, wire, &mut receiver, root.path(), result);
@@ -545,4 +551,9 @@ fn registry_directory_real_timeout_invalid_grant_never_downloads_again() {
 #[test]
 fn registry_directory_real_timeout_revoked_during_recovery_cancels_second_transfer() {
     exercise(Mode::RevokeDuringRecovery);
+}
+
+#[test]
+fn registry_directory_real_second_timeout_exhausts_original_signed_grant() {
+    exercise(Mode::SecondTimeout);
 }

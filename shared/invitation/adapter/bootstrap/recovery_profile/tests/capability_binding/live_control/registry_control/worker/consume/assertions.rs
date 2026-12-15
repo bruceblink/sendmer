@@ -61,7 +61,7 @@ pub(super) fn assert_completed(
     drop(events);
 }
 
-pub(super) fn assert_cancelled(events: &SenderEvents, baseline: u64) {
+pub(super) fn assert_interrupted(events: &SenderEvents, baseline: u64, mode: Mode) {
     let events = events.0.lock().unwrap();
     let terminals: Vec<_> = events
         .iter()
@@ -74,7 +74,16 @@ pub(super) fn assert_cancelled(events: &SenderEvents, baseline: u64) {
         if error.code == TransferErrorCode::Timeout
             && error.phase == TransferPhase::Transferring && error.retryable)
     );
-    assert!(matches!(terminals[1].event, TransferEventData::Cancelled));
+    if mode == Mode::SecondTimeout {
+        assert!(
+            matches!(&terminals[1].event, TransferEventData::Failed { error }
+            if error.code == TransferErrorCode::Timeout
+                && error.phase == TransferPhase::Transferring && error.retryable)
+        );
+    } else {
+        assert_eq!(mode.marker(), Mode::RevokeDuringRecovery.marker());
+        assert!(matches!(terminals[1].event, TransferEventData::Cancelled));
+    }
     assert!(
         events
             .iter()
