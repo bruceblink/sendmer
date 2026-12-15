@@ -119,7 +119,7 @@ resume_expected_directory 按值消费原目录凭证，不返回下一凭证；
 [73](../73-e132d-live-control-lifecycle.md) 通过原 TCP 实际传输批准、Ticket 和能力记录，复用原 Wire 与真实 connection/KSF 租约；PR #83 已通过全量候选 20/20、PAKE 4/4 及独立日常 main 8/8、PAKE 1/1。
 [74](../74-e132d-registry-control-ownership.md) 将原真实 Registry publication、PAKE permit、Session、双方批准、绝对期限及撤销与同一控制连接绑定；PR #84 已通过全量候选 20/20、PAKE 4/4 及独立日常 main 8/8、PAKE 1/1。
 [75](../75-e132d-worker-provider-slot.md) 在同一测试会话复用实际 Worker、真实 TM1 Ticket、provider 槽等待和严格结算；PR #85 已通过全量候选 20/20、PAKE 4/4 及独立日常 main 8/8、PAKE 1/1。
-当前 [76](../76-e132d-live-signed-grant.md) 仅验证发送端签名请求、真实槽、原 Registry 单次 grant 及取消不生成凭证；攻击者测试 peer 的有效签名不证明真实 Core 失败。生产目录恢复入口仍禁用，真实超时凭证消费及第二次 Core GET 必须独立验收。
+PR #86 [76](../76-e132d-live-signed-grant.md) 已验收发送端签名请求、真实 Worker 槽、原 Registry 单次 grant 及取消不生成凭证；攻击者测试 peer 的有效签名不证明真实 Core 失败。当前 [77](../77-e132d-honest-directory-recovery.md) 通过 root 测试候选接入实际 Core 超时凭证、验签后消费及独立第二次 GET 核查，仍须验收；生产目录恢复入口禁用。
 
 
 ## 5. 安全邀请边界

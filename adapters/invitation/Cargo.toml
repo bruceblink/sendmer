@@ -48,3 +48,8 @@ opt-level = 2
 
 [profile.test.package.blake2]
 opt-level = 2
+
+# Shared test modules use the root CLI feature to select root-only fixtures.
+# This is an accepted cfg name, not an adapter feature or dependency.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cli"))'] }

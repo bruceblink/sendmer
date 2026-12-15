@@ -285,6 +285,18 @@ fn registry_worker_receiver_process() {
 }
 
 fn run_worker_receiver(exercise: impl FnOnce(&CandidateOwner, &mut WorkerReceiver<'_>, &Path)) {
+    with_worker_receiver(|transport, mut receiver, root| {
+        exercise(transport, &mut receiver, root);
+        wait_marker(root, "settled");
+        assert_eq!(transport.shares(), 0);
+        assert_eq!(transport.usage(), (1, 0));
+        drop(receiver);
+        assert_eq!(transport.usage(), (0, 0));
+        assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 0);
+    });
+}
+
+fn with_worker_receiver(exercise: impl FnOnce(&CandidateOwner, WorkerReceiver<'_>, &Path)) {
     let address: std::net::SocketAddr = std::env::var("SENDMER_REGISTRY_WORKER_ADDRESS")
         .unwrap()
         .parse()
@@ -303,14 +315,10 @@ fn run_worker_receiver(exercise: impl FnOnce(&CandidateOwner, &mut WorkerReceive
     let wire = transport
         .wire(socket, start, start + Duration::from_secs(90))
         .unwrap();
-    let mut receiver = prepare_worker_receiver(&pin, &code, &transport, wire).unwrap();
-    exercise(&transport, &mut receiver, &root);
-    wait_marker(&root, "settled");
-    assert_eq!(transport.shares(), 0);
-    assert_eq!(transport.usage(), (1, 0));
-    drop(receiver);
+    let receiver = prepare_worker_receiver(&pin, &code, &transport, wire).unwrap();
+    exercise(&transport, receiver, &root);
     assert_eq!(transport.usage(), (0, 0));
-    assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 0);
+    assert_eq!(transport.shares(), 0);
 }
 
 fn child_receive(
@@ -540,3 +548,7 @@ fn registry_worker_revoke_stops_original_slot_wait_and_settles() {
 }
 
 mod grant;
+// The instrumented provider needs root-only iroh test dependencies.
+// The independent adapter still tests the original actual Worker grant.
+#[cfg(feature = "cli")]
+mod consume;
