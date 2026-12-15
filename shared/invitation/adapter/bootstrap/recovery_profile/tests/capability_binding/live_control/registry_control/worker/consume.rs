@@ -97,39 +97,154 @@ fn first_attempt(
     evidence.expect("actual strictly settled Core idle-timeout evidence")
 }
 
-fn receive_and_resume(transport: &CandidateOwner, mut receiver: WorkerReceiver<'_>, root: &Path) {
-    let share = transport.share().unwrap();
-    let rt = runtime();
-    let events = Arc::new(SenderEvents::default());
-    // Obtain the non-cloneable capability only from this original Core call.
-    let evidence = first_attempt(&receiver, &rt, root, events.clone());
-    mark(root, "first-settled");
-    // Parent independently opens the actual released cache and reads missing GET.
-    wait_marker(root, "cache-inspected");
-    let live = &mut receiver.live;
-    live.wire.boundary().unwrap();
-    let binding = &live._negotiated.binding;
-    let request = binding.sign_request(&live._negotiated.attempt.key).unwrap();
-    live.wire
-        .send(Kind::DirectoryResumeRequest, &request)
-        .unwrap();
-    let grant = live.wire.receive::<64>(Kind::DirectoryResumeGrant).unwrap();
-    binding.verify_grant(&request, &grant).unwrap();
-    live.wire.boundary().unwrap();
-    let (cancel, signal) = watch::channel(false);
-    let (result, interruption) = rt.block_on(monitor(
-        &live.wire,
-        cancel,
-        sendmer::resume_expected_directory(
-            &receiver.ticket,
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Mode {
+    Complete,
+    RevokeBeforeGrant,
+    RevokeAfterGrant,
+}
+
+impl Mode {
+    const fn marker(self) -> Option<&'static str> {
+        match self {
+            Self::Complete => None,
+            Self::RevokeBeforeGrant => Some("revoke-before-grant"),
+            Self::RevokeAfterGrant => Some("revoke-after-grant"),
+        }
+    }
+
+    fn from_root(root: &Path) -> Self {
+        if root.join("revoke-before-grant").is_file() {
+            Self::RevokeBeforeGrant
+        } else if root.join("revoke-after-grant").is_file() {
+            Self::RevokeAfterGrant
+        } else {
+            Self::Complete
+        }
+    }
+}
+
+// Capture the evidence together with the original receiver: the request
+// constructor cannot accept an externally supplied or swapped capability.
+struct EvidencedReceiver<'a> {
+    receiver: WorkerReceiver<'a>,
+    evidence: sendmer::DirectoryRecoveryEvidence,
+}
+
+impl<'a> EvidencedReceiver<'a> {
+    fn capture(
+        receiver: WorkerReceiver<'a>,
+        rt: &tokio::runtime::Runtime,
+        root: &Path,
+        events: Arc<SenderEvents>,
+    ) -> Self {
+        let evidence = first_attempt(&receiver, rt, root, events);
+        Self { receiver, evidence }
+    }
+
+    fn authorize(self) -> Result<GrantedReceiver<'a>, ControlError> {
+        let Self {
+            mut receiver,
             evidence,
-            Some(events.clone()),
-            Some(signal),
-        ),
-    ));
-    assert!(interruption.is_none());
-    live.wire.boundary().unwrap();
-    let result = result.unwrap();
+        } = self;
+        let live = &mut receiver.live;
+        live.wire.boundary()?;
+        let binding = &live._negotiated.binding;
+        let request = binding.sign_request(&live._negotiated.attempt.key)?;
+        live.wire.send(Kind::DirectoryResumeRequest, &request)?;
+        let grant = live.wire.receive::<64>(Kind::DirectoryResumeGrant)?;
+        binding.verify_grant(&request, &grant)?;
+        live.wire.boundary()?;
+        Ok(GrantedReceiver { receiver, evidence })
+    }
+}
+
+// A verified grant still owns the exact original receiver and the
+// single-use Core evidence. Any failure drops both together.
+struct GrantedReceiver<'a> {
+    receiver: WorkerReceiver<'a>,
+    evidence: sendmer::DirectoryRecoveryEvidence,
+}
+
+impl<'a> GrantedReceiver<'a> {
+    fn consume(
+        self,
+        rt: &tokio::runtime::Runtime,
+        events: Arc<SenderEvents>,
+    ) -> Result<(WorkerReceiver<'a>, sendmer::ReceiveResult), ControlError> {
+        // Check the actual original socket immediately before constructing
+        // the second Core future. An already observed disconnect cannot
+        // turn a valid prior grant into a new transfer.
+        let Self { receiver, evidence } = self;
+        receiver.live.wire.boundary()?;
+        let (cancel, signal) = watch::channel(false);
+        let (result, interruption) = rt.block_on(monitor(
+            &receiver.live.wire,
+            cancel,
+            sendmer::resume_expected_directory(
+                &receiver.ticket,
+                evidence,
+                Some(events),
+                Some(signal),
+            ),
+        ));
+        if let Some(error) = interruption {
+            return Err(error);
+        }
+        receiver.live.wire.boundary()?;
+        Ok((receiver, result.map_err(|_| ControlError::Core)?))
+    }
+}
+
+fn assert_not_resumed(root: &Path, events: &SenderEvents) {
+    let events = events.0.lock().unwrap();
+    let terminals: Vec<_> = events
+        .iter()
+        .filter(|event| event.event.is_terminal())
+        .collect();
+    assert_eq!(terminals.len(), 1);
+    assert!(
+        matches!(&terminals[0].event, TransferEventData::Failed { error }
+        if error.code == TransferErrorCode::Timeout && error.phase == TransferPhase::Transferring && error.retryable)
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event.session_id == terminals[0].session_id)
+    );
+    drop(events);
+    assert!(!root.join("output/directory").exists());
+    assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read(root.join("output/keep.txt")).unwrap(),
+        b"unrelated"
+    );
+    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 1);
+}
+
+// Test-only barrier: after the sender closes its actual socket, wait for
+// the receiver to observe EOF. A file marker alone is never authorization
+// or proof of revocation. No claim about an invisible remote Registry change.
+fn wait_closed(wire: &CandidateWire<'_>) {
+    let deadline = Instant::now() + WINDOW;
+    loop {
+        match wire.boundary() {
+            Ok(()) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "remote control closure not observed"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => {
+                assert_eq!(error, ControlError::Closed);
+                return;
+            }
+        }
+    }
+}
+
+fn assert_completed(root: &Path, events: &SenderEvents, result: &sendmer::ReceiveResult) {
     assert_eq!(result.file_path, root.join("output/directory"));
     assert_eq!(
         std::fs::read(root.join("output/directory/first.bin")).unwrap(),
@@ -144,18 +259,51 @@ fn receive_and_resume(transport: &CandidateOwner, mut receiver: WorkerReceiver<'
         b"unrelated"
     );
     assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
-    {
-        let events = events.0.lock().unwrap();
-        let terminals: Vec<_> = events
-            .iter()
-            .filter(|event| event.event.is_terminal())
-            .collect();
-        assert_eq!(terminals.len(), 2);
-        assert_ne!(terminals[0].session_id, terminals[1].session_id);
-        assert!(matches!(terminals[1].event, TransferEventData::Completed));
-        drop(events);
+    let events = events.0.lock().unwrap();
+    let terminals: Vec<_> = events
+        .iter()
+        .filter(|event| event.event.is_terminal())
+        .collect();
+    assert_eq!(terminals.len(), 2);
+    assert_ne!(terminals[0].session_id, terminals[1].session_id);
+    assert!(matches!(terminals[1].event, TransferEventData::Completed));
+    drop(events);
+}
+
+fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path) {
+    let share = transport.share().unwrap();
+    let rt = runtime();
+    let mode = Mode::from_root(root);
+    let events = Arc::new(SenderEvents::default());
+    let evidenced = EvidencedReceiver::capture(receiver, &rt, root, events.clone());
+    mark(root, "first-settled");
+    wait_marker(root, "cache-inspected");
+    let granted = evidenced.authorize();
+    if mode == Mode::RevokeBeforeGrant {
+        // The sender has already verified the request but did not sign/send a grant.
+        assert!(matches!(granted, Err(ControlError::Closed)));
+        assert_not_resumed(root, &events);
+        drop(share);
+        return;
     }
-    // This marker coordinates tests; it is not a network receipt.
+    let granted =
+        granted.unwrap_or_else(|error| panic!("original grant verification failed: {error:?}"));
+    if mode == Mode::RevokeAfterGrant {
+        mark(root, "grant-verified");
+        wait_marker(root, "grant-revoked");
+        wait_closed(&granted.receiver.live.wire);
+        // Exercise exactly the same consuming entry as the positive case;
+        // it must reject before creating the second Core future.
+        assert!(matches!(
+            granted.consume(&rt, events.clone()),
+            Err(ControlError::Closed)
+        ));
+        assert_not_resumed(root, &events);
+        drop(share);
+        return;
+    }
+    let (receiver, result) = granted.consume(&rt, events.clone()).unwrap();
+    assert_completed(root, &events, &result);
     mark(root, "second-settled");
     wait_marker(root, "settled");
     assert_eq!(transport.usage(), (1, 0));
@@ -170,25 +318,15 @@ fn registry_directory_honest_receiver_process() {
     with_worker_receiver(receive_and_resume);
 }
 
-#[test]
-fn registry_directory_real_timeout_consumes_original_signed_grant() {
-    let p = RegisteredPublication::new(Duration::from_secs(90));
-    let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("output")).unwrap();
-    std::fs::write(root.path().join("output/keep.txt"), b"unrelated").unwrap();
-    let rt = runtime();
-    let provider = rt.block_on(provider::Fixture::new(root.path()));
-    let share = p.transport.share().unwrap();
-    let mut receiver = Process::spawn_named(
-        &p,
-        root.path(),
-        "consume::registry_directory_honest_receiver_process",
-    );
-    let mut wire = accept_worker(&p, &mut receiver);
-    let (auth, mut owner) = authenticate_registered_session(&p, &mut wire).unwrap();
+fn negotiate_fixture<'a>(
+    p: &'a RegisteredPublication,
+    wire: &mut CandidateWire<'a>,
+    provider: &provider::Fixture,
+) -> (SessionOwner<'a>, SenderNegotiated<'a>) {
+    let (auth, mut owner) = authenticate_registered_session(p, wire).unwrap();
     let delivery = send_directory_with(
         auth,
-        &mut wire,
+        wire,
         provider.summary,
         provider.ticket.to_string().as_bytes(),
         true,
@@ -201,38 +339,119 @@ fn registry_directory_real_timeout_consumes_original_signed_grant() {
     let negotiated = offered.accept(&reply).unwrap().unwrap();
     owner.check(&negotiated.attempt.context).unwrap();
     wire.boundary().unwrap();
-    receiver.wait_marker(root.path(), "first-settled");
-    provider.await_slot(&wire).unwrap();
-    let missing = rt.block_on(provider.inspect(root.path()));
-    mark(root.path(), "cache-inspected");
-    grant::grant_on_original(
-        &owner,
-        &negotiated,
-        &mut wire,
-        || provider.check_live(),
-        |wire| provider.await_slot(wire),
-    )
-    .unwrap();
-    receiver.wait_marker(root.path(), "second-settled");
-    provider.assert_resumed(&missing);
-    assert_eq!(p.transport.usage(), (1, 0));
-    assert_eq!(p.transport.shares(), 1);
+    (owner, negotiated)
+}
+
+fn registry_used(p: &RegisteredPublication, owner: &SessionOwner<'_>) {
     assert_eq!(
         p.registry.grant_resume(&owner.session, Instant::now()),
         Err(RegistryError::Lifecycle(
             crate::invitation::lifecycle::Error::Used
         ))
     );
-    rt.block_on(provider.close());
-    mark(root.path(), "settled");
-    receiver.finish();
-    // No verified receipt in this test-only slice; do NOT mark delivery complete.
-    drop(owner);
-    drop(wire);
+}
+
+fn exercise(mode: Mode) {
+    let p = RegisteredPublication::new(Duration::from_secs(90));
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("output")).unwrap();
+    std::fs::write(root.path().join("output/keep.txt"), b"unrelated").unwrap();
+    if let Some(marker) = mode.marker() {
+        mark(root.path(), marker);
+    }
+    let rt = runtime();
+    let provider = rt.block_on(provider::Fixture::new(root.path()));
+    let share = p.transport.share().unwrap();
+    let mut receiver = Process::spawn_named(
+        &p,
+        root.path(),
+        "consume::registry_directory_honest_receiver_process",
+    );
+    let mut wire = accept_worker(&p, &mut receiver);
+    let (owner, negotiated) = negotiate_fixture(&p, &mut wire, &provider);
+    receiver.wait_marker(root.path(), "first-settled");
+    provider.await_slot(&wire).unwrap();
+    let missing = rt.block_on(provider.inspect(root.path()));
+    mark(root.path(), "cache-inspected");
+    let result = grant::grant_on_original(
+        &owner,
+        &negotiated,
+        &mut wire,
+        || provider.check_live(),
+        |wire| {
+            provider.await_slot(wire)?;
+            // This hook is reached only after the actual original request
+            // has been read and verified. Revoke before Registry grant.
+            if mode == Mode::RevokeBeforeGrant {
+                p.revoke()?;
+            }
+            Ok(())
+        },
+    );
+    if mode == Mode::Complete {
+        result.unwrap();
+        receiver.wait_marker(root.path(), "second-settled");
+        provider.assert_resumed(&missing);
+        assert_eq!(p.transport.usage(), (1, 0));
+        assert_eq!(p.transport.shares(), 1);
+        registry_used(&p, &owner);
+        rt.block_on(provider.close());
+        mark(root.path(), "settled");
+        receiver.finish();
+        // No verified receipt; dropping the owner does not complete delivery.
+        drop(owner);
+        drop(wire);
+        eprintln!(
+            "directory_signed_recovery actual_timeout=true original_grant=true exact_missing_get=true cache_removed=true"
+        );
+    } else {
+        let revoked = RegistryError::Lifecycle(crate::invitation::lifecycle::Error::Revoked);
+        if mode == Mode::RevokeBeforeGrant {
+            assert_eq!(result, Err(registry_error(revoked)));
+        } else {
+            result.unwrap();
+            receiver.wait_marker(root.path(), "grant-verified");
+            registry_used(&p, &owner);
+            p.revoke().unwrap();
+        }
+        assert_eq!(
+            p.registry.grant_resume(&owner.session, Instant::now()),
+            Err(RegistryError::Lifecycle(
+                crate::invitation::lifecycle::Error::Revoked
+            ))
+        );
+        // Revocation closes the original control connection. Keep the data
+        // provider available so zero new GETs cannot be explained by its loss.
+        assert_eq!(p.transport.shares(), 1);
+        drop(owner);
+        drop(wire);
+        if mode == Mode::RevokeAfterGrant {
+            mark(root.path(), "grant-revoked");
+        }
+        receiver.finish();
+        provider.check_live().unwrap();
+        assert_eq!(rt.block_on(provider.inspect(root.path())), missing);
+        rt.block_on(provider.close());
+        eprintln!(
+            "directory_signed_recovery actual_timeout=true revoked=true no_second_get=true cache_preserved=true"
+        );
+    }
     drop(share);
     assert_eq!(p.transport.usage(), (0, 0));
     assert_eq!(p.transport.shares(), 0);
-    eprintln!(
-        "directory_signed_recovery actual_timeout=true original_grant=true exact_missing_get=true cache_removed=true"
-    );
+}
+
+#[test]
+fn registry_directory_real_timeout_consumes_original_signed_grant() {
+    exercise(Mode::Complete);
+}
+
+#[test]
+fn registry_directory_real_timeout_revoked_before_grant_never_downloads_again() {
+    exercise(Mode::RevokeBeforeGrant);
+}
+
+#[test]
+fn registry_directory_real_timeout_revoked_after_verified_grant_never_downloads_again() {
+    exercise(Mode::RevokeAfterGrant);
 }
