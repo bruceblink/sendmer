@@ -43,8 +43,10 @@ async fn observe(
                     if state.active.is_none() {
                         state.active = Some(message.connection_id);
                         state.had_connection = true;
+                        drop(state);
                         Ok(())
                     } else {
+                        drop(state);
                         Err(AbortReason::RateLimited)
                     }
                 };

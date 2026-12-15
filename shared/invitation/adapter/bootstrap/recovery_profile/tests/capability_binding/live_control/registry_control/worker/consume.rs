@@ -92,6 +92,7 @@ fn first_attempt(
         matches!(&terminals[0].event, TransferEventData::Failed { error }
         if error.code == TransferErrorCode::Timeout && error.phase == TransferPhase::Transferring && error.retryable)
     );
+    drop(events);
     assert!(!root.join("output/directory").exists());
     evidence.expect("actual strictly settled Core idle-timeout evidence")
 }
@@ -152,6 +153,7 @@ fn receive_and_resume(transport: &CandidateOwner, mut receiver: WorkerReceiver<'
         assert_eq!(terminals.len(), 2);
         assert_ne!(terminals[0].session_id, terminals[1].session_id);
         assert!(matches!(terminals[1].event, TransferEventData::Completed));
+        drop(events);
     }
     // This marker coordinates tests; it is not a network receipt.
     mark(root, "second-settled");
