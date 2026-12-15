@@ -83,6 +83,42 @@ impl NegotiatedBinding {
         Ok(key.sign(&self.message(2, request)).to_bytes())
     }
 
+    // The original signed receipt is not a new recovery signature.
+    // Retain purpose 6 and the exact original approved delivery binding.
+    pub fn sign_receipt(&self, key: &SigningKey) -> Result<[u8; 64], Error> {
+        let binding = &self.binding;
+        if key.verifying_key().to_bytes() != binding.context.receiver_id {
+            return Err(Error::Identity);
+        }
+        Ok(sign_proof(
+            key,
+            &binding.context,
+            6,
+            &[
+                &binding.summary.digest(),
+                &binding.approvals[0],
+                &binding.approvals[1],
+                &binding.envelope_digest,
+            ],
+        ))
+    }
+
+    pub fn verify_receipt(&self, receipt: &[u8]) -> Result<(), Error> {
+        let binding = &self.binding;
+        verify_proof(
+            &binding.context.receiver_id,
+            &binding.context,
+            6,
+            &[
+                &binding.summary.digest(),
+                &binding.approvals[0],
+                &binding.approvals[1],
+                &binding.envelope_digest,
+            ],
+            receipt,
+        )
+    }
+
     pub fn verify_grant(&self, request: &[u8], grant: &[u8]) -> Result<(), Error> {
         self.verify_request(request)?;
         verify(
@@ -186,4 +222,44 @@ fn negotiated_resume_fixed_vectors_match_independent_ed25519() {
         ))
     );
     binding.verify_grant(&request, &grant).unwrap();
+}
+
+#[test]
+fn negotiated_receipt_retains_original_purpose_and_delivery_binding() {
+    let f = Fixture::new();
+    let original = f.original();
+    let expected = sign_proof(
+        &f.receiver,
+        &original.context,
+        6,
+        &[
+            &original.summary.digest(),
+            &original.approvals[0],
+            &original.approvals[1],
+            &original.envelope_digest,
+        ],
+    );
+    let offer = NegotiatedBinding::offer(&original, true, &f.sender).unwrap();
+    let reply = NegotiatedBinding::reply(&original, true, &offer, &f.receiver).unwrap();
+    let negotiated = NegotiatedBinding::accept(original, &offer, &reply)
+        .unwrap()
+        .unwrap();
+    let receipt = negotiated.sign_receipt(&f.receiver).unwrap();
+    assert_eq!(receipt, expected);
+    negotiated.verify_receipt(&receipt).unwrap();
+    assert!(negotiated.sign_receipt(&f.sender).is_err());
+    let request = negotiated.sign_request(&f.receiver).unwrap();
+    let grant = negotiated.sign_grant(&f.sender, &request).unwrap();
+    assert!(negotiated.verify_receipt(&request).is_err());
+    assert!(negotiated.verify_receipt(&grant).is_err());
+    let mut corrupt = receipt;
+    corrupt[0] ^= 1;
+    assert!(negotiated.verify_receipt(&corrupt).is_err());
+    let other = f.binding(f.context.clone(), f.summary, &[13; 64]);
+    let offer = NegotiatedBinding::offer(&other, true, &f.sender).unwrap();
+    let reply = NegotiatedBinding::reply(&other, true, &offer, &f.receiver).unwrap();
+    let other = NegotiatedBinding::accept(other, &offer, &reply)
+        .unwrap()
+        .unwrap();
+    assert!(other.verify_receipt(&receipt).is_err());
 }
