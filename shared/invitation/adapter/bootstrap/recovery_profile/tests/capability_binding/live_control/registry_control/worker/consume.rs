@@ -5,7 +5,11 @@ use sendmer::{ReceiveRetryPolicy, TransferErrorCode};
 use std::future::Future;
 use tokio::sync::watch;
 
+mod assertions;
 mod provider;
+mod running;
+
+use assertions::{assert_completed, assert_not_resumed};
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
@@ -59,7 +63,15 @@ fn first_attempt(
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         retry_policy: ReceiveRetryPolicy {
             download_retry_limit: 1,
-            download_idle_timeout_ms: Some(2000),
+            // Give the running-revocation fixture time for its deliberately
+            // paced second transfer. The first GET still really times out.
+            download_idle_timeout_ms: Some(
+                if Mode::from_root(root) == Mode::RevokeDuringRecovery {
+                    5000
+                } else {
+                    2000
+                },
+            ),
             metadata_timeout_ms: Some(15000),
             connect_timeout_ms: Some(10000),
             ..Default::default()
@@ -104,6 +116,7 @@ enum Mode {
     RevokeAfterGrant,
     DenyGrant,
     InvalidGrant,
+    RevokeDuringRecovery,
 }
 
 impl Mode {
@@ -114,21 +127,24 @@ impl Mode {
             Self::RevokeAfterGrant => Some("revoke-after-grant"),
             Self::DenyGrant => Some("deny-grant"),
             Self::InvalidGrant => Some("invalid-grant"),
+            Self::RevokeDuringRecovery => Some("revoke-during-recovery"),
         }
     }
 
     fn from_root(root: &Path) -> Self {
-        if root.join("revoke-before-grant").is_file() {
-            Self::RevokeBeforeGrant
-        } else if root.join("revoke-after-grant").is_file() {
-            Self::RevokeAfterGrant
-        } else if root.join("deny-grant").is_file() {
-            Self::DenyGrant
-        } else if root.join("invalid-grant").is_file() {
-            Self::InvalidGrant
-        } else {
-            Self::Complete
-        }
+        [
+            Self::RevokeBeforeGrant,
+            Self::RevokeAfterGrant,
+            Self::DenyGrant,
+            Self::InvalidGrant,
+            Self::RevokeDuringRecovery,
+        ]
+        .into_iter()
+        .find(|mode| {
+            mode.marker()
+                .is_some_and(|marker| root.join(marker).is_file())
+        })
+        .unwrap_or(Self::Complete)
     }
 }
 
@@ -178,7 +194,7 @@ impl<'a> GrantedReceiver<'a> {
     fn consume(
         self,
         rt: &tokio::runtime::Runtime,
-        events: Arc<SenderEvents>,
+        events: Arc<dyn EventEmitter>,
     ) -> Result<(WorkerReceiver<'a>, sendmer::ReceiveResult), ControlError> {
         // Check the actual original socket immediately before constructing
         // the second Core future. An already observed disconnect cannot
@@ -204,32 +220,6 @@ impl<'a> GrantedReceiver<'a> {
     }
 }
 
-fn assert_not_resumed(root: &Path, events: &SenderEvents) {
-    let events = events.0.lock().unwrap();
-    let terminals: Vec<_> = events
-        .iter()
-        .filter(|event| event.event.is_terminal())
-        .collect();
-    assert_eq!(terminals.len(), 1);
-    assert!(
-        matches!(&terminals[0].event, TransferEventData::Failed { error }
-        if error.code == TransferErrorCode::Timeout && error.phase == TransferPhase::Transferring && error.retryable)
-    );
-    assert!(
-        events
-            .iter()
-            .all(|event| event.session_id == terminals[0].session_id)
-    );
-    drop(events);
-    assert!(!root.join("output/directory").exists());
-    assert_eq!(std::fs::read_dir(root.join("output")).unwrap().count(), 1);
-    assert_eq!(
-        std::fs::read(root.join("output/keep.txt")).unwrap(),
-        b"unrelated"
-    );
-    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 1);
-}
-
 // Test-only barrier: after the sender closes its actual socket, wait for
 // the receiver to observe EOF. A file marker alone is never authorization
 // or proof of revocation. No claim about an invisible remote Registry change.
@@ -250,32 +240,6 @@ fn wait_closed(wire: &CandidateWire<'_>) {
             }
         }
     }
-}
-
-fn assert_completed(root: &Path, events: &SenderEvents, result: &sendmer::ReceiveResult) {
-    assert_eq!(result.file_path, root.join("output/directory"));
-    assert_eq!(
-        std::fs::read(root.join("output/directory/first.bin")).unwrap(),
-        b"two"
-    );
-    assert_eq!(
-        std::fs::read(root.join("output/directory/nested/second.bin")).unwrap(),
-        vec![0x63; PAYLOAD]
-    );
-    assert_eq!(
-        std::fs::read(root.join("output/keep.txt")).unwrap(),
-        b"unrelated"
-    );
-    assert_eq!(std::fs::read_dir(root.join("cache/v1")).unwrap().count(), 0);
-    let events = events.0.lock().unwrap();
-    let terminals: Vec<_> = events
-        .iter()
-        .filter(|event| event.event.is_terminal())
-        .collect();
-    assert_eq!(terminals.len(), 2);
-    assert_ne!(terminals[0].session_id, terminals[1].session_id);
-    assert!(matches!(terminals[1].event, TransferEventData::Completed));
-    drop(events);
 }
 
 fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path) {
@@ -314,6 +278,11 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
             Err(ControlError::Closed)
         ));
         assert_not_resumed(root, &events);
+        drop(share);
+        return;
+    }
+    if mode == Mode::RevokeDuringRecovery {
+        running::receive(granted, &rt, root, events);
         drop(share);
         return;
     }
@@ -446,7 +415,7 @@ fn settle_rejected(
                 .unwrap();
             registry_used(p, &owner);
         }
-        Mode::Complete => unreachable!(),
+        Mode::Complete | Mode::RevokeDuringRecovery => unreachable!(),
     }
     if matches!(mode, Mode::RevokeBeforeGrant | Mode::RevokeAfterGrant) {
         assert_eq!(
@@ -487,13 +456,21 @@ fn exercise(mode: Mode) {
     let (owner, negotiated) = negotiate_fixture(&p, &mut wire, &provider);
     receiver.wait_marker(root.path(), "first-settled");
     provider.await_slot(&wire).unwrap();
-    let missing = rt.block_on(provider.inspect(root.path()));
+    let cache = rt.block_on(provider.inspect(root.path()));
+    if mode == Mode::RevokeDuringRecovery {
+        // Numeric cache baseline is test coordination, never authority.
+        std::fs::write(
+            root.path().join("cache-baseline"),
+            cache.verified.to_string(),
+        )
+        .unwrap();
+    }
     mark(root.path(), "cache-inspected");
     let result = issue_grant(mode, &p, &owner, &negotiated, &mut wire, &provider);
     if mode == Mode::Complete {
         result.unwrap();
         receiver.wait_marker(root.path(), "second-settled");
-        provider.assert_resumed(&missing);
+        provider.assert_resumed(&cache.missing);
         assert_eq!(p.transport.usage(), (1, 0));
         assert_eq!(p.transport.shares(), 1);
         registry_used(&p, &owner);
@@ -506,12 +483,29 @@ fn exercise(mode: Mode) {
         eprintln!(
             "directory_signed_recovery actual_timeout=true original_grant=true exact_missing_get=true cache_removed=true"
         );
+    } else if mode == Mode::RevokeDuringRecovery {
+        result.unwrap();
+        running::revoke(
+            &p,
+            owner,
+            wire,
+            &mut receiver,
+            root.path(),
+            &provider,
+            &cache,
+        );
+        provider.await_released().unwrap();
+        rt.block_on(provider.inspect_cancelled(root.path(), &cache));
+        rt.block_on(provider.close());
+        eprintln!(
+            "directory_signed_recovery actual_timeout=true running_revoked=true exact_missing_get=true cancelled=true cache_advanced=true"
+        );
     } else {
         settle_rejected(mode, &p, owner, wire, &mut receiver, root.path(), result);
         // The data provider remains live after rejection, so an unchanged
         // actual GET trace cannot be explained by provider shutdown.
         provider.check_live().unwrap();
-        assert_eq!(rt.block_on(provider.inspect(root.path())), missing);
+        assert_eq!(rt.block_on(provider.inspect(root.path())), cache);
         rt.block_on(provider.close());
         eprintln!(
             "directory_signed_recovery actual_timeout=true rejection={} no_second_get=true cache_preserved=true",
@@ -546,4 +540,9 @@ fn registry_directory_real_timeout_denied_grant_never_downloads_again() {
 #[test]
 fn registry_directory_real_timeout_invalid_grant_never_downloads_again() {
     exercise(Mode::InvalidGrant);
+}
+
+#[test]
+fn registry_directory_real_timeout_revoked_during_recovery_cancels_second_transfer() {
+    exercise(Mode::RevokeDuringRecovery);
 }
