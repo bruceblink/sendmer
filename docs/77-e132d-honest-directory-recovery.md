@@ -40,3 +40,10 @@ root CLI 测试构建使用独立进程的真实接收端和可观测的真实 i
 后续单独验证合规接收端许可前后撤销、许可拒绝、第二次失败不再恢复、
 签名收据及最终 Registry/Worker 结算。生产目录网络恢复继续禁用；
 不进入 E13.2-E，不发布。
+
+## 4. 首轮 CI 修正（2026-12-15）
+
+原候选 22bd25cc1d38878175c39f7fc2c4c0db7a5124ee 的 [严格 Clippy](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939022) 报告三处 significant_drop_tightening。
+在 provider 连接准入及两次终态检查最后一次访问后显式释放互斥锁；不抑制 lint，不改变原恢复或授权顺序。
+原候选实际恢复专项在 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939380)、[Linux ARM64](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939329)、[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939389)、[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332938904)、[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939051) 中实际通过。
+这些仅为原候选测试证据，修正后必须重新跑完整候选及独立主线门禁。
