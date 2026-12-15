@@ -59,7 +59,8 @@
 - E13.2-D PR #89 合规真实超时接收端许可被拒绝或收到篡改签名已通过候选及独立 main 验收，见 [79](docs/79-e132d-denied-invalid-directory-grant.md)。
 - E13.2-D PR #90 第二次实际缺失范围 GET 执行中撤销原控制及真实取消结算已通过候选及独立 main 验收，见 [80](docs/80-e132d-running-directory-revocation.md)。
 - E13.2-D PR #91：原控制保持存活时第二次实际可重试空闲超时，缓存保留、无第三次 GET 或许可及资源结算；全量候选 20/20、PAKE 4/4，独立日常 main 8/8、PAKE 1/1，见 [81](docs/81-e132d-second-directory-timeout.md)。
-- E13.2-D 当前候选：实际目录恢复后原用途 6 签名收据、原 Registry 完成及重复结算拒绝；root 测试专用真实 provider，不等价于原 CandidateWorker 完成，等待验收，见 [82](docs/82-e132d-directory-receipt.md)。
+- E13.2-D PR #92：实际目录恢复后原用途 6 签名收据、原 Registry 完成及重复结算拒绝；全量候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [82](docs/82-e132d-directory-receipt.md)。
+- E13.2-D 当前候选：实际恢复后错误签名收据拒绝和失败结算，见 [83](docs/83-e132d-invalid-directory-receipt.md)，等待验收。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
