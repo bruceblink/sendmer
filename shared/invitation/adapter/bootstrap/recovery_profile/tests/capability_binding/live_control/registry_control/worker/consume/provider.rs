@@ -25,6 +25,7 @@ struct Observed {
     active: Option<u64>,
     requests: Vec<GetRequest>,
     had_connection: bool,
+    resumed_data_connection: Option<u64>,
 }
 
 async fn observe(
@@ -35,6 +36,10 @@ async fn observe(
     let mut first = None;
     let mut bytes = 0_u64;
     let mut stalled = false;
+    let pause_resume = Mode::from_root(&root) == Mode::RevokeDuringRecovery;
+    let mut resume = None;
+    let mut resume_bytes = 0_u64;
+    let mut resume_stalled = false;
     while let Some(message) = rx.recv().await {
         match message {
             ProviderMessage::ClientConnected(message) => {
@@ -64,6 +69,9 @@ async fn observe(
                     state.requests.push(message.request.clone());
                     if state.requests.len() == 4 {
                         first = Some((message.connection_id, message.request_id));
+                    } else if pause_resume && state.requests.len() == 8 {
+                        resume = Some((message.connection_id, message.request_id));
+                        state.resumed_data_connection = Some(message.connection_id);
                     }
                 }
                 let _ = message.tx.send(Ok(())).await;
@@ -80,6 +88,30 @@ async fn observe(
                         .await;
                     } else {
                         bytes = bytes.saturating_add(message.size);
+                    }
+                } else if !resume_stalled
+                    && resume == Some((message.connection_id, message.request_id))
+                {
+                    if resume_bytes >= 1024 * 1024 {
+                        // Hold the actual second data request incomplete. Do not
+                        // release it merely because a control marker was written.
+                        resume_stalled = true;
+                        mark(&root, "resume-provider-stalled");
+                        let _ = tokio::time::timeout(Duration::from_secs(12), async {
+                            while !root.join("second-settled").exists() {
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                            }
+                        })
+                        .await;
+                    } else {
+                        let before = resume_bytes / (128 * 1024);
+                        resume_bytes = resume_bytes.saturating_add(message.size);
+                        let crossed = (resume_bytes / (128 * 1024)).saturating_sub(before);
+                        // Core progress events are throttled to 200 ms. Pace
+                        // only this test's actual second data GET, not metadata.
+                        if crossed != 0 {
+                            tokio::time::sleep(Duration::from_millis(100 * crossed.min(8))).await;
+                        }
                     }
                 }
                 let _ = message.tx.send(Ok(())).await;
@@ -120,6 +152,12 @@ fn manifest() -> TransferManifest {
     };
     manifest.validate().unwrap();
     manifest
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct CacheSnapshot {
+    pub(super) missing: GetRequest,
+    pub(super) verified: u64,
 }
 
 pub(super) struct Fixture {
@@ -211,9 +249,19 @@ impl Fixture {
     }
 
     pub(super) fn await_slot(&self, wire: &CandidateWire<'_>) -> Result<(), ControlError> {
+        self.await_idle(|| wire.boundary())
+    }
+
+    pub(super) fn await_released(&self) -> Result<(), ControlError> {
+        // The control connection has been closed; independently require
+        // the actual data connection to be released before reopening cache.
+        self.await_idle(|| Ok(()))
+    }
+
+    fn await_idle(&self, check: impl Fn() -> Result<(), ControlError>) -> Result<(), ControlError> {
         let deadline = Instant::now() + WINDOW;
         loop {
-            wire.boundary()?;
+            check()?;
             self.check_live()?;
             {
                 let state = self.observed.lock().unwrap();
@@ -237,7 +285,7 @@ impl Fixture {
         ]
     }
 
-    pub(super) async fn inspect(&self, root: &Path) -> GetRequest {
+    async fn inspect_cache(&self, root: &Path) -> CacheSnapshot {
         let entry = root
             .join("cache/v1")
             .join(format!("1-{}", self.ticket.hash().to_hex()));
@@ -248,15 +296,46 @@ impl Fixture {
             .await
             .unwrap();
         assert!(!local.is_complete());
-        assert!(local.local_bytes() > 128 * 1024);
+        let verified = local.local_bytes();
+        assert!(verified > 128 * 1024);
         let missing = local.missing();
         store.shutdown().await.unwrap();
+        CacheSnapshot { missing, verified }
+    }
+
+    pub(super) async fn inspect(&self, root: &Path) -> CacheSnapshot {
+        let cache = self.inspect_cache(root).await;
         let state = self.observed.lock().unwrap();
         assert_eq!(state.requests.len(), 4);
         assert_eq!(&state.requests[..3], &self.preflight());
         assert_eq!(state.requests[3].hash, self.ticket.hash());
-        assert_ne!(state.requests[3], missing);
-        missing
+        assert_ne!(state.requests[3], cache.missing);
+        cache
+    }
+
+    pub(super) fn assert_busy(&self) {
+        let state = self.observed.lock().unwrap();
+        assert!(
+            state.resumed_data_connection.is_some(),
+            "missing resumed data connection"
+        );
+        assert_eq!(
+            state.active, state.resumed_data_connection,
+            "resumed data connection is not active"
+        );
+        assert_eq!(state.requests.len(), 8);
+    }
+
+    pub(super) async fn inspect_cancelled(&self, root: &Path, before: &CacheSnapshot) {
+        self.check_live().unwrap();
+        self.assert_resumed(&before.missing);
+        let after = self.inspect_cache(root).await;
+        assert!(
+            after.verified >= before.verified + 128 * 1024,
+            "actual verified cache did not grow sufficiently"
+        );
+        assert_ne!(after.missing, before.missing);
+        self.assert_resumed(&before.missing);
     }
 
     pub(super) fn assert_resumed(&self, missing: &GetRequest) {

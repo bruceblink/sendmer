@@ -1,6 +1,6 @@
 # E13.2-D：真实超时目录接收端许可拒绝与错误签名许可
 
-状态：仅测试候选，尚未验收。基线 main：329f7dc51c81770ee420e4082bd37bb042ea5261；
+状态：测试原型已通过候选及独立 main 验收，不开放生产目录网络恢复。基线 main：329f7dc51c81770ee420e4082bd37bb042ea5261；
 Git Tree：b9400636ca93f6329ce4a7b440369510e2b142cf。
 [许可撤销验收](78-e132d-honest-receiver-revocation.md)。
 
@@ -35,3 +35,18 @@ provider 保持在线，独立比较首次与拒绝后的真实 FsStore 已验�
 Rebase 合并以及独立 main 8+1。后续单独验证恢复执行中撤销、第二次失败禁止第三次恢复、
 签名收据与最终 Registry/Worker 结算。未完成全部阶段验收时，不开放生产目录网络恢复，
 不进入 E13.2-E，不创建 Tag 或 Release。
+
+## 4. 最终验收（2026-12-15）
+
+[PR #89](https://github.com/bruceblink/sendmer/pull/89) 候选 head
+770ba4c0863d87d8b14ee2da4737729f99d90f3f；准确 Git Tree
+cb1a6570c3d1b46e88ec0f3feac5b41691121525。
+[全量候选 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/49489577441)、
+[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/49489577584) 均通过。
+15 个原生矩阵实际日志均通过五项真实超时恢复、撤销、拒绝及错误许可测试和四项原 Worker 签名许可测试。
+Linux/macOS 根二进制 196 passed、7 ignored，Windows 192 passed、5 ignored，均 0 failed。
+ignored 为独立子进程入口。Sprite 本地指定测试达到 180 秒退出期限（124），无运行日志，不计为通过。
+Rebase 合并提交 b20e4251f66698081442b2f0c61afe9693dd6da6，准确 Git Tree 一致，候选分支已删除。
+[独立 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49491177941)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49491177916) 均通过，三平台实际专项日志通过。
+下一切片见 [80](80-e132d-running-directory-revocation.md)。
