@@ -47,3 +47,19 @@ root CLI 测试构建使用独立进程的真实接收端和可观测的真实 i
 在 provider 连接准入及两次终态检查最后一次访问后显式释放互斥锁；不抑制 lint，不改变原恢复或授权顺序。
 原候选实际恢复专项在 [Linux GNU](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939380)、[Linux ARM64](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939329)、[macOS ARM64](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939389)、[Windows GNU](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332938904)、[Windows MSVC](https://github.com/bruceblink/sendmer/actions/runs/49483623286/job/152332939051) 中实际通过。
 这些仅为原候选测试证据，修正后必须重新跑完整候选及独立主线门禁。
+
+## 5. 最终验收（2026-12-15）
+
+PR [#87](https://github.com/bruceblink/sendmer/pull/87)，修正候选
+fe3bbb0d06456d1b35dfe8e5092c9e7c26f63a8e，Rebase main
+173f2cec43c658b73364796e4c4e97b21030b356，两者 Git Tree
+c4ce11a1bc7d4c46233f078563f922fd3e0c4fb3。
+[候选常规](https://github.com/bruceblink/sendmer/actions/runs/49484197629) 20/20，
+[候选 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49484197647) 4/4。
+15 项原生矩阵实际日志均确认真实空闲超时签名恢复及四项原授权专项通过。
+[独立 main](https://github.com/bruceblink/sendmer/actions/runs/49485737391) 8/8，
+[独立主线 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49485737418) 1/1。
+三平台实际正向恢复及原授权专项均通过。Sprite 本地编译因 I/O 阻塞终止（143），
+不计入通过。远程候选分支已清理，[最终审计](https://github.com/bruceblink/sendmer/pull/87#issuecomment-7726953140)。
+这是独立真实 provider 测试夹具的验收，不是生产 Worker 目录签名收据完成。
+下一切片见 [78](78-e132d-honest-receiver-revocation.md)。
