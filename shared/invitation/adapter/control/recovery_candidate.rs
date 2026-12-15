@@ -3,6 +3,9 @@
 use super::*;
 use crate::invitation::{MAX_TICKET_PAYLOAD, TAG_BYTES};
 
+#[cfg(feature = "invitation")]
+pub use super::prepare::recovery_candidate::CandidateWorker;
+
 const MIN_ENVELOPE: usize = 12 + 1 + TAG_BYTES;
 const MAX_ENVELOPE: usize = 12 + MAX_TICKET_PAYLOAD + TAG_BYTES;
 
@@ -37,6 +40,16 @@ impl CandidateOwner {
 
     pub fn usage(&self) -> (usize, usize) {
         self.budget.usage()
+    }
+
+    #[cfg(feature = "invitation")]
+    pub fn shares(&self) -> usize {
+        self.budget.shares()
+    }
+
+    #[cfg(feature = "invitation")]
+    pub fn share(&self) -> Result<impl Drop + '_, ControlError> {
+        self.budget.acquire(Resource::Share)
     }
 
     pub fn close(&self) {
@@ -119,5 +132,29 @@ impl CandidateWire<'_> {
     // headers. Still uses the actual bounded I/O and original lease.
     pub fn write_raw(&mut self, bytes: &[u8]) -> Result<(), ControlError> {
         self.0.candidate_write(bytes)
+    }
+}
+
+#[cfg(feature = "invitation")]
+impl<'a> CandidateWire<'a> {
+    pub fn prepare_worker(
+        &self,
+        path: std::path::PathBuf,
+        options: sendmer::SendOptions,
+        events: sendmer::AppHandle,
+        check_registry: impl Fn() -> Result<(), ControlError>,
+    ) -> Result<(CandidateWorker<'a>, DirectorySummary), ControlError> {
+        CandidateWorker::start(&self.0, path, options, events, check_registry)
+    }
+
+    pub fn issue_worker_ticket(
+        &self,
+        worker: &CandidateWorker<'a>,
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>, ControlError> {
+        worker.issue(&self.0)
+    }
+
+    pub fn await_worker_slot(&self, worker: &CandidateWorker<'a>) -> Result<(), ControlError> {
+        worker.await_slot(&self.0)
     }
 }

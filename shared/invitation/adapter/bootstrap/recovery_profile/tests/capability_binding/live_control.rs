@@ -58,12 +58,25 @@ fn send_directory<'a>(
 }
 
 fn send_directory_with<'a>(
-    mut s: ConfirmedSender<'a>,
+    s: ConfirmedSender<'a>,
     wire: &mut CandidateWire<'_>,
     summary: DirectorySummary,
     ticket: &[u8],
     allow: bool,
+    authorize: impl FnMut(&Context, ApprovalStep) -> Result<(), ControlError>,
+) -> Result<SenderDelivery<'a>, ControlError> {
+    send_directory_from(s, wire, summary, allow, authorize, |_| {
+        Ok(zeroize::Zeroizing::new(ticket.to_vec()))
+    })
+}
+
+fn send_directory_from<'a, 'w>(
+    mut s: ConfirmedSender<'a>,
+    wire: &mut CandidateWire<'w>,
+    summary: DirectorySummary,
+    allow: bool,
     mut authorize: impl FnMut(&Context, ApprovalStep) -> Result<(), ControlError>,
+    issue: impl FnOnce(&CandidateWire<'w>) -> Result<zeroize::Zeroizing<Vec<u8>>, ControlError>,
 ) -> Result<SenderDelivery<'a>, ControlError> {
     wire.check()?;
     authorize(&s.attempt.context, ApprovalStep::Authenticated)?;
@@ -88,7 +101,10 @@ fn send_directory_with<'a>(
     }
     wire.check()?;
     authorize(&s.attempt.context, ApprovalStep::Accepted)?;
-    let encrypted = envelope(&s.crypto.seal(ticket)?);
+    let ticket = issue(wire)?;
+    authorize(&s.attempt.context, ApprovalStep::Accepted)?;
+    let encrypted = envelope(&s.crypto.seal(&ticket)?);
+    drop(ticket);
     let binding = DirectoryResumeBinding::new(
         s.attempt.context.clone(),
         summary,
@@ -107,17 +123,28 @@ fn send_directory_with<'a>(
 }
 
 fn receive_directory(
-    mut r: ConfirmedReceiver,
+    r: ConfirmedReceiver,
     wire: &mut CandidateWire<'_>,
     allow: bool,
     root: impl FnOnce(&[u8]) -> Result<[u8; 32], Error>,
+) -> Result<ReceiverDelivery, ControlError> {
+    receive_directory_with_summary(r, wire, allow, 1024, |ticket, _| root(ticket))
+}
+
+fn receive_directory_with_summary(
+    mut r: ConfirmedReceiver,
+    wire: &mut CandidateWire<'_>,
+    allow: bool,
+    max_total_size_bytes: u64,
+    root: impl FnOnce(&[u8], DirectorySummary) -> Result<[u8; 32], Error>,
 ) -> Result<ReceiverDelivery, ControlError> {
     let encrypted = wire.receive::<127>(Kind::DirectorySummary)?;
     let plaintext = r.crypto.open_summary(Sealed {
         nonce: encrypted[..12].try_into().expect("fixed nonce"),
         ciphertext: encrypted[12..].to_vec(),
     })?;
-    let observed = DirectorySummary::decode(&plaintext, 8, 4, 1024, 8 * 1024 * 1024)?;
+    let observed =
+        DirectorySummary::decode(&plaintext, 8, 4, max_total_size_bytes, 8 * 1024 * 1024)?;
     let digest = observed.digest();
     let a = wire.receive::<65>(Kind::SenderApproval)?;
     if !r
@@ -138,7 +165,7 @@ fn receive_directory(
         nonce: encrypted[..12].try_into().expect("bounded nonce"),
         ciphertext: encrypted[12..].to_vec(),
     })?;
-    if root(&ticket)? != observed.payload_root_digest {
+    if root(&ticket, observed)? != observed.payload_root_digest {
         return Err(Error::Summary.into());
     }
     let binding = DirectoryResumeBinding::new(

@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 mod directory;
+#[cfg(test)]
+pub(super) mod recovery_candidate;
 pub use directory::PreparedDirectoryReservation;
 use directory::PreparedSummary;
 
