@@ -190,9 +190,24 @@ fn authenticate_registered<'a>(
     ticket: &[u8],
     allow: bool,
 ) -> Result<RegisteredReady<'a>, ControlError> {
+    let (auth, mut owner) = authenticate_registered_session(p, &mut wire)?;
+    let delivery =
+        send_directory_with(auth, &mut wire, summary, ticket, allow, |context, step| {
+            owner.transition(context, step)
+        })?;
+    Ok(RegisteredReady {
+        owner,
+        inner: SenderReady { delivery, wire },
+    })
+}
+
+fn authenticate_registered_session<'a>(
+    p: &'a RegisteredPublication,
+    wire: &mut CandidateWire<'a>,
+) -> Result<(ConfirmedSender<'a>, SessionOwner<'a>), ControlError> {
     let (auth, (permit, ksf)) = sender_handshake_with(
         &p.publisher,
-        &mut wire,
+        wire,
         &p.code,
         wall_ms(),
         |context| {
@@ -212,7 +227,7 @@ fn authenticate_registered<'a>(
     let session = permit
         .finish(Instant::now(), Authentication::Verified)
         .map_err(registry_error)?;
-    let mut owner = SessionOwner {
+    let owner = SessionOwner {
         original: p,
         session,
         context: auth.attempt.context.clone(),
@@ -220,14 +235,7 @@ fn authenticate_registered<'a>(
     };
     drop(ksf);
     wire.authenticated()?;
-    let delivery =
-        send_directory_with(auth, &mut wire, summary, ticket, allow, |context, step| {
-            owner.transition(context, step)
-        })?;
-    Ok(RegisteredReady {
-        owner,
-        inner: SenderReady { delivery, wire },
-    })
+    Ok((auth, owner))
 }
 
 fn authenticate_registered_receiver<'a>(
@@ -298,3 +306,6 @@ impl RegisteredLive<'_> {
 }
 
 mod tests;
+
+#[cfg(feature = "invitation")]
+mod worker;

@@ -1,6 +1,6 @@
 # E13.2-D：真实 Registry 会话所有权与撤销控制测试原型
 
-状态：测试专用候选，2026-12-15。生产目录网络恢复仍禁用。
+状态：测试专用原型已通过候选及独立主线验收，2026-12-15。生产目录网络恢复仍禁用。
 基线 main：`78827f2da9d26bbf9c6dad16045b0f5d3b7e48b8`，
 Git Tree：`f11f59979be87ac932a9350df5cdf838d6f47cd3`。
 [原控制连接](73-e132d-live-control-lifecycle.md) ·
@@ -59,3 +59,17 @@ Worker 严格结算、生产恢复 grant、真实 Core 缺失范围请求，也�
 生产 SMI4 入口。下一切片先验证原 provider 槽和 Worker/控制结算，
 再审查单次 grant 的真实 Core 证据消费及失败/撤销/过期竞争。
 不进入 E13.2-E，不创建 Tag 或 Release。
+
+
+## 4. 独立主线验收
+
+PR #84 已完成 Rebase 合并，main 提交
+`2e723afa0183d717c7212cbc98636814dd7502e2`，
+Git Tree `535f9ae85527ca5c96525d42f34c3e24d45d1cc0` 与候选完全一致。
+[常规候选 20/20](https://github.com/bruceblink/sendmer/actions/runs/49421393081)、
+[PAKE 候选 4/4](https://github.com/bruceblink/sendmer/actions/runs/49421393158)、
+[独立 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/49432954126)、
+[独立 main PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49432954156)；
+三平台 native stable 及独立 PAKE 实际日志核验六项原 Registry 测试和既有边界。
+远端候选分支已自动删除。
+下一候选：[75](75-e132d-worker-provider-slot.md)。
