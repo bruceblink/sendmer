@@ -5,31 +5,53 @@ use super::*;
 
 impl WorkerLive<'_> {
     fn grant_once(&mut self) -> Result<(), ControlError> {
-        // A request may have arrived already. Only the phase-specific
-        // bounded read can accept its bytes; boundary() is used AFTER read.
-        self.owner.check(&self.negotiated.attempt.context)?;
-        self.wire.check()?;
-        self.worker.check_live()?;
-        let request = self.wire.receive::<64>(Kind::DirectoryResumeRequest)?;
-        self.negotiated.binding.verify_request(&request)?;
-        // Do not grant against capacity owned by the original connection.
-        // await_slot checks original Registry, socket and Worker before
-        // and after the actual bounded provider wait.
-        self.await_slot()?;
-        self.owner
-            .original
-            .registry
-            .grant_resume(&self.owner.session, Instant::now())
-            .map_err(registry_error)?;
-        // The registry's one-shot grant is spent even on signing, socket,
-        // deadline or subsequent delivery failure.
-        let grant = self
-            .negotiated
-            .binding
-            .sign_grant(self.negotiated.attempt.key, &request)?;
-        self.check_live()?;
-        self.wire.send(Kind::DirectoryResumeGrant, &grant)
+        let worker = &self.worker;
+        grant_on_original(
+            &self.owner,
+            &self.negotiated,
+            &mut self.wire,
+            || worker.check_live(),
+            |wire| wire.await_worker_slot(worker),
+        )
     }
+}
+
+// Same signed grant sequence for the real Worker and the root-only
+// instrumented real-provider fixture. Each must prove its own slot state.
+pub(super) fn grant_on_original(
+    owner: &SessionOwner<'_>,
+    negotiated: &SenderNegotiated<'_>,
+    wire: &mut CandidateWire<'_>,
+    check_provider: impl Fn() -> Result<(), ControlError>,
+    await_slot: impl FnOnce(&CandidateWire<'_>) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
+    let context = &negotiated.attempt.context;
+    // Only the phase-specific bounded read may accept pending request bytes.
+    owner.check(context)?;
+    wire.check()?;
+    check_provider()?;
+    let request = wire.receive::<64>(Kind::DirectoryResumeRequest)?;
+    negotiated.binding.verify_request(&request)?;
+    let check = |wire: &CandidateWire<'_>| {
+        owner.check(context)?;
+        wire.boundary()?;
+        check_provider()?;
+        owner.check(context)
+    };
+    check(wire)?;
+    await_slot(wire)?;
+    check(wire)?;
+    owner
+        .original
+        .registry
+        .grant_resume(&owner.session, Instant::now())
+        .map_err(registry_error)?;
+    // Registry consumption is not rolled back after any subsequent failure.
+    let grant = negotiated
+        .binding
+        .sign_grant(negotiated.attempt.key, &request)?;
+    check(wire)?;
+    wire.send(Kind::DirectoryResumeGrant, &grant)
 }
 
 fn request(live: &LiveReceiver<'_>) -> [u8; 64] {

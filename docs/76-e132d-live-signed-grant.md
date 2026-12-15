@@ -49,3 +49,19 @@ Git Tree：7047a71fb65bb63ac4d2f48266f54b6d11e6da6d。
 双语 README 各 15 项 ToDo、Git diff 检查通过。
 Linux Sprite 专项编译因磁盘 I/O 等待尚未完成，不计为通过。
 候选必须以实际专项日志、全量测试与严格 Clippy 验收为准。
+
+## 5. 最终验收（2026-12-15）
+
+PR [#86](https://github.com/bruceblink/sendmer/pull/86)：候选
+9ce02574d958ee64d71cae8e2364014eb7409c50；
+Rebase main 37ff706a869790b1420e915fe6686c4a1a841415；
+两者 Git Tree 均为 f84d7b539e8c52c99ee69b6cef721da3035908ea。
+[候选常规](https://github.com/bruceblink/sendmer/actions/runs/49463879325) 20/20，
+[候选 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49463879209) 4/4
+（首次 macOS 作业取消，单项复跑通过）；
+[独立 main](https://github.com/bruceblink/sendmer/actions/runs/49482249427) 8/8，
+[独立 main PAKE](https://github.com/bruceblink/sendmer/actions/runs/49482249708) 1/1。
+四项新增专项在原生三平台及独立 PAKE 实际日志均通过。
+本地 Sprite 编译长期停滞，终止且不计入通过。
+[审计记录](https://github.com/bruceblink/sendmer/pull/86#issuecomment-7726438876)。
+远程已清理分支。下一切片见 [77](77-e132d-honest-directory-recovery.md)。
