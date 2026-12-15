@@ -7,6 +7,7 @@ use tokio::sync::watch;
 
 mod assertions;
 mod provider;
+mod receipt;
 mod running;
 
 use assertions::{assert_completed, assert_not_resumed};
@@ -110,6 +111,7 @@ fn first_attempt(
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Mode {
     Complete,
+    CompleteReceipt,
     RevokeBeforeGrant,
     RevokeAfterGrant,
     DenyGrant,
@@ -119,6 +121,10 @@ enum Mode {
 }
 
 impl Mode {
+    const fn completes(self) -> bool {
+        matches!(self, Self::Complete | Self::CompleteReceipt)
+    }
+
     const fn stalls_resume(self) -> bool {
         matches!(self, Self::RevokeDuringRecovery | Self::SecondTimeout)
     }
@@ -126,6 +132,7 @@ impl Mode {
     const fn marker(self) -> Option<&'static str> {
         match self {
             Self::Complete => None,
+            Self::CompleteReceipt => Some("complete-receipt"),
             Self::RevokeBeforeGrant => Some("revoke-before-grant"),
             Self::RevokeAfterGrant => Some("revoke-after-grant"),
             Self::DenyGrant => Some("deny-grant"),
@@ -137,6 +144,7 @@ impl Mode {
 
     fn from_root(root: &Path) -> Self {
         [
+            Self::CompleteReceipt,
             Self::RevokeBeforeGrant,
             Self::RevokeAfterGrant,
             Self::DenyGrant,
@@ -291,9 +299,12 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
         drop(share);
         return;
     }
-    let (receiver, result) = granted.consume(&rt, events.clone()).unwrap();
+    let (mut receiver, result) = granted.consume(&rt, events.clone()).unwrap();
     assert_completed(root, &events, &result);
     mark(root, "second-settled");
+    if mode == Mode::CompleteReceipt {
+        receipt::send(&mut receiver, root);
+    }
     wait_marker(root, "settled");
     assert_eq!(transport.usage(), (1, 0));
     assert_eq!(transport.shares(), 1);
@@ -420,7 +431,10 @@ fn settle_rejected(
                 .unwrap();
             registry_used(p, &owner);
         }
-        Mode::Complete | Mode::RevokeDuringRecovery | Mode::SecondTimeout => unreachable!(),
+        Mode::Complete
+        | Mode::CompleteReceipt
+        | Mode::RevokeDuringRecovery
+        | Mode::SecondTimeout => unreachable!(),
     }
     if matches!(mode, Mode::RevokeBeforeGrant | Mode::RevokeAfterGrant) {
         assert_eq!(
@@ -472,17 +486,21 @@ fn exercise(mode: Mode) {
     }
     mark(root.path(), "cache-inspected");
     let result = issue_grant(mode, &p, &owner, &negotiated, &mut wire, &provider);
-    if mode == Mode::Complete {
+    if mode.completes() {
         result.unwrap();
         receiver.wait_marker(root.path(), "second-settled");
         provider.assert_resumed(&cache.missing);
         assert_eq!(p.transport.usage(), (1, 0));
         assert_eq!(p.transport.shares(), 1);
         registry_used(&p, &owner);
+        if mode == Mode::CompleteReceipt {
+            receipt::settle(&p, &owner, &negotiated, &mut wire, &provider, root.path());
+        }
         rt.block_on(provider.close());
         mark(root.path(), "settled");
         receiver.finish();
-        // No verified receipt; dropping the owner does not complete delivery.
+        // The legacy positive case deliberately has no verified receipt.
+        // The receipt case has already terminally completed the original session.
         drop(owner);
         drop(wire);
         eprintln!(
@@ -556,4 +574,9 @@ fn registry_directory_real_timeout_revoked_during_recovery_cancels_second_transf
 #[test]
 fn registry_directory_real_second_timeout_exhausts_original_signed_grant() {
     exercise(Mode::SecondTimeout);
+}
+
+#[test]
+fn registry_directory_real_timeout_completes_original_signed_receipt() {
+    exercise(Mode::CompleteReceipt);
 }

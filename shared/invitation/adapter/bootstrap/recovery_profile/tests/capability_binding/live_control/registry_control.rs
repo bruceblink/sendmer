@@ -153,8 +153,8 @@ impl SessionOwner<'_> {
 impl Drop for SessionOwner<'_> {
     fn drop(&mut self) {
         if self.accepted {
-            // No transfer completed in this slice. An abandoned handoff
-            // is terminal, never a fresh grant or retry.
+            // An abandoned active handoff is terminal, never a fresh
+            // grant or retry. A verified completed handoff is already Used.
             let _ = self
                 .original
                 .registry

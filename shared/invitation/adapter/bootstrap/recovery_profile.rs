@@ -131,6 +131,8 @@ enum Kind {
     DirectoryResumeRequest = 18,
     #[cfg(feature = "invitation")]
     DirectoryResumeGrant = 19,
+    #[cfg(feature = "invitation")]
+    DirectoryReceipt = 20,
 }
 
 impl Kind {
@@ -143,7 +145,9 @@ impl Kind {
             Self::DirectorySummary => 12 + 99 + crate::invitation::TAG_BYTES,
             Self::CapabilityOffer | Self::CapabilityReply => 67,
             #[cfg(feature = "invitation")]
-            Self::DirectoryResumeRequest | Self::DirectoryResumeGrant => 64,
+            Self::DirectoryResumeRequest | Self::DirectoryResumeGrant | Self::DirectoryReceipt => {
+                64
+            }
             Self::Offer => OFFER_BYTES,
             Self::Hello => HELLO_BYTES,
         }

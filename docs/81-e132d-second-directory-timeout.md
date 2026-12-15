@@ -1,6 +1,10 @@
 # E13.2-D：实际第二次空闲超时耗尽原一次性目录恢复许可
 
-状态：仅测试候选，尚未验收。基线 main：035edcab7c84fea7a2e0c6b3ea0fe7e30428068e；
+状态：仅测试候选路径，PR #91 已验收并 Rebase 合并。
+全量候选 20/20、PAKE 4/4，独立 main [8/8](https://github.com/bruceblink/sendmer/actions/runs/49533750943)、
+[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/49533750874)。
+主线 e3bc8cca6a05bcd4b25e01e4b2874fa8177b85c8，Git Tree 15dff5cb87f08f1d14f7f6ca18486f0923dc57fb。
+基线 main：035edcab7c84fea7a2e0c6b3ea0fe7e30428068e；
 Git Tree：da56d73e5fcdd6340a72adf38b9f9f786d9613d0。
 [执行中撤销验收](80-e132d-running-directory-revocation.md)。
 
