@@ -4,6 +4,13 @@ use super::*;
 
 const RECEIPT_PAYLOAD: usize = 128 * 1024 + 13;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReceiptMode {
+    Complete,
+    RegistryRevoke,
+    ControlClose,
+}
+
 fn assert_single_terminal(events: &SenderEvents, complete: bool) {
     let events = events.0.lock().unwrap();
     let terminals: Vec<_> = events
@@ -118,8 +125,18 @@ fn registry_worker_receipt_receiver_process() {
             .unwrap();
         live.wire.send(Kind::DirectoryReceipt, &receipt).unwrap();
         live.wire.boundary().unwrap();
-        wait_marker(root, "settled");
-        // Receiver's committed result survives sender-side revocation.
+        if root.join("close-after-receipt").is_file() {
+            // The sender has received and verified the original signature
+            // while the connection is live. Only then close the real Wire.
+            wait_marker(root, "receipt-verified");
+            drop(receiver);
+            assert_eq!(transport.usage(), (0, 0));
+            assert_eq!(transport.shares(), 0);
+            mark(root, "control-closed");
+        } else {
+            wait_marker(root, "settled");
+        }
+        // Receiver's committed result survives sender-side failure.
         assert_eq!(
             std::fs::read(root.join("output/directory/two.bin")).unwrap(),
             b"two"
@@ -127,18 +144,47 @@ fn registry_worker_receipt_receiver_process() {
     });
 }
 
+fn close_before_completion(p: &RegisteredPublication, sender: &mut WorkerLive<'_>, root: &Path) {
+    mark(root, "receipt-verified");
+    wait_marker(root, "control-closed");
+    let deadline = Instant::now() + WINDOW;
+    loop {
+        match sender.wire.boundary() {
+            Err(ControlError::Closed) => break,
+            Ok(()) => {
+                assert!(Instant::now() < deadline, "original control never closed");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(other) => panic!("unexpected original control error: {other:?}"),
+        }
+    }
+    // Closure alone does not mutate the Registry or stop the provider.
+    sender
+        .owner
+        .check(&sender.negotiated.attempt.context)
+        .unwrap();
+    sender.worker.check_live().unwrap();
+    assert_eq!(sender.check_live(), Err(ControlError::Closed));
+    // Fail the accepted handoff rather than accepting a verified receipt
+    // from a connection that is no longer live at the completion boundary.
+    p.registry
+        .fail_handoff(&sender.owner.session, Instant::now())
+        .unwrap();
+    sender.worker.settle().unwrap();
+}
+
 fn settle_receipt(
     p: &RegisteredPublication,
     sender: &mut WorkerLive<'_>,
     root: &Path,
-    revoke: bool,
+    mode: ReceiptMode,
 ) {
     sender.await_slot().unwrap();
     mark(root, "receipt-ready");
     let receipt = sender.wire.receive::<64>(Kind::DirectoryReceipt).unwrap();
     sender.negotiated.binding.verify_receipt(&receipt).unwrap();
     sender.check_live().unwrap();
-    let terminal = if revoke {
+    let terminal = if mode == ReceiptMode::RegistryRevoke {
         // Only the Registry changes; live control and provider exclude EOF.
         p.registry
             .revoke_owned(&p.publication, Instant::now())
@@ -154,6 +200,9 @@ fn settle_receipt(
         sender.worker.check_live().unwrap();
         sender.worker.settle().unwrap();
         revoked
+    } else if mode == ReceiptMode::ControlClose {
+        close_before_completion(p, sender, root);
+        RegistryError::Lifecycle(crate::invitation::lifecycle::Error::Used)
     } else {
         p.registry
             .complete_delivery(&sender.owner.session, Instant::now())
@@ -181,7 +230,7 @@ fn settle_receipt(
     assert_eq!(p.transport.usage(), (1, 0));
 }
 
-fn scenario(revoke: bool) {
+fn scenario(mode: ReceiptMode) {
     let p = RegisteredPublication::new(Duration::from_secs(90));
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("directory");
@@ -190,6 +239,9 @@ fn scenario(revoke: bool) {
     std::fs::write(root.path().join("output/keep.txt"), b"unrelated").unwrap();
     std::fs::write(source.join("one.bin"), vec![0x63; RECEIPT_PAYLOAD]).unwrap();
     std::fs::write(source.join("two.bin"), b"two").unwrap();
+    if mode == ReceiptMode::ControlClose {
+        mark(root.path(), "close-after-receipt");
+    }
     let events = Arc::new(SenderEvents::default());
     let mut receiver = Process::spawn_named(
         &p,
@@ -208,8 +260,8 @@ fn scenario(revoke: bool) {
             .iter()
             .all(|event| !event.event.is_terminal())
     );
-    settle_receipt(&p, &mut sender, root.path(), revoke);
-    assert_single_terminal(&events, !revoke);
+    settle_receipt(&p, &mut sender, root.path(), mode);
+    assert_single_terminal(&events, mode == ReceiptMode::Complete);
     mark(root.path(), "settled");
     receiver.finish();
     drop(sender);
@@ -219,7 +271,7 @@ fn scenario(revoke: bool) {
         std::fs::read(root.path().join("output/directory/one.bin")).unwrap(),
         vec![0x63; RECEIPT_PAYLOAD]
     );
-    let terminal = if revoke {
+    let terminal = if mode == ReceiptMode::RegistryRevoke {
         crate::invitation::lifecycle::Error::Revoked
     } else {
         crate::invitation::lifecycle::Error::Used
@@ -231,17 +283,24 @@ fn scenario(revoke: bool) {
         Some(RegistryError::Lifecycle(terminal))
     );
     eprintln!(
-        "directory_candidate_worker verified_receipt=true registry_revoked={revoke} worker_completed={} receiver_committed=true joined=true",
-        !revoke
+        "directory_candidate_worker verified_receipt=true registry_revoked={} worker_completed={} receiver_committed=true joined=true control_closed={}",
+        mode == ReceiptMode::RegistryRevoke,
+        mode == ReceiptMode::Complete,
+        mode == ReceiptMode::ControlClose
     );
 }
 
 #[test]
 fn registry_worker_verified_directory_receipt_completes_joined_worker() {
-    scenario(false);
+    scenario(ReceiptMode::Complete);
 }
 
 #[test]
 fn registry_worker_verified_directory_receipt_revocation_cancels_joined_worker() {
-    scenario(true);
+    scenario(ReceiptMode::RegistryRevoke);
+}
+
+#[test]
+fn registry_worker_verified_directory_receipt_control_close_cancels_joined_worker() {
+    scenario(ReceiptMode::ControlClose);
 }
