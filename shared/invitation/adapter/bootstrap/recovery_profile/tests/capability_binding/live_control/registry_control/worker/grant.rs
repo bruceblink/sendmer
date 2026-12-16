@@ -4,7 +4,7 @@
 use super::*;
 
 impl WorkerLive<'_> {
-    fn grant_once(&mut self) -> Result<(), ControlError> {
+    pub(super) fn grant_once(&mut self) -> Result<(), ControlError> {
         let worker = &self.worker;
         grant_on_original(
             &self.owner,

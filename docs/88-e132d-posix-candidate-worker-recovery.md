@@ -1,0 +1,25 @@
+# E13.2-D：POSIX 实际 CandidateWorker 目录恢复测试候选
+
+状态：测试候选，尚未取得运行验收。
+
+基线：main `0923593f84126e274926790e586ca36a92efd4c7`，tree `d8c714c3f19450371613cd888adf0cf4af24969e`。PR #97 已 Rebase 合并，候选常规 20/20、PAKE 4/4；独立 main 常规 8/8、PAKE 1/1，macOS ARM64 Stable 作业 153281911758 已通过，三平台原始日志已复核。见[上一切片](87-e132d-directory-recovery-fixture-stall.md)和[合并后验收记录](https://github.com/bruceblink/sendmer/pull/97#issuecomment-7764668760)。
+
+## 目标及适用范围
+
+- 父进程启动两个独立的真实测试子进程。发送端通过实际 CandidateWorker 创建目录 Ticket 和 Registry 会话。接收端只从原认证 Wire 接收该 Ticket。
+- 仅在 POSIX 平台上暂停父进程拥有的测试发送端。接收端先确认真实数据进展，再等待实际 Core 可重试 Transferring Timeout 日志，父进程随后恢复发送端，使其完成清理与原 Worker 槽释放。固定限速仅用于给首次暂停留出数据预算，不作为超时证据。
+- 原控制连接、原 Worker 和 Registry 所有权保持有效。首次 Core 实际结算后独立重开 FsStore，核实部分缓存、未完成状态和非全量缺失请求；通过一次性原签名许可调用第二次 Core。
+- 在首次缓存检查完成后、授权发放前，以及第二次 Core 成功后、验证原始收据前，要求原 Worker 与 Registry 所有权仍有效、Share/Connection 租约仍占用，发送端没有终态事件。接收端在首次结算时检查单次可重试 Timeout、输出未提交、无关文件保留及缓存数量；第二次必须完成并与首次使用不同 Core 会话，所有接收事件归属这两个会话。
+- 在原始 purpose-6 收据验证、Registry 成功结算和实际 Worker Complete/join 后，发送端仅产生一个 Completed 终态；最终复核输出、缓存和原 Share/Connection 资源归零。
+
+## 证据边界
+
+该候选暂停的是测试发送进程，而不是独立可调节的 provider throttle。它不会证明 Windows 上真实 CandidateWorker 恢复；也不会证明 CandidateWorker 收到的第二次 GET 与独立观察的缺失范围逐字节相等。原 root instrumented-provider 十项真实恢复用例仍对实际 GET 范围、次数、授权消费和第二次超时提供独立证据。不得删除或弱化这些回归。
+
+## 验收门禁
+
+1. 独立 main 常规 [CI](https://github.com/bruceblink/sendmer/actions/runs/49756917996) 8/8、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49756917847) 1/1，三平台原生关键日志已核验，满足提交远程候选前置门禁。
+2. 本地 fmt、diff、代码规模自测及原 600/120 门禁。原草稿的 300 秒 Linux 运行预检在编译阶段以 124 退出，未获得运行证据；新草稿使用同一依赖缓存、禁用增量编译重试也在 300 秒编译阶段以 124 退出，仍无本地运行通过证据。
+3. 全量候选常规 20/20、PAKE 4/4。Linux GNU 和 macOS ARM64 原生实际 POSIX 新测试需有真实成功日志；Windows 保持原 root 十项实际恢复、Worker 收据及 PAKE adapter 测试，不把 POSIX 跳过计作 Windows 新用例通过。
+4. Rebase 后再次独立 main 8/8、PAKE 1/1。不得放宽门禁、改变生产接口、协议、发行设置或启用生产目录恢复；E13.2-D 继续保持当前阶段。
+

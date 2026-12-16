@@ -58,9 +58,19 @@ impl WorkerLive<'_> {
 
 fn prepare_worker_sender<'a>(
     p: &'a RegisteredPublication,
+    wire: CandidateWire<'a>,
+    path: PathBuf,
+    events: AppHandle,
+) -> Result<WorkerLive<'a>, ControlError> {
+    prepare_worker_sender_with_rate(p, wire, path, events, NonZeroU64::new(64 * 1024).unwrap())
+}
+
+fn prepare_worker_sender_with_rate<'a>(
+    p: &'a RegisteredPublication,
     mut wire: CandidateWire<'a>,
     path: PathBuf,
     events: AppHandle,
+    rate: NonZeroU64,
 ) -> Result<WorkerLive<'a>, ControlError> {
     let (auth, mut owner) = authenticate_registered_session(p, &mut wire)?;
     let options = SendOptions {
@@ -69,7 +79,7 @@ fn prepare_worker_sender<'a>(
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         max_total_size_bytes: NonZeroU64::new((PAYLOAD + 3) as u64),
         max_import_memory_bytes: NonZeroU64::new((PAYLOAD * 2) as u64),
-        max_upload_rate_bytes_per_sec: NonZeroU64::new(64 * 1024),
+        max_upload_rate_bytes_per_sec: Some(rate),
         max_files: NonZeroU64::new(2),
         ..Default::default()
     };
