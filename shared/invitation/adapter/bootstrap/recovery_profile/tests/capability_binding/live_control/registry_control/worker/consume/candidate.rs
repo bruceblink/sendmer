@@ -112,13 +112,22 @@ fn candidate_sender_process() {
     registry_used(&p, &sender.owner);
     wait_marker(&root, "second-settled");
     assert_original_unsettled(&p, &sender, &events);
-    super::super::receipt::settle_receipt(
-        &p,
-        &mut sender,
-        &root,
-        super::super::receipt::ReceiptMode::Complete,
-    );
-    super::super::receipt::assert_single_terminal(&events, true);
+    let invalid = root.join("candidate-invalid-receipt").is_file();
+    if invalid {
+        super::super::receipt::settle_invalid_receipt(&p, &mut sender, &root);
+    } else {
+        super::super::receipt::settle_receipt(
+            &p,
+            &mut sender,
+            &root,
+            super::super::receipt::ReceiptMode::Complete,
+        );
+    }
+    super::super::receipt::assert_single_terminal(&events, !invalid);
+    // The receiver checks the live Wire after its actual send. Keep the
+    // original control lease until that check has concluded in either mode.
+    wait_marker(&root, "receipt-sent");
+    sender.wire.boundary().unwrap();
     mark(&root, "settled");
     drop(sender);
     assert_eq!(p.transport.usage(), (0, 0));
@@ -200,8 +209,13 @@ fn receive(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path
         drop(events);
     }
     mark(root, "second-settled");
-    receipt::send(&mut receiver, root, false);
+    let invalid = root.join("candidate-invalid-receipt").is_file();
+    receipt::send(&mut receiver, root, invalid);
+    mark(root, "receipt-sent");
     wait_marker(root, "settled");
+    // Sender-side receipt rejection must not undo the committed second Core
+    // result or introduce a further receiver terminal event.
+    assert_completed(root, &events, &result);
     assert_eq!(transport.usage(), (1, 0));
     assert_eq!(transport.shares(), 1);
     drop(share);
@@ -321,8 +335,20 @@ async fn inspect_partial_cache(root: &Path) {
 
 #[test]
 fn registry_worker_real_directory_timeout_consumes_original_signed_grant_posix() {
+    exercise_candidate(false);
+}
+
+#[test]
+fn registry_worker_real_directory_timeout_rejects_invalid_receipt_posix() {
+    exercise_candidate(true);
+}
+
+fn exercise_candidate(invalid: bool) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
+    if invalid {
+        mark(path, "candidate-invalid-receipt");
+    }
     fs::create_dir_all(path.join("directory/nested")).unwrap();
     fs::write(path.join("directory/first.bin"), b"two").unwrap();
     fs::write(
@@ -357,6 +383,14 @@ fn registry_worker_real_directory_timeout_consumes_original_signed_grant_posix()
     assert_eq!(
         fs::read(path.join("output/directory/nested/second.bin")).unwrap(),
         vec![0x63; PAYLOAD]
+    );
+    assert_eq!(
+        fs::read(path.join("output/directory/first.bin")).unwrap(),
+        b"two"
+    );
+    assert_eq!(
+        fs::read(path.join("output/keep.txt")).unwrap(),
+        b"unrelated"
     );
     assert_eq!(fs::read_dir(path.join("cache/v1")).unwrap().count(), 0);
 }
