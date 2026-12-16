@@ -20,12 +20,19 @@ use sendmer::manifest::{
 };
 use sha2::{Digest, Sha256};
 
+mod probe;
+use probe::{Probe, RequestProbes};
+
+const STALL_AFTER: u64 = 1024 * 1024;
+
 #[derive(Default)]
 struct Observed {
     active: Option<u64>,
     requests: Vec<GetRequest>,
     had_connection: bool,
     resumed_data_connection: Option<u64>,
+    expected_resume: Option<GetRequest>,
+    resume_stall_bytes: Option<u64>,
 }
 
 async fn observe(
@@ -33,11 +40,10 @@ async fn observe(
     state: Arc<Mutex<Observed>>,
     root: PathBuf,
 ) {
-    let mut first = None;
+    let mut probes = RequestProbes::default();
     let mut bytes = 0_u64;
     let mut stalled = false;
     let pause_resume = Mode::from_root(&root).stalls_resume();
-    let mut resume = None;
     let mut resume_bytes = 0_u64;
     let mut resume_stalled = false;
     while let Some(message) = rx.recv().await {
@@ -58,6 +64,7 @@ async fn observe(
                 let _ = message.tx.send(result).await;
             }
             ProviderMessage::ConnectionClosed(message) => {
+                probes.release_connection(message.connection_id);
                 let mut state = state.lock().unwrap();
                 if state.active == Some(message.connection_id) {
                     state.active = None;
@@ -66,19 +73,29 @@ async fn observe(
             ProviderMessage::GetRequestReceived(message) => {
                 {
                     let mut state = state.lock().unwrap();
+                    let expected_resume =
+                        pause_resume && state.expected_resume.as_ref() == Some(&message.request);
                     state.requests.push(message.request.clone());
-                    if state.requests.len() == 4 {
-                        first = Some((message.connection_id, message.request_id));
-                    } else if pause_resume && state.requests.len() == 8 {
-                        resume = Some((message.connection_id, message.request_id));
+                    let ordinal = state.requests.len();
+                    let key = (message.connection_id, message.request_id);
+                    let probe = probes.register(key, ordinal == 4, expected_resume);
+                    if probe == Some(Probe::Resume) {
                         state.resumed_data_connection = Some(message.connection_id);
                     }
+                    drop(state);
+                    // Bounded synthetic fixture trace for diagnosing a GET
+                    // count, range or recycled request identity mismatch.
+                    eprintln!(
+                        "directory fixture GET {ordinal} probe={probe:?} request={:?}",
+                        message.request
+                    );
                 }
                 let _ = message.tx.send(Ok(())).await;
             }
             ProviderMessage::Throttle(message) => {
-                if !stalled && first == Some((message.connection_id, message.request_id)) {
-                    if bytes >= 1024 * 1024 {
+                let probe = probes.lookup((message.connection_id, message.request_id));
+                if !stalled && probe == Some(Probe::First) {
+                    if bytes >= STALL_AFTER {
                         stalled = true;
                         let _ = tokio::time::timeout(Duration::from_secs(8), async {
                             while !root.join("first-settled").exists() {
@@ -89,13 +106,15 @@ async fn observe(
                     } else {
                         bytes = bytes.saturating_add(message.size);
                     }
-                } else if !resume_stalled
-                    && resume == Some((message.connection_id, message.request_id))
-                {
-                    if resume_bytes >= 1024 * 1024 {
+                } else if !resume_stalled && probe == Some(Probe::Resume) {
+                    if resume_bytes >= STALL_AFTER {
                         // Hold the actual second data request incomplete. Do not
                         // release it merely because a control marker was written.
                         resume_stalled = true;
+                        state.lock().unwrap().resume_stall_bytes = Some(resume_bytes);
+                        eprintln!(
+                            "directory fixture resumed data stalled after {resume_bytes} acknowledged bytes"
+                        );
                         mark(&root, "resume-provider-stalled");
                         let _ = tokio::time::timeout(Duration::from_secs(12), async {
                             while !root.join("second-settled").exists() {
@@ -305,11 +324,27 @@ impl Fixture {
 
     pub(super) async fn inspect(&self, root: &Path) -> CacheSnapshot {
         let cache = self.inspect_cache(root).await;
-        let state = self.observed.lock().unwrap();
+        let mut state = self.observed.lock().unwrap();
         assert_eq!(state.requests.len(), 4);
         assert_eq!(&state.requests[..3], &self.preflight());
         assert_eq!(state.requests[3].hash, self.ticket.hash());
         assert_ne!(state.requests[3], cache.missing);
+        if Mode::from_root(root).stalls_resume() {
+            // Throttle notifications follow actual leaf writes. Keep
+            // enough missing payload for the second gate to block before
+            // the last leaf, rather than silently accepting a full transfer.
+            assert!(
+                cache.verified.saturating_add(2 * STALL_AFTER) < PAYLOAD as u64,
+                "insufficient missing payload for a deterministic second stall: verified={}",
+                cache.verified
+            );
+            if let Some(previous) = &state.expected_resume {
+                assert_eq!(previous, &cache.missing);
+            } else {
+                state.expected_resume = Some(cache.missing.clone());
+            }
+        }
+        drop(state);
         cache
     }
 
@@ -324,6 +359,12 @@ impl Fixture {
             "resumed data connection is not active"
         );
         assert_eq!(state.requests.len(), 8);
+        assert!(
+            state
+                .resume_stall_bytes
+                .is_some_and(|bytes| bytes >= STALL_AFTER),
+            "actual resumed throttle was not held"
+        );
     }
 
     pub(super) async fn inspect_interrupted(&self, root: &Path, before: &CacheSnapshot) {

@@ -1,6 +1,6 @@
 # E13.2-D：真实 CandidateWorker 有效原收据后原控制关闭结算
 
-状态：测试候选，尚未验收。基线 main：36bb34b26a9bbf2477603cb0573902c86da4658a。
+状态：PR #96 已 Rebase 合并并完成独立主线验收。基线 main：36bb34b26a9bbf2477603cb0573902c86da4658a。
 上一切片：[85](85-e132d-candidate-worker-receipt.md)。
 
 ## 范围与边界
@@ -14,3 +14,12 @@
 ## 验收
 
 全量候选普通 CI 20/20、PAKE 4/4；三平台日志核对新增原控制关闭、原成功与 Registry-only 撤销、七项既有 Worker、十项 root 实际恢复、收据绑定和取消回归；独立 adapter core-transfer 同样覆盖三项收据测试。Rebase 后独立 main 8/8、PAKE 1/1。仅满足后才关闭切片，保持生产目录网络恢复禁用，不进入 E13.2-E。
+
+### 实际验收记录
+
+- 候选 `9c86686d8c35ea514cee5549109c1bf3351fd775`，Git tree `02031ae6f82e56ab4bffe1663b167f64a15b4d06`。
+- [普通候选 CI](https://github.com/bruceblink/sendmer/actions/runs/49727887284)：首轮 19/20，macOS ARM64 Stable job 153186696504 中既有第二次目录超时测试意外完成传输；仅重跑该失败作业，替代 job 153208282912 通过，20/20。首轮原因未确认，重跑不是确定性修复。
+- [PAKE 候选 CI](https://github.com/bruceblink/sendmer/actions/runs/49727887285)：4/4。三平台普通候选各 22 项重点回归通过，PAKE 四运行器三项真实 CandidateWorker 收据测试通过。
+- Rebase 主线 `d14224202c90303189612893200a5d5c1b74bc23`，父提交与原基线一致，Git tree 与候选完全一致。
+- 独立主线 [普通 CI](https://github.com/bruceblink/sendmer/actions/runs/49736471050) 8/8，[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49736471080) 1/1，无重跑。Linux GNU 153214646605、macOS ARM64 153214646679、Windows MSVC 153214646773 每平台 22 项重点回归通过；PAKE 153214646265 三项收据测试通过。见 [合并后审计](https://github.com/bruceblink/sendmer/pull/96#issuecomment-7761806628)。
+- 下一切片独立处理 root 测试夹具停顿与请求绑定，见 [87](87-e132d-directory-recovery-fixture-stall.md)。不改变生产目录恢复边界。
