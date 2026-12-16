@@ -7,12 +7,16 @@ use crate::{
     DirectoryRecoveryEvidence, receive_expected_directory_recoverable, resume_expected_directory,
 };
 
+use std::sync::atomic::AtomicU64;
+
 const STALL_AFTER: u64 = 1024 * 1024;
 
 async fn stall_first_data(
     mut rx: mpsc::Receiver<ProviderMessage>,
     records: Requests,
     mut release: watch::Receiver<bool>,
+    expected_data: Arc<Mutex<Option<GetRequest>>>,
+    stalled_bytes: Arc<AtomicU64>,
 ) {
     let mut first = None;
     let mut sent = 0_u64;
@@ -25,22 +29,44 @@ async fn stall_first_data(
                     records.push(message.request.clone());
                     records.len()
                 };
-                if count == 4 {
-                    first = Some((message.connection_id, message.request_id));
+                let key = (message.connection_id, message.request_id);
+                let matches_data = expected_data.lock().unwrap().as_ref().is_some_and(|full| {
+                    message.request.hash == full.hash
+                        && (0..5_u64)
+                            .all(|index| message.request.ranges[index] == full.ranges[index])
+                });
+                if count == 4 && matches_data {
+                    first = Some(key);
+                } else if first == Some(key) {
+                    first = None;
                 }
+                eprintln!(
+                    "core idle fixture GET {count} matches_data={matches_data} request={:?}",
+                    message.request
+                );
                 let _ = message.tx.send(Ok(())).await;
             }
             ProviderMessage::Throttle(message) => {
                 if !stalled && first == Some((message.connection_id, message.request_id)) {
                     if sent >= STALL_AFTER {
                         stalled = true;
-                        let _ = tokio::time::timeout(
-                            Duration::from_secs(8),
-                            release.wait_for(|released| *released),
-                        )
-                        .await;
+                        stalled_bytes.store(sent, Ordering::Release);
+                        eprintln!("core idle fixture stalled after {sent} acknowledged bytes");
+                        // Only the observed, settled Core timeout may release the
+                        // data request. On fixture drop, exit without granting it.
+                        // The outer capture WINDOW bounds the test, not this gate.
+                        if release.wait_for(|released| *released).await.is_err() {
+                            return;
+                        }
                     } else {
+                        let before = sent / (128 * 1024);
                         sent = sent.saturating_add(message.size);
+                        let crossed = (sent / (128 * 1024)).saturating_sub(before);
+                        // Pace actual data only, leaving time for the receiver to
+                        // consume progress before withholding the next throttle.
+                        if crossed != 0 {
+                            tokio::time::sleep(Duration::from_millis(100 * crossed.min(8))).await;
+                        }
                     }
                 }
                 let _ = message.tx.send(Ok(())).await;
@@ -61,6 +87,7 @@ struct Fixture {
     metadata: [Hash; 2],
     records: Requests,
     release: watch::Sender<bool>,
+    stalled_bytes: Arc<AtomicU64>,
     observer: tokio::task::JoinHandle<()>,
     events: Arc<RecordingEmitter>,
 }
@@ -83,7 +110,15 @@ impl Fixture {
                 ..EventMask::DEFAULT
             },
         );
-        let observer = tokio::spawn(stall_first_data(rx, records.clone(), pause));
+        let expected_data = Arc::new(Mutex::new(None));
+        let stalled_bytes = Arc::new(AtomicU64::new(0));
+        let observer = tokio::spawn(stall_first_data(
+            rx,
+            records.clone(),
+            pause,
+            expected_data.clone(),
+            stalled_bytes.clone(),
+        ));
         let (router, ticket, expected, metadata) = share_directory_payloads_with_events(
             manifest(&second).to_json_bytes().unwrap(),
             &[
@@ -95,6 +130,7 @@ impl Fixture {
             Some(events),
         )
         .await;
+        *expected_data.lock().unwrap() = Some(GetRequest::all(ticket.hash()));
         Self {
             root,
             output,
@@ -106,6 +142,7 @@ impl Fixture {
             metadata,
             records,
             release,
+            stalled_bytes,
             observer,
             events: Arc::new(RecordingEmitter::default()),
         }
@@ -146,7 +183,6 @@ impl Fixture {
         )
         .await
         .unwrap();
-        self.release.send_replace(true);
         let error = result.expect_err("real transfer idle timeout");
         let details = classified_transfer_error(&error).unwrap();
         assert_eq!(details.code, TransferErrorCode::Timeout);
@@ -163,7 +199,26 @@ impl Fixture {
         );
         assert!(!self.output.join("directory").exists());
         assert_eq!(std::fs::read_dir(&self.output).unwrap().count(), 1);
-        evidence.expect("strictly settled and reopened actual partial directory payload")
+        let evidence =
+            evidence.expect("strictly settled and reopened actual partial directory payload");
+        let stalled_bytes = self.stalled_bytes.load(Ordering::Acquire);
+        assert!(
+            stalled_bytes >= STALL_AFTER,
+            "actual data request was not stalled"
+        );
+        assert!(stalled_bytes < (FIRST.len() + self.second.len()) as u64);
+        {
+            let requests = self.records.lock().unwrap();
+            assert_eq!(requests.len(), 4);
+            assert!(requests[..3] == self.preflight()[..]);
+            let full = GetRequest::all(self.ticket.hash());
+            assert_eq!(requests[3].hash, full.hash);
+            for index in 0..5_u64 {
+                assert_eq!(requests[3].ranges[index], full.ranges[index]);
+            }
+        }
+        self.release.send_replace(true);
+        evidence
     }
 
     async fn close(self) {

@@ -28,3 +28,9 @@
 原候选 `e70086a7dc463c587e4c8e5ec07a71a9be479b4f` 的[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49761117589) 为 17/20，[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49761117472) 为 4/4。Linux GNU Nightly、Linux GNU Beta、macOS ARM64 Beta 三项在部分缓存检查成功后失败：发送端静默边界检查返回 Frame，接收端授权返回 Closed。原测试双方同时等待 cache-inspected，合法签名请求可能先于发送端静默边界检查到达。
 
 新增 grant-ready 测试标记。发送端完成原 Worker、Registry、传输租约和无终态检查后才发出标记；接收端同时等待缓存检查和该标记，然后才发出原签名请求。原 Grant 验证、一次性许可、收据验证和所有既有断言保持不变。该标记不是协议授权。修复后的全量运行结果待验收。
+
+## 第二轮候选失败与既有 Core 夹具修复
+
+修复授权时序的候选 `977e85b676845f00f12dfe8e32a5fb706c4f286c`：[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49765440429) 17 成功、1 失败、2 取消，[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49765440454) 4/4。Linux GNU Stable/Nightly 各三次、Beta 一次、macOS ARM64 Nightly 一次的实际 POSIX CandidateWorker 用例通过。Windows MSVC Beta 的既有 Core changed-cache、changed-ticket 用例返回实际下载成功而非预期 Timeout；macOS ARM64 Beta/Stable 作业取消，日志不可用。不能据此断言唯一根因。
+
+既有 Core 测试夹具仅根据第四个 GET 选取停顿请求，且原先在 8 秒兜底结束后无条件放行数据。修复为确认实际根 hash 和完整 GET 范围、按实际发送数据进行停顿前 pacing、记录停顿字节和请求、等待真实 Core Timeout 及严格结算的证据后方可释放。测试外层原 45 秒期限保留；若夹具失效，测试失败而非超时兜底放行。原 1 MiB 停顿阈值、2 秒 Core idle timeout、四次/八次请求、缺失范围、缓存和拒绝断言不变；仅测试代码，未修改生产行为。仍需重新执行全量候选和独立主线验收。
