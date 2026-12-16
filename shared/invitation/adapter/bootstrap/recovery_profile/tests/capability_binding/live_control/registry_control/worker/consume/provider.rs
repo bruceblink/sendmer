@@ -365,6 +365,7 @@ impl Fixture {
                 .is_some_and(|bytes| bytes >= STALL_AFTER),
             "actual resumed throttle was not held"
         );
+        drop(state);
     }
 
     pub(super) async fn inspect_interrupted(&self, root: &Path, before: &CacheSnapshot) {
