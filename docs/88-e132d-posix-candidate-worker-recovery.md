@@ -1,6 +1,6 @@
 # E13.2-D：POSIX 实际 CandidateWorker 目录恢复测试候选
 
-状态：测试候选，尚未取得运行验收。
+状态：PR #98 已 Rebase 合并，候选运行验收通过；独立 main 验收通过。
 
 基线：main `0923593f84126e274926790e586ca36a92efd4c7`，tree `d8c714c3f19450371613cd888adf0cf4af24969e`。PR #97 已 Rebase 合并，候选常规 20/20、PAKE 4/4；独立 main 常规 8/8、PAKE 1/1，macOS ARM64 Stable 作业 153281911758 已通过，三平台原始日志已复核。见[上一切片](87-e132d-directory-recovery-fixture-stall.md)和[合并后验收记录](https://github.com/bruceblink/sendmer/pull/97#issuecomment-7764668760)。
 
@@ -34,3 +34,8 @@
 修复授权时序的候选 `977e85b676845f00f12dfe8e32a5fb706c4f286c`：[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49765440429) 17 成功、1 失败、2 取消，[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49765440454) 4/4。Linux GNU Stable/Nightly 各三次、Beta 一次、macOS ARM64 Nightly 一次的实际 POSIX CandidateWorker 用例通过。Windows MSVC Beta 的既有 Core changed-cache、changed-ticket 用例返回实际下载成功而非预期 Timeout；macOS ARM64 Beta/Stable 作业取消，日志不可用。不能据此断言唯一根因。
 
 既有 Core 测试夹具仅根据第四个 GET 选取停顿请求，且原先在 8 秒兜底结束后无条件放行数据。修复为确认实际根 hash 和完整 GET 范围、按实际发送数据进行停顿前 pacing、记录停顿字节和请求、等待真实 Core Timeout 及严格结算的证据后方可释放。测试外层原 45 秒期限保留；若夹具失效，测试失败而非超时兜底放行。原 1 MiB 停顿阈值、2 秒 Core idle timeout、四次/八次请求、缺失范围、缓存和拒绝断言不变；仅测试代码，未修改生产行为。仍需重新执行全量候选和独立主线验收。
+## 候选验收与合并（2026-12-17）
+
+PR [#98](https://github.com/bruceblink/sendmer/pull/98)，候选 `1c77d787cb427bfabb44310db11e35c8e6cd7fd0`，tree `ea20ff6c7f33418d200d3864a21c7f9052942c50`。Sprite 三项 Core 定向测试 3/3，再执行五轮重复 15/15；每轮真实停顿和精确缺失范围通过。候选[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49774260979) 20/20、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49774260951) 4/4（未通过作业定向重跑）。Linux GNU、macOS ARM64、Windows MSVC 原始日志核验，POSIX 新测试 Linux GNU Stable 三次、macOS ARM64 Stable 一次通过；Windows 不计 POSIX 通过。首轮 Windows Nightly 失败日志不可用，不能确定原因。
+
+Rebase 后 main `d401b3d6a05bc76ecc7cc5ec74a8078f4d37e05c`，Git tree 与候选一致。[独立常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49910867960) 8/8、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49910868166) 1/1，macOS ARM64 Stable 153823389371 及 Linux GNU、Windows MSVC 原生关键日志均已核验。见[合并前审计](https://github.com/bruceblink/sendmer/pull/98#issuecomment-7786561591)。下一切片 [89](89-e132d-candidate-worker-invalid-recovery-receipt.md) 满足建立远程候选的前置条件。见[独立主线最终验收](https://github.com/bruceblink/sendmer/pull/98#issuecomment-7789352742)。

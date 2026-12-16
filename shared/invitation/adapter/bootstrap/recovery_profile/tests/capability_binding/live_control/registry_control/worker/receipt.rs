@@ -210,6 +210,56 @@ pub(super) fn settle_receipt(
         sender.worker.finish_verified_receipt().unwrap();
         RegistryError::Lifecycle(crate::invitation::lifecycle::Error::Used)
     };
+    assert_joined_terminal(p, sender, terminal);
+}
+
+// A malformed original receipt cannot complete a recovered Worker. Keep the
+// real Wire open so the signature rejection, rather than EOF, determines the
+// outcome, and fail the already accepted handoff before cancelling/joining.
+#[cfg(unix)]
+pub(super) fn settle_invalid_receipt(
+    p: &RegisteredPublication,
+    sender: &mut WorkerLive<'_>,
+    root: &Path,
+) {
+    sender.await_slot().unwrap();
+    mark(root, "receipt-ready");
+    let receipt = sender.wire.receive::<64>(Kind::DirectoryReceipt).unwrap();
+    assert_eq!(
+        sender.negotiated.binding.verify_receipt(&receipt),
+        Err(Error::Identity)
+    );
+    sender.check_live().unwrap();
+    p.registry
+        .check_accepted(&sender.owner.session, Instant::now())
+        .unwrap();
+    // The grant was already consumed by the genuine recovery.
+    assert_eq!(
+        p.registry
+            .grant_resume(&sender.owner.session, Instant::now()),
+        Err(RegistryError::Lifecycle(
+            crate::invitation::lifecycle::Error::Used
+        ))
+    );
+    p.registry
+        .fail_handoff(&sender.owner.session, Instant::now())
+        .unwrap();
+    sender.worker.settle().unwrap();
+    assert_joined_terminal(
+        p,
+        sender,
+        RegistryError::Lifecycle(crate::invitation::lifecycle::Error::Used),
+    );
+    eprintln!(
+        "directory candidate invalid original receipt rejected; live control; cancelled and joined"
+    );
+}
+
+fn assert_joined_terminal(
+    p: &RegisteredPublication,
+    sender: &WorkerLive<'_>,
+    terminal: RegistryError,
+) {
     assert_eq!(
         p.registry
             .check_accepted(&sender.owner.session, Instant::now()),

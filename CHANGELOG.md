@@ -65,7 +65,8 @@
 - E13.2-D PR #95：真实 CandidateWorker 普通目录接收后原收据成功结算与 Registry 撤销取消对照，候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [85](docs/85-e132d-candidate-worker-receipt.md)。
 - E13.2-D PR #96：真实 CandidateWorker 原收据验签后原控制连接关闭，拒绝成功结算并实际取消，候选 20/20（首次 macOS Stable 失败作业重跑通过）、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [86](docs/86-e132d-worker-receipt-control-close.md)。
 - E13.2-D PR #97：root 实际目录恢复测试夹具按独立缺失范围绑定停顿并清理复用请求标识，候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [87](docs/87-e132d-directory-recovery-fixture-stall.md)。
-- E13.2-D 当前候选：POSIX 真实 CandidateWorker 目录超时、原签名 grant、缓存复验及收据结算测试，见 [88](docs/88-e132d-posix-candidate-worker-recovery.md)，等待验收。
+- E13.2-D PR #98：POSIX 真实 CandidateWorker 目录超时、原签名 grant、缓存复验及收据结算已通过候选并合并，独立 main 验收通过，见 [88](docs/88-e132d-posix-candidate-worker-recovery.md)。
+- E13.2-D 当前候选：实际恢复后无效原签名收据拒绝与 Worker 取消结算，见 [89](docs/89-e132d-candidate-worker-invalid-recovery-receipt.md)，等待验收。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
