@@ -5,13 +5,13 @@ use super::*;
 const RECEIPT_PAYLOAD: usize = 128 * 1024 + 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReceiptMode {
+pub(super) enum ReceiptMode {
     Complete,
     RegistryRevoke,
     ControlClose,
 }
 
-fn assert_single_terminal(events: &SenderEvents, complete: bool) {
+pub(super) fn assert_single_terminal(events: &SenderEvents, complete: bool) {
     let events = events.0.lock().unwrap();
     let terminals: Vec<_> = events
         .iter()
@@ -173,7 +173,7 @@ fn close_before_completion(p: &RegisteredPublication, sender: &mut WorkerLive<'_
     sender.worker.settle().unwrap();
 }
 
-fn settle_receipt(
+pub(super) fn settle_receipt(
     p: &RegisteredPublication,
     sender: &mut WorkerLive<'_>,
     root: &Path,

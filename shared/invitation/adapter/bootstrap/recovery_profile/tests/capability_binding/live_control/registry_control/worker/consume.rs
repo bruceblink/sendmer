@@ -6,6 +6,8 @@ use std::future::Future;
 use tokio::sync::watch;
 
 mod assertions;
+#[cfg(unix)]
+mod candidate;
 mod mode;
 mod provider;
 mod receipt;
@@ -48,7 +50,8 @@ fn first_attempt(
     receiver: &WorkerReceiver<'_>,
     rt: &tokio::runtime::Runtime,
     root: &Path,
-    events: Arc<SenderEvents>,
+    events: &SenderEvents,
+    emitter: Arc<dyn EventEmitter>,
 ) -> sendmer::DirectoryRecoveryEvidence {
     let summary = receiver.summary;
     let expected = ReceiveDirectoryExpectation {
@@ -88,7 +91,7 @@ fn first_attempt(
             &receiver.ticket,
             options,
             expected,
-            Some(events.clone()),
+            Some(emitter),
             Some(signal),
         ),
     ));
@@ -122,9 +125,19 @@ impl<'a> EvidencedReceiver<'a> {
         receiver: WorkerReceiver<'a>,
         rt: &tokio::runtime::Runtime,
         root: &Path,
-        events: Arc<SenderEvents>,
+        events: &Arc<SenderEvents>,
     ) -> Self {
-        let evidence = first_attempt(&receiver, rt, root, events);
+        Self::capture_with_emitter(receiver, rt, root, events, events.clone())
+    }
+
+    fn capture_with_emitter(
+        receiver: WorkerReceiver<'a>,
+        rt: &tokio::runtime::Runtime,
+        root: &Path,
+        events: &SenderEvents,
+        emitter: Arc<dyn EventEmitter>,
+    ) -> Self {
+        let evidence = first_attempt(&receiver, rt, root, events, emitter);
         Self { receiver, evidence }
     }
 
@@ -209,7 +222,7 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
     let rt = runtime();
     let mode = Mode::from_root(root);
     let events = Arc::new(SenderEvents::default());
-    let evidenced = EvidencedReceiver::capture(receiver, &rt, root, events.clone());
+    let evidenced = EvidencedReceiver::capture(receiver, &rt, root, &events);
     mark(root, "first-settled");
     wait_marker(root, "cache-inspected");
     let granted = evidenced.authorize();

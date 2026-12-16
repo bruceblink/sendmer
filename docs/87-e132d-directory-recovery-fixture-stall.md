@@ -1,6 +1,6 @@
 # E13.2-D：root 实际目录恢复测试夹具的缺失请求与停顿绑定
 
-状态：测试候选，尚未验收。基线 main：d14224202c90303189612893200a5d5c1b74bc23。
+状态：PR #97 已 Rebase 合并并通过独立主线验收。基线 main：d14224202c90303189612893200a5d5c1b74bc23。验收 main：0923593f84126e274926790e586ca36a92efd4c7。
 上一切片：[86](86-e132d-worker-receipt-control-close.md)。
 
 ## 动机与已知事实
@@ -17,7 +17,7 @@ PR #96 首轮 macOS ARM64 Stable 的既有 `registry_directory_real_second_timeo
 ## 验收
 
 - 三项请求标识纯单元测试与格式、代码规模检查通过；Sprite 完整传输测试在 300 秒限制内未输出测试结果，退出码 124，观察到 Cargo 处于磁盘 I/O 等待；未取得完整传输验收证据。
-- 候选常规 CI 20/20、PAKE 4/4；逐项核验 Linux GNU、macOS ARM64 和 Windows MSVC 原生 root 十项实际目录恢复、三项实际 CandidateWorker 原收据及既有 Worker/取消/收据绑定回归。重点核对第二次超时和执行中撤销的实际停顿、缓存增长、恰好八次 GET、无第三次 GET；日志提供诊断而非替代断言。
-- Rebase 后独立 main 8/8、PAKE 1/1，复核三平台原生关键测试。单次通过只能说明当前候选通过，不能保证间歇性问题永不复现。
+- 候选常规 [CI](https://github.com/bruceblink/sendmer/actions/runs/49753596128) 20/20、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49753596124) 4/4；已逐项核验 Linux GNU、macOS ARM64 和 Windows MSVC 原生 root 十项实际目录恢复、三项实际 CandidateWorker 原收据及既有 Worker/取消/收据绑定回归。重点核对第二次超时和执行中撤销的实际停顿、缓存增长、恰好八次 GET、无第三次 GET；日志提供诊断而非替代断言。
+- Rebase 后独立 [main CI](https://github.com/bruceblink/sendmer/actions/runs/49756917996) 8/8、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49756917847) 1/1 均通过，三平台原始日志已复核；macOS ARM64 Stable 作业 153281911758 最终成功。单次通过只能说明当前候选通过，不能保证间歇性问题永不复现。
 
 保持生产目录网络恢复禁用，后续真实 CandidateWorker 超时与缺失范围恢复仍需独立可控的 provider 阻塞方案。不进入 E13.2-E，不发行目录邀请。
