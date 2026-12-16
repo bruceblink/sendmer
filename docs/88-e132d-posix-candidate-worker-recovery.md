@@ -23,3 +23,8 @@
 3. 全量候选常规 20/20、PAKE 4/4。Linux GNU 和 macOS ARM64 原生实际 POSIX 新测试需有真实成功日志；Windows 保持原 root 十项实际恢复、Worker 收据及 PAKE adapter 测试，不把 POSIX 跳过计作 Windows 新用例通过。
 4. Rebase 后再次独立 main 8/8、PAKE 1/1。不得放宽门禁、改变生产接口、协议、发行设置或启用生产目录恢复；E13.2-D 继续保持当前阶段。
 
+## 首轮候选失败与修复
+
+原候选 `e70086a7dc463c587e4c8e5ec07a71a9be479b4f` 的[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49761117589) 为 17/20，[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49761117472) 为 4/4。Linux GNU Nightly、Linux GNU Beta、macOS ARM64 Beta 三项在部分缓存检查成功后失败：发送端静默边界检查返回 Frame，接收端授权返回 Closed。原测试双方同时等待 cache-inspected，合法签名请求可能先于发送端静默边界检查到达。
+
+新增 grant-ready 测试标记。发送端完成原 Worker、Registry、传输租约和无终态检查后才发出标记；接收端同时等待缓存检查和该标记，然后才发出原签名请求。原 Grant 验证、一次性许可、收据验证和所有既有断言保持不变。该标记不是协议授权。修复后的全量运行结果待验收。

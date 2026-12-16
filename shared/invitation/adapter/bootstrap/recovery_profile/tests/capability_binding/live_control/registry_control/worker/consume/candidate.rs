@@ -104,6 +104,10 @@ fn candidate_sender_process() {
     wait_marker(&root, "first-settled");
     wait_marker(&root, "cache-inspected");
     assert_original_unsettled(&p, &sender, &events);
+    // The quiet boundary must finish before the peer can send its legal
+    // request. This marker orders the test only; the signed grant is still
+    // verified on the original control connection.
+    mark(&root, "grant-ready");
     sender.grant_once().unwrap();
     registry_used(&p, &sender.owner);
     wait_marker(&root, "second-settled");
@@ -173,6 +177,7 @@ fn receive(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path
     assert_eq!(transport.shares(), 1);
     mark(root, "first-settled");
     wait_marker(root, "cache-inspected");
+    wait_marker(root, "grant-ready");
     let granted = evidenced.authorize().unwrap();
     let (mut receiver, result) = granted.consume(&rt, events.clone()).unwrap();
     assert_completed(root, &events, &result);
