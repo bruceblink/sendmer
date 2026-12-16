@@ -1,6 +1,11 @@
 # E13.2-D：实际目录恢复后有效收据验签与交付完成之间撤销
 
-状态：测试候选，尚未验收。基线 main：7b88e2a8b0e1db01dace9c4e493c8f850712139b。
+状态：PR #94 全量候选已验收并 Rebase 合并；独立主线验收已完成。基线 main：7b88e2a8b0e1db01dace9c4e493c8f850712139b；候选 c51212a7befbe33ef1039d6ebe2df073c0a0175a；合并主线 7891b953598d22edd132467aec5d8f4ba2c14994。
+
+- 普通候选 CI [49673289230](https://github.com/bruceblink/sendmer/actions/runs/49673289230) 20/20，PAKE [49673289205](https://github.com/bruceblink/sendmer/actions/runs/49673289205) 4/4。首次 macOS ARM64 Beta 作业 153002851727 取消，无执行步骤/日志；单作业重跑 153032343911 成功。
+- Linux、macOS、Windows Stable 原生及重跑 Beta 日志验证十项真实目录恢复、七项原 Worker 授权及槽结算、原签名收据绑定证明。候选与主线完整 Git 树同为 de975ac3dd9e2c2c120f7e8bd867fcc6ea13e8ab。
+- 独立主线普通 CI [49682433050](https://github.com/bruceblink/sendmer/actions/runs/49682433050) 8/8、PAKE [49682432920](https://github.com/bruceblink/sendmer/actions/runs/49682432920) 1/1。Linux 153035006797、macOS 153035006818、Windows 153035006860 原生日志确认十项真实恢复、七项原 Worker 授权及槽结算、原收据绑定及目录取消回归全部通过。
+- Sprites 定向测试退出 124，不计为通过。此前 Windows GET 次数间歇偏差未确定根因。
 上一切片：[83](83-e132d-invalid-directory-receipt.md)。
 
 ## 范围与验收
