@@ -82,6 +82,12 @@ impl<'a> CandidateWorker<'a> {
         self.0.check_live()
     }
 
+    // Test-only bridge to the original Worker success command. The caller
+    // must first verify the original receipt and complete the Registry.
+    pub fn finish_verified_receipt(&mut self) -> Outcome {
+        self.0.finish_success()
+    }
+
     // Cancellation and actual joined cleanup, not verified receipt success.
     pub fn settle(&mut self) -> Outcome {
         self.0.finish()

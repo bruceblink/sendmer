@@ -548,6 +548,7 @@ fn registry_worker_revoke_stops_original_slot_wait_and_settles() {
 }
 
 mod grant;
+mod receipt;
 // The instrumented provider needs root-only iroh test dependencies.
 // The independent adapter still tests the original actual Worker grant.
 #[cfg(feature = "cli")]
