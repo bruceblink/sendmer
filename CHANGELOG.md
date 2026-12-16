@@ -62,7 +62,8 @@
 - E13.2-D PR #92：实际目录恢复后原用途 6 签名收据、原 Registry 完成及重复结算拒绝；全量候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [82](docs/82-e132d-directory-receipt.md)。
 - E13.2-D PR #93：实际恢复后错误签名收据拒绝和失败结算；全量候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [83](docs/83-e132d-invalid-directory-receipt.md)。
 - E13.2-D PR #94：实际恢复后有效原签名收据验签与交付完成之间 Registry 撤销；全量候选 20/20、PAKE 4/4，已 Rebase 合并，独立 main 8/8、PAKE 1/1 通过，见 [84](docs/84-e132d-receipt-revocation.md)。
-- E13.2-D 当前候选：真实 CandidateWorker 普通目录接收后原收据成功结算与 Registry 撤销取消对照，见 [85](docs/85-e132d-candidate-worker-receipt.md)，等待验收。
+- E13.2-D PR #95：真实 CandidateWorker 普通目录接收后原收据成功结算与 Registry 撤销取消对照，候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [85](docs/85-e132d-candidate-worker-receipt.md)。
+- E13.2-D 当前候选：真实 CandidateWorker 原收据验签后原控制连接关闭，拒绝成功结算并实际取消，见 [86](docs/86-e132d-worker-receipt-control-close.md)，等待验收。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 

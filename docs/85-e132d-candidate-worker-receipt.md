@@ -1,6 +1,6 @@
 # E13.2-D：真实 CandidateWorker 原收据成功结算与撤销取消对照
 
-状态：测试候选，尚未验收。基线 main：7891b953598d22edd132467aec5d8f4ba2c14994。
+状态：已验收并 Rebase 合并。基线 main：7891b953598d22edd132467aec5d8f4ba2c14994。
 上一切片：[84](84-e132d-receipt-revocation.md)。
 
 ## 范围
@@ -16,3 +16,9 @@
 
 全量候选普通 CI 20/20、PAKE 4/4；核查两项新增 CandidateWorker 非忽略测试、原七项 Worker 及槽、十项实际恢复、原收据绑定和目录取消原生日志。确认独立 adapter core-transfer 测试同样覆盖两项新增用例。在 Rebase 后复验独立 main 8/8、PAKE 1/1。
 通过后再研究实际 CandidateWorker 超时及恢复组合和其余期限/控制竞争；不得以普通目录交付代替恢复验收。
+
+## 实际验收证据（2026-12-16）
+
+- PR [#95](https://github.com/bruceblink/sendmer/pull/95)，候选 712718bea232bc61440a1b14851943770242ae7c，完整 Git Tree 72cd1d06676877182dfbaa5119c457802c21fce6。初次 Clippy significant_drop_tightening 失败由显式 drop(events) 修复，未抑制 lint。修正候选 [普通 CI](https://github.com/bruceblink/sendmer/actions/runs/49723965780) 20/20、[PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49723965776) 4/4。
+- Rebase main 36bb34b26a9bbf2477603cb0573902c86da4658a，完整树与候选相同。[独立普通 CI](https://github.com/bruceblink/sendmer/actions/runs/49726920637) 8/8、[独立 PAKE CI](https://github.com/bruceblink/sendmer/actions/runs/49726920536) 1/1；三平台原生日志均通过两项新增 Worker、原七项 Worker、十项真实恢复、原收据绑定和目录取消。
+- Sprites 先前实际定向运行超时，不计通过；原 Windows GET 次数偏差根因未确认。下一切片 [86](86-e132d-worker-receipt-control-close.md) 验证有效收据后原控制关闭，仍不等同真实 CandidateWorker 恢复。
