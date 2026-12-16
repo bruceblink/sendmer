@@ -21,6 +21,7 @@ fn assert_single_terminal(events: &SenderEvents, complete: bool) {
             .iter()
             .all(|event| event.session_id == terminals[0].session_id)
     );
+    drop(events);
 }
 
 fn receive_directory(transport: &CandidateOwner, receiver: &WorkerReceiver<'_>, root: &Path) {
