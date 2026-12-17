@@ -56,7 +56,7 @@ try {
         if ($event.ProcessId -ne $ProcessId) {
             throw "unexpected debug process id $($event.ProcessId)"
         }
-        $status = 0x00010002
+        $status = [uint32]0x00010002
         if ($event.Code -eq 1) {
             # DEBUG_EVENT.u.Exception is EXCEPTION_DEBUG_INFO. On x64,
             # ExceptionCode is at offset 0 and FirstChance follows the
@@ -68,7 +68,7 @@ try {
                 while (-not [System.IO.File]::Exists($ReleasePath)) {
                     Start-Sleep -Milliseconds 10
                 }
-                if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, 0x00010002)) {
+                if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, ([uint32]0x00010002))) {
                     throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
                 }
                 if (-not [SendmerDebugPause]::DebugActiveProcessStop($ProcessId)) {
@@ -76,7 +76,7 @@ try {
                 }
                 exit 0
             }
-            $status = 0x80010001
+            $status = [uint32]0x80010001
         }
         if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, $status)) {
             throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
