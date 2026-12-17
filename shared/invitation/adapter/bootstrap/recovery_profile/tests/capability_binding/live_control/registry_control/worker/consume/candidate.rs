@@ -6,6 +6,8 @@ use super::*;
 use iroh_blobs::{BlobFormat, Hash, HashAndFormat, protocol::GetRequest, store::fs::FsStore};
 use std::{fs, fs::File, net::SocketAddr};
 
+mod ranges;
+
 const MIN_PROGRESS: u64 = 512 * 1024;
 const SENDER_TEST: &str = concat!(module_path!(), "::candidate_sender_process");
 const RECEIVER_TEST: &str = concat!(module_path!(), "::candidate_receiver_process");
@@ -86,6 +88,7 @@ fn assert_original_unsettled(
 #[ignore = "child-only POSIX CandidateWorker sender"]
 fn candidate_sender_process() {
     let root = fixture_root();
+    ranges::start_trace(&root);
     let p = RegisteredPublication::new(Duration::from_secs(90));
     publish_bootstrap(&p, &root);
     let wire = accept_sender_wire(&p);
@@ -304,7 +307,7 @@ fn wait_for_timeout(receiver: &mut Process, root: &Path) {
     }
 }
 
-async fn inspect_partial_cache(root: &Path) {
+async fn inspect_partial_cache(root: &Path) -> ranges::ResumeRanges {
     let hash = Hash::from_bytes(
         fs::read(root.join("root-hash"))
             .unwrap()
@@ -327,10 +330,10 @@ async fn inspect_partial_cache(root: &Path) {
     let missing = local.missing();
     assert_eq!(missing.hash, hash);
     assert_ne!(missing, GetRequest::all(hash));
+    let observation = ranges::ResumeRanges::from_cache(root, &store, &missing).await;
     store.shutdown().await.unwrap();
-    // This is independent completed-cache inspection, not provider GET
-    // evidence. Exact second GET proof remains the instrumented root test.
     eprintln!("directory candidate partial cache verified={verified}");
+    observation
 }
 
 #[test]
@@ -374,10 +377,11 @@ fn exercise_candidate(invalid: bool) {
     signal(&mut sender, "-CONT");
     receiver.wait_marker(path, "first-settled");
     assert!(!path.join("output/directory").exists());
-    runtime().block_on(inspect_partial_cache(path));
+    let ranges = runtime().block_on(inspect_partial_cache(path));
     mark(path, "cache-inspected");
     receiver.finish();
     sender.finish();
+    ranges.assert_after(path);
     assert!(path.join("sender-joined").is_file());
     assert_eq!(fs::read_dir(path.join("sender-tmp")).unwrap().count(), 0);
     assert_eq!(

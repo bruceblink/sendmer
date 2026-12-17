@@ -1,6 +1,6 @@
 # E13.2-D：POSIX 真实 CandidateWorker 恢复后无效原签名收据取消结算
 
-状态：首轮真实 POSIX 用例通过；独立 PAKE 编译门禁失败，条件编译修复后等待全量复验。
+状态：已完成候选及独立主线验收。
 
 基线：main `d401b3d6a05bc76ecc7cc5ec74a8078f4d37e05c`，tree `ea20ff6c7f33418d200d3864a21c7f9052942c50`。PR #98 已 Rebase 合并，候选常规 20/20、PAKE 4/4，独立 main 常规 8/8、PAKE 1/1，三平台原始日志已复核。上一切片 [88](88-e132d-posix-candidate-worker-recovery.md)。
 
@@ -22,3 +22,10 @@
 - 候选 `65897a1b4300bb13dd8c2fcb3bcde0e22a5bd181`：[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49933390296) 20/20；Linux GNU Stable 的真实成功及无效收据各执行三次通过，macOS ARM64 Stable 各执行一次通过；Windows 既有原生回归通过。
 - [独立 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49933390188) 1/4；Linux Rust 1.91、Linux Stable、macOS ARM64 Stable 在 `-D warnings` 下报 `settle_invalid_receipt` 未使用，Windows 通过。原因：该辅助函数原本只有 Unix 门禁，而唯一调用者位于 root 的 `cli` + Unix 测试模块。
 - 统一辅助函数门禁为 `#[cfg(all(unix, feature = "cli"))]`。不添加警告豁免，不改变 root 测试路径、生产行为、依赖及 CI 门禁。两次本地定向预检均在 300 秒退出 124，无运行通过证据。修复提交必须重新执行完整候选及原始日志核验。
+
+
+## 最终验收
+
+修复候选 `8d3e734e800838d6f16dc90ce7ab8fb8cc50d5eb`，[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49939213560) 20/20、[独立 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49939213529) 4/4；三平台原始日志核验通过。Linux 两项真实 POSIX 测试各三次、macOS 各一次通过；Windows MSVC 与 GNU root 十项和 Worker 收据三项通过。见[合并前审计](https://github.com/bruceblink/sendmer/pull/99#issuecomment-7790399446)。
+
+PR #99 Rebase 后 main `a8adcfc743ebd20aca820919ea9dc2ffd187bee5`，tree `413280358dd32bbedc1d64ce2dff9e8732ae7243` 与候选精确一致。独立 [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49941083413) 8/8、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49941083344) 1/1，三平台原始日志已复核。见[最终验收](https://github.com/bruceblink/sendmer/pull/99#issuecomment-7790522399)。后续 [90](90-e132d-candidate-worker-resume-bao-ranges.md) 仅推进实际 BAO 导出范围证据，非完整 GET 帧证明。
