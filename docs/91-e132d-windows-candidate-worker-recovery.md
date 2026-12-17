@@ -7,7 +7,7 @@
 ## 测试设计
 
 - 保留 POSIX 两个实际 CandidateWorker 独立进程用例，不改变现有断言。Windows MSVC/GNU 共用实际 sender、receiver、原控制连接及一次性签名 grant 和正负收据场景，使用同一独立缓存和 BAO 导出范围观测。
-- Windows 专用测试夹具使用 windows-sys 0.61 已有版本的开发依赖 feature。附加调试器后等待真实 attach breakpoint：待处理调试事件期间系统暂停被调试进程的全部线程。仅附加测试自身的 live sender Child。专用线程处理 attach 事件、关闭事件提供的文件句柄，不读取或修改目标内存；非 attach breakpoint 异常交还系统。
+- Windows 专用测试夹具通过系统自带 PowerShell 启动测试辅助调试器。辅助脚本使用公开 Win32 调试接口，并在附加后等待真实 attach breakpoint：待处理调试事件期间系统暂停被调试进程的全部线程。仅附加测试自身的 live sender Child。专用线程处理 attach 事件、关闭事件提供的文件句柄，不读取或修改目标内存；非 attach breakpoint 异常交还系统。
 - 仅在收到真实暂停信号后释放接收进度阻塞。观察现有 Core 的真实可重试 Transferring Timeout 记录后，继续调试事件并 detach，而非伪造超时或关闭原控制连接。释放通道与 Drop 保障在断言失败时退出暂停；辅助线程有限等待，调试器异常退出按系统 kill-on-exit 清理测试子进程。
 - Windows 同时设置 TMP/TEMP，使实际 sender 临时目录归属本用例；最终要求两次 Core 结算，原 grant 一次，收据正负两种结果，目录内容、未改动文件、缓存和发送临时目录清理全部正确。
 - Win32 API 依据：[DebugActiveProcess](https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-debugactiveprocess)、[Debugging Events](https://learn.microsoft.com/en-us/windows/win32/debug/debugging-events)、[Writing the Debugger's Main Loop](https://learn.microsoft.com/en-us/windows/win32/debug/writing-the-debugger-s-main-loop)。没有使用未公开 NtSuspendProcess。
