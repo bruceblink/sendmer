@@ -4,6 +4,7 @@ use super::*;
 use iroh_blobs::{hashseq::HashSeq, protocol::ChunkRangesSeq};
 
 const PREFIX: &str = "exporting bao: ";
+const TRACE_READY: &str = "candidate synthetic fixture FsStore trace ready";
 const MAX_TRACE_BYTES: u64 = 256 * 1024;
 
 pub(super) fn start_trace(root: &Path) {
@@ -14,6 +15,8 @@ pub(super) fn start_trace(root: &Path) {
         .with_writer(File::create(root.join("sender-ranges")).unwrap())
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
+    // A separate non-export record proves the filter and writer are active.
+    tracing::trace!(target: "iroh_blobs::store::fs", "{TRACE_READY}");
 }
 
 // Extract the exact rendered hash and ChunkRanges from the dependency's
@@ -33,8 +36,14 @@ fn exports(trace: &str) -> Vec<String> {
 
 fn read_exports(root: &Path) -> Vec<String> {
     let path = root.join("sender-ranges");
-    assert!(fs::metadata(&path).unwrap().len() <= MAX_TRACE_BYTES);
-    exports(&fs::read_to_string(path).unwrap())
+    let size = fs::metadata(&path).unwrap().len();
+    assert!(size <= MAX_TRACE_BYTES, "BAO trace too large: {size}");
+    let trace = fs::read_to_string(path).unwrap();
+    assert!(
+        trace.lines().any(|line| line.contains(TRACE_READY)),
+        "FsStore trace filter/writer did not record self-check; bytes={size}"
+    );
+    exports(&trace)
 }
 
 // Project a collection GET onto the ranges for each actual blob. Limit
@@ -73,9 +82,11 @@ impl ResumeRanges {
         }
         assert_eq!(expected.len(), 7);
         let before = read_exports(root);
-        assert!(
-            before.starts_with(&expected),
-            "original preflight exports differ"
+        assert_eq!(
+            before.get(..expected.len()),
+            Some(expected.as_slice()),
+            "original preflight exports differ; observed {} synthetic exports: {before:?}",
+            before.len()
         );
         assert!(before.len() > expected.len(), "no original data exports");
         let resumed = projected(missing, &links);
@@ -92,7 +103,11 @@ impl ResumeRanges {
         let tail = after
             .strip_prefix(self.before.as_slice())
             .expect("original exports changed");
-        assert_eq!(tail, self.expected.as_slice());
+        assert_eq!(
+            tail,
+            self.expected.as_slice(),
+            "resumed BAO export sequence differs"
+        );
         eprintln!("directory candidate actual resumed BAO exports match cache missing ranges");
     }
 }

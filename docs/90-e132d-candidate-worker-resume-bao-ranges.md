@@ -17,3 +17,10 @@
 
 
 下一次候选需验证首轮导出前缀中的完整三项元数据预检及实际数据导出，第二轮只接受精确预期后缀。补充解析器拒绝畸形记录与范围投影的三个单元测试。根代码树已清洁，远程 main SHA 未变化。采用全量候选 CI 获取实际运行证据，不因本地环境超时跳过任何远程作业。
+
+
+## 首轮远程候选及诊断
+
+候选 `bb327b1a95a20bd656c7ef47e110831d4d0c1667`，[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50027977847) 11/20，9 个 Linux/macOS 作业均在真实首次 BAO 预检断言失败；Windows 常规作业通过。Linux GNU Stable、Linux ARM64 Stable、macOS ARM64 Stable 原始日志均显示两项实际 POSIX 用例的 `original preflight exports differ`，三个新增解析/投影单测通过。原断言未记录实际导出序列，尚不能确定是 trace 捕获、顺序或范围投影差异，禁止据此改变预期。独立 [PAKE](https://github.com/bruceblink/sendmer/actions/runs/50027977922) 3/4；Windows opt-in terminal candidate 因 `static.crates.io` DNS 解析失败而未下载 crossterm 0.29.0，尚不能计作通过。Sprite 离线复测 600 秒退出 124，无运行日志。
+
+下一候选仅增加首次/第二次精确比对失败诊断与独立 trace filter/writer 自检标记，不写伪导出记录；只输出合成夹具的实际及预期范围，不修改生产行为、依赖或门禁。需依据新的实际日志定位差异，不能仅凭诊断修复声明验收。全量 CI 保持原门禁。
