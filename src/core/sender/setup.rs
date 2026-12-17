@@ -8,6 +8,7 @@ use crate::core::events::{
 };
 use crate::core::options::{AddrInfoOptions, SendOptions, apply_options};
 use crate::core::progress::{SenderTransferStatus, TransferEventEmitter};
+use crate::core::provider_observer::ProviderRequestObserver;
 use crate::core::results::SendResult;
 use crate::core::storage::load_fs_store;
 use iroh::Endpoint;
@@ -36,7 +37,6 @@ pub(super) async fn setup_data_sharing(
     // The provider task is the only publisher. The observer cannot release
     // an active connection or reserve a new one.
     let (receiver_slot_tx, receiver_slot_rx) = watch::channel(true);
-
     let setup_future = async move {
         let ShareRequest {
             path,
@@ -48,6 +48,7 @@ pub(super) async fn setup_data_sharing(
             max_total_size_bytes,
             max_import_memory_bytes,
             manifest_mode,
+            provider_request_observer,
         } = share_request;
         let store = load_fs_store(&blobs_data_dir).await.map_err(|error| {
             sender_failure(
@@ -58,7 +59,6 @@ pub(super) async fn setup_data_sharing(
                 "unable to prepare sender storage",
             )
         })?;
-
         let blobs = BlobsProtocol::new(
             &store,
             Some(create_event_sender(
@@ -67,7 +67,6 @@ pub(super) async fn setup_data_sharing(
                 max_receivers,
             )),
         );
-
         let imported = import(path, blobs.store(), max_import_memory_bytes, manifest_mode)
             .await
             .map_err(|error| {
@@ -116,9 +115,9 @@ pub(super) async fn setup_data_sharing(
                 max_receivers,
                 receiver_slot_tx,
                 shutdown_signal_rx,
+                provider_request_observer,
             },
         );
-
         let router = iroh::protocol::Router::builder(endpoint)
             .accept(iroh_blobs::protocol::ALPN, blobs.clone())
             .spawn();
@@ -187,6 +186,7 @@ pub(super) struct ShareRequest {
     pub(super) max_total_size_bytes: Option<NonZeroU64>,
     pub(super) max_import_memory_bytes: Option<NonZeroU64>,
     pub(super) manifest_mode: bool,
+    pub(super) provider_request_observer: Option<ProviderRequestObserver>,
 }
 
 pub(super) struct SharePlan {
@@ -200,6 +200,7 @@ pub(super) struct SharePlan {
     max_total_size_bytes: Option<NonZeroU64>,
     max_import_memory_bytes: Option<NonZeroU64>,
     manifest_mode: bool,
+    provider_request_observer: Option<ProviderRequestObserver>,
 }
 
 pub(super) struct SharingSetup {
@@ -230,10 +231,11 @@ impl SharePlan {
             max_total_size_bytes: options.max_total_size_bytes,
             max_import_memory_bytes: options.max_import_memory_bytes,
             manifest_mode: options.manifest_mode,
+            provider_request_observer: options.provider_request_observer.clone(),
         })
     }
 
-    pub(super) const fn build_request(
+    pub(super) fn build_request(
         &self,
         path: PathBuf,
         event_emitter: TransferEventEmitter,
@@ -248,6 +250,7 @@ impl SharePlan {
             max_total_size_bytes: self.max_total_size_bytes,
             max_import_memory_bytes: self.max_import_memory_bytes,
             manifest_mode: self.manifest_mode,
+            provider_request_observer: self.provider_request_observer.clone(),
         }
     }
 }

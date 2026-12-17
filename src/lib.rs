@@ -85,6 +85,9 @@ pub fn ticket_root_hash(ticket: &str) -> anyhow::Result<[u8; 32]> {
     Ok(*ticket.hash().as_bytes())
 }
 
+#[doc(hidden)]
+pub use core::provider_observer::{ProviderRequestObservation, ProviderRequestObserver};
+
 #[cfg(feature = "manifest")]
 #[doc(hidden)]
 pub use core::receiver::{ReceiveDirectoryExpectation, receive_expected_directory};

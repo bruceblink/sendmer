@@ -1,6 +1,7 @@
 use crate::core::progress::{
     SenderProgressReporter, SenderTransferStatus, TransferEventEmitter, TransferId,
 };
+use crate::core::provider_observer::{ProviderRequestObservation, ProviderRequestObserver};
 use iroh_blobs::provider::events::{
     ConnectMode, EventMask, EventSender, RequestMode, ThrottleMode,
 };
@@ -29,6 +30,7 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
         max_receivers,
         receiver_slot_tx,
         mut shutdown_signal_rx,
+        provider_request_observer,
     } = control;
     let reporter = SenderProgressReporter::new(event_emitter, entry_type, transfer_status_tx);
     let request_task_limit = std::sync::Arc::new(Semaphore::new(PROVIDER_PROGRESS_TASK_LIMIT));
@@ -38,7 +40,6 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
     let mut receiver_admission = ReceiverAdmission::new(max_receivers);
     let mut request_tasks = JoinSet::new();
     let mut throttle_tasks = JoinSet::new();
-
     while let Some(item) = select! {
         biased;
         _ = shutdown_signal_rx.changed() => None,
@@ -46,7 +47,6 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
     } {
         while request_tasks.try_join_next().is_some() {}
         while throttle_tasks.try_join_next().is_some() {}
-
         match item {
             iroh_blobs::provider::events::ProviderMessage::ClientConnected(msg) => {
                 let result = if receiver_admission.admit(msg.connection_id) {
@@ -65,6 +65,12 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
                 receiver_slot_tx.send_replace(receiver_admission.has_capacity());
             }
             iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
+                record_provider_request(
+                    &provider_request_observer,
+                    msg.connection_id,
+                    msg.request_id,
+                    &msg.request,
+                );
                 let transfer_id = TransferId::new(msg.connection_id, msg.request_id);
                 let Some(permit) = try_acquire_provider_progress_permit(&request_task_limit) else {
                     // 进度更新属于诊断信息。达到并发上限时丢弃本次更新，不能阻塞
@@ -79,7 +85,6 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
                 reporter
                     .on_request_received(transfer_id, total_file_size)
                     .await;
-
                 let reporter_clone = reporter.clone();
                 let mut rx = msg.rx;
                 let mut shutdown_signal_rx = shutdown_signal_rx.clone();
@@ -119,12 +124,10 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
             }
         }
     }
-
     // 请求进度回调可能无限等待对端更新。进度任务返回前中止并等待这些任务，
     // 确保 close/cancel 不会留下晚到的状态更新。
     request_tasks.abort_all();
     while request_tasks.join_next().await.is_some() {}
-
     // Outstanding throttle waits can be arbitrarily long at very low rates. Abort them
     // when the provider channel closes so sender shutdown never waits for pacing sleeps.
     throttle_tasks.abort_all();
@@ -266,6 +269,21 @@ pub(super) const fn provider_event_mask(
     }
 }
 
+fn record_provider_request(
+    observer: &Option<ProviderRequestObserver>,
+    connection_id: u64,
+    request_id: u64,
+    request: &iroh_blobs::protocol::GetRequest,
+) {
+    if let Some(observer) = observer {
+        observer.record(ProviderRequestObservation {
+            connection_id,
+            request_id,
+            request: request.clone(),
+        });
+    }
+}
+
 pub(super) fn spawn_provider_progress_task(
     progress_rx: mpsc::Receiver<iroh_blobs::provider::events::ProviderMessage>,
     event_emitter: TransferEventEmitter,
@@ -290,6 +308,7 @@ pub(super) struct ProviderProgressControl {
     pub(super) max_receivers: Option<NonZeroU64>,
     pub(super) receiver_slot_tx: watch::Sender<bool>,
     pub(super) shutdown_signal_rx: watch::Receiver<bool>,
+    pub(super) provider_request_observer: Option<ProviderRequestObserver>,
 }
 
 /// 尝试取得一个进度跟踪任务配额，不在提供者事件循环中等待。
