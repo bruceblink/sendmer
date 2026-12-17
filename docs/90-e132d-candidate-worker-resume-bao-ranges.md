@@ -1,6 +1,6 @@
 # E13.2-D：实际 CandidateWorker 恢复 BAO 导出范围复验
 
-状态：候选静态验收，尚未取得运行验收。
+状态：候选与独立 main 运行验收均通过，已 Rebase 合并。后文保留历次诊断记录。
 
 基线：main `a8adcfc743ebd20aca820919ea9dc2ffd187bee5`，tree `413280358dd32bbedc1d64ce2dff9e8732ae7243`。PR [#99](https://github.com/bruceblink/sendmer/pull/99) 已 Rebase 合并，已同步并核对 tree。候选 [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49939213560) 20/20、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49939213529) 4/4。Linux POSIX 正负向各三次、macOS 各一次通过，Windows MSVC 与 GNU 既有 root 10 项及 Worker 收据 3 项通过；见[合并前审计](https://github.com/bruceblink/sendmer/pull/99#issuecomment-7790399446)。独立主线 [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49941083413) 8/8 与 [PAKE](https://github.com/bruceblink/sendmer/actions/runs/49941083344) 1/1；三平台原始日志已复核，见[最终验收](https://github.com/bruceblink/sendmer/pull/99#issuecomment-7790522399)。
 
@@ -36,3 +36,10 @@
 ## 范围复验与 Clippy 整改
 
 修复候选 `906150674c3ad039be183b242af4282462cb1813`，[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50038008512) 19/20，[独立 PAKE](https://github.com/bruceblink/sendmer/actions/runs/50038008490) 4/4。Linux GNU Stable 的两项实际 POSIX 新范围断言各三次、macOS ARM64 Stable 各一次通过，四项范围单测通过；Windows MSVC 与 GNU Stable 各 root 十项及 Worker 收据三项通过。Linux ARM64 Stable 作业也通过。三平台 release version smoke 输出 sendmer 0.14.1。Windows PAKE DNS 故障已在新候选消失。唯一失败 [Clippy](https://github.com/bruceblink/sendmer/actions/runs/50038008512/job/154252624420)：新单测中单元素数组使用 into_iter() 触发 iter_on_single_items；改为 std::iter::once(child) 等价表达，不添加豁免、不改变断言。新提交仍须完整候选常规 20/20、PAKE 4/4、原始日志复核，Rebase 后独立主线常规 8/8、PAKE 1/1，方可验收。
+
+
+## 最终验收
+
+PR [#100](https://github.com/bruceblink/sendmer/pull/100) 最终候选 `8a504d830e9f81910638d327a2b77959f20564d6` 已通过[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50065880711) 20/20 和 [PAKE](https://github.com/bruceblink/sendmer/actions/runs/50065880685) 4/4。Linux GNU 两项 POSIX 实际恢复各三次、范围单测 12/12；macOS ARM64 两项各一次、范围单测 4/4；Windows MSVC/GNU 各十项独立 root 及三项 Worker 收据测试通过。四平台候选 release smoke 输出 sendmer 0.14.1。[候选原始日志审计](https://github.com/bruceblink/sendmer/pull/100#issuecomment-7808267361)。
+
+Rebase 后 main `eeaae4495db2d5b199bdcc3df6aa74d123b1a2ab` 的 tree `3861439b0aa11f14007f2145ed4b92ce3c721109` 与候选一致。独立 [main 常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50069655152) 8/8 和 [main PAKE](https://github.com/bruceblink/sendmer/actions/runs/50069655069) 1/1，通过三平台及 PAKE 原始日志复核。见[最终验收](https://github.com/bruceblink/sendmer/pull/100#issuecomment-7808422398)。实际 BAO 导出证据仍不等于完整 Wire GET 帧；Windows 原生实际 CandidateWorker 恢复由下一候选 [91](91-e132d-windows-candidate-worker-recovery.md) 验证。

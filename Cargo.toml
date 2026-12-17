@@ -83,6 +83,10 @@ rand = "0.9"
 tempfile = "3.23"
 tokio = { version = "1", features = ["test-util"] }
 
+# Windows-only test fixture: pause the child-owned CandidateWorker via debug events.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug"] }
+
 [features]
 default = ["cli"]
 cli = ["dep:clap", "dep:console", "dep:indicatif", "dep:tracing-subscriber"]
