@@ -24,3 +24,10 @@
 候选 `bb327b1a95a20bd656c7ef47e110831d4d0c1667`，[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50027977847) 11/20，9 个 Linux/macOS 作业均在真实首次 BAO 预检断言失败；Windows 常规作业通过。Linux GNU Stable、Linux ARM64 Stable、macOS ARM64 Stable 原始日志均显示两项实际 POSIX 用例的 `original preflight exports differ`，三个新增解析/投影单测通过。原断言未记录实际导出序列，尚不能确定是 trace 捕获、顺序或范围投影差异，禁止据此改变预期。独立 [PAKE](https://github.com/bruceblink/sendmer/actions/runs/50027977922) 3/4；Windows opt-in terminal candidate 因 `static.crates.io` DNS 解析失败而未下载 crossterm 0.29.0，尚不能计作通过。Sprite 离线复测 600 秒退出 124，无运行日志。
 
 下一候选仅增加首次/第二次精确比对失败诊断与独立 trace filter/writer 自检标记，不写伪导出记录；只输出合成夹具的实际及预期范围，不修改生产行为、依赖或门禁。需依据新的实际日志定位差异，不能仅凭诊断修复声明验收。全量 CI 保持原门禁。
+
+
+## 真实导出差异与修复
+
+诊断候选 `a089a2f300f41d1e7ddf34743eb10510fb60c3a6` 的 [Linux ARM64 Nightly](https://github.com/bruceblink/sendmer/actions/runs/50037178327/job/154249746456) 和 [Linux GNU Nightly](https://github.com/bruceblink/sendmer/actions/runs/50037178327/job/154249746428) 两项正负场景均捕获 14 条真实 FsStore 导出记录：预检包含根全范围两次、四个子项末块范围、两个元数据全范围（8 条）；首轮数据包含根全范围两次、四个子项全范围（6 条）。原预检仅期望 7 条，缺失根 HashSeq 的内部读取。已核对锁定 iroh-blobs 0.103.1 的 `src/provider.rs::handle_get_impl`、`src/api/blobs.rs::get_bytes`、`src/store/fs.rs::export_bao_impl`：首次处理非空子项范围时先通过 get_bytes 完整读取集合根以解析 HashSeq，get_bytes 本身经 export_bao；每个 GET 最多一次此内部读取，且不构成新增 Wire GET。
+
+修正 projection 以显式记录每个集合 GET 的根内部读取，单一 blob GET 无此内部读取。独立缓存缺失范围仍不变；保留完整序列逐条相等、数量与顺序，首轮由原来仅检查存在数据导出改为精确比较 8+6 条。补充根已发送、根未请求、仅根三种单测对照，禁止简单去重或忽略额外导出；第二次实际范围及所有平台仍待复验。没有生产逻辑变更，不以内部读取数量推断 Wire GET 数量。

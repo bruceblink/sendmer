@@ -1,7 +1,10 @@
 //! Test-only evidence from the original CandidateWorker's actual FsStore.
 //! This observes executed BAO exports, not serialized GET frames.
 use super::*;
-use iroh_blobs::{hashseq::HashSeq, protocol::ChunkRangesSeq};
+use iroh_blobs::{
+    hashseq::HashSeq,
+    protocol::{ChunkRanges, ChunkRangesSeq},
+};
 
 const PREFIX: &str = "exporting bao: ";
 const TRACE_READY: &str = "candidate synthetic fixture FsStore trace ready";
@@ -46,21 +49,30 @@ fn read_exports(root: &Path) -> Vec<String> {
     exports(&trace)
 }
 
-// Project a collection GET onto the ranges for each actual blob. Limit
-// infinite range sequences to the exact locally verified HashSeq length.
+// Model real FsStore exports for valid fixture offsets in a GET. In iroh-blobs
+// 0.103.1, provider::handle_get_impl sends offset 0 directly and lazily calls
+// Store::get_bytes(root) before the first nonempty child range. That internal
+// read itself calls export_bao(root, all), once per request, even if root was
+// already sent or not requested on the Wire. It is not a further network GET.
 fn projected(request: &GetRequest, links: &HashSeq) -> Vec<String> {
-    let hashes = std::iter::once(request.hash).chain(links.iter());
-    hashes
-        .enumerate()
-        .filter_map(|(offset, hash)| {
-            let chunks = &request.ranges[offset as u64];
-            if chunks.is_empty() {
-                None
-            } else {
-                Some(format!("{hash} {chunks:?}"))
-            }
-        })
-        .collect()
+    let mut result = Vec::new();
+    let root_range = &request.ranges[0];
+    if !root_range.is_empty() {
+        result.push(format!("{} {root_range:?}", request.hash));
+    }
+    let mut decoded = false;
+    for (index, hash) in links.iter().enumerate() {
+        let chunks = &request.ranges[index as u64 + 1];
+        if chunks.is_empty() {
+            continue;
+        }
+        if !decoded {
+            result.push(format!("{} {:?}", request.hash, ChunkRanges::all()));
+            decoded = true;
+        }
+        result.push(format!("{hash} {chunks:?}"));
+    }
+    result
 }
 
 pub(super) struct ResumeRanges {
@@ -75,23 +87,27 @@ impl ResumeRanges {
         assert_eq!(links.len(), 4);
         let preflight = GetRequest::new(missing.hash, ChunkRangesSeq::verified_child_sizes());
         let mut expected = projected(&preflight, &links);
-        assert_eq!(expected.len(), 5);
+        assert_eq!(expected.len(), 6);
         for index in 0..2 {
             let metadata = GetRequest::blob(links.get(index).unwrap());
             expected.extend(projected(&metadata, &links));
         }
-        assert_eq!(expected.len(), 7);
+        assert_eq!(expected.len(), 8);
         let before = read_exports(root);
+        // The new, empty receiver cache initially requests the complete
+        // collection; all actual exports start before the partial pause.
+        // Exact total and order also reject unexpected duplicate exports.
+        let full = projected(&GetRequest::all(missing.hash), &links);
+        assert_eq!(full.len(), 6);
+        let mut original = expected.clone();
+        original.extend(full.iter().cloned());
         assert_eq!(
-            before.get(..expected.len()),
-            Some(expected.as_slice()),
-            "original preflight exports differ; observed {} synthetic exports: {before:?}",
-            before.len()
+            before, original,
+            "original preflight and first data exports differ"
         );
-        assert!(before.len() > expected.len(), "no original data exports");
         let resumed = projected(missing, &links);
         assert!(!resumed.is_empty());
-        assert_ne!(resumed, projected(&GetRequest::all(missing.hash), &links));
+        assert_ne!(resumed, full);
         expected.extend(resumed);
         // Both first Core cleanup and independent cache inspection precede
         // grant-ready. The sender is live but cannot yet receive resume.
@@ -130,8 +146,6 @@ fn malformed_matching_export_is_not_silently_ignored() {
 
 #[test]
 fn projection_skips_empty_offsets_and_stops_at_collection_end() {
-    use iroh_blobs::protocol::ChunkRanges;
-
     let hash = Hash::from_bytes([1; 32]);
     let children = [Hash::from_bytes([2; 32]), Hash::from_bytes([3; 32])];
     let links: HashSeq = children.into_iter().collect();
@@ -144,6 +158,7 @@ fn projection_skips_empty_offsets_and_stops_at_collection_end() {
     assert_eq!(
         projected(&request, &links),
         [
+            format!("{hash} {all:?}"),
             format!("{} {all:?}", children[0]),
             format!("{} {all:?}", children[1])
         ]
@@ -152,4 +167,31 @@ fn projection_skips_empty_offsets_and_stops_at_collection_end() {
         projected(&GetRequest::blob(hash), &links),
         [format!("{hash} {all:?}")]
     );
+}
+
+#[test]
+fn collection_export_models_exactly_one_internal_root_read() {
+    let root = Hash::from_bytes([1; 32]);
+    let child = Hash::from_bytes([2; 32]);
+    let links: HashSeq = [child].into_iter().collect();
+    let all = ChunkRanges::all();
+    let empty = ChunkRanges::empty();
+    let root_record = format!("{root} {all:?}");
+    let child_record = format!("{child} {all:?}");
+    assert_eq!(
+        projected(&GetRequest::all(root), &links),
+        [
+            root_record.clone(),
+            root_record.clone(),
+            child_record.clone()
+        ]
+    );
+    assert_eq!(
+        projected(
+            &GetRequest::new(root, ChunkRangesSeq::from_ranges([empty, all])),
+            &links
+        ),
+        [root_record.clone(), child_record]
+    );
+    assert_eq!(projected(&GetRequest::blob(root), &links), [root_record]);
 }
