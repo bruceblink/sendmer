@@ -76,7 +76,7 @@ try {
                 }
                 exit 0
             }
-            $status = [uint32]0x80010001
+            $status = [uint32]2147549185
         }
         if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, $status)) {
             throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
