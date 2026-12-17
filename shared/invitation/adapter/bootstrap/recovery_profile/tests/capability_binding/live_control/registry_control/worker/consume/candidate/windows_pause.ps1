@@ -56,21 +56,28 @@ try {
         if ($event.ProcessId -ne $ProcessId) {
             throw "unexpected debug process id $($event.ProcessId)"
         }
-        if ($event.Code -eq 1) {
-            [System.IO.File]::WriteAllText($ReadyPath, "breakpoint")
-            while (-not [System.IO.File]::Exists($ReleasePath)) {
-                Start-Sleep -Milliseconds 10
-            }
-            if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, 0x00010002)) {
-                throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
-            }
-            if (-not [SendmerDebugPause]::DebugActiveProcessStop($ProcessId)) {
-                throw "DebugActiveProcessStop failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
-            }
-            exit 0
-        }
         $status = 0x00010002
-        if ($event.Code -eq 1) { $status = 0x80010001 }
+        if ($event.Code -eq 1) {
+            # DEBUG_EVENT.u.Exception is EXCEPTION_DEBUG_INFO. On x64,
+            # ExceptionCode is at offset 0 and FirstChance follows the
+            # 152-byte EXCEPTION_RECORD.
+            $exceptionCode = [BitConverter]::ToUInt32($event.Data, 0)
+            $firstChance = [BitConverter]::ToUInt32($event.Data, 152)
+            if ($exceptionCode -eq 0x80000003 -and $firstChance -ne 0) {
+                [System.IO.File]::WriteAllText($ReadyPath, "breakpoint")
+                while (-not [System.IO.File]::Exists($ReleasePath)) {
+                    Start-Sleep -Milliseconds 10
+                }
+                if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, 0x00010002)) {
+                    throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+                }
+                if (-not [SendmerDebugPause]::DebugActiveProcessStop($ProcessId)) {
+                    throw "DebugActiveProcessStop failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+                }
+                exit 0
+            }
+            $status = 0x80010001
+        }
         if (-not [SendmerDebugPause]::ContinueDebugEvent($ProcessId, $event.ThreadId, $status)) {
             throw "ContinueDebugEvent failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
         }
