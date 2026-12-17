@@ -66,7 +66,7 @@
 - E13.2-D PR #96：真实 CandidateWorker 原收据验签后原控制连接关闭，拒绝成功结算并实际取消，候选 20/20（首次 macOS Stable 失败作业重跑通过）、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [86](docs/86-e132d-worker-receipt-control-close.md)。
 - E13.2-D PR #97：root 实际目录恢复测试夹具按独立缺失范围绑定停顿并清理复用请求标识，候选 20/20、PAKE 4/4，独立 main 8/8、PAKE 1/1，见 [87](docs/87-e132d-directory-recovery-fixture-stall.md)。
 - E13.2-D PR #98：POSIX 真实 CandidateWorker 目录超时、原签名 grant、缓存复验及收据结算已通过候选并合并，独立 main 验收通过，见 [88](docs/88-e132d-posix-candidate-worker-recovery.md)。
-- E13.2-D 当前候选：实际恢复后无效原签名收据拒绝与 Worker 取消结算，见 [89](docs/89-e132d-candidate-worker-invalid-recovery-receipt.md)，等待验收。
+- E13.2-D：PR #99 实际恢复后无效原签名收据拒绝与 Worker 取消结算已通过候选及独立 main 门禁，见 [89](docs/89-e132d-candidate-worker-invalid-recovery-receipt.md)。PR #100 POSIX 实际 CandidateWorker 恢复后的 BAO 导出范围已通过候选 20/20、PAKE 4/4 和独立 main 8/8、PAKE 1/1，见 [90](docs/90-e132d-candidate-worker-resume-bao-ranges.md)。PR #101 Windows 原生 CandidateWorker 超时恢复正向和无效收据测试已通过候选 20/20、PAKE 4/4 及独立 main 8/8、PAKE 1/1，见 [91](docs/91-e132d-windows-candidate-worker-recovery.md)。完整序列化 Wire GET 帧证据和生产目录恢复仍待完成。
 
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
