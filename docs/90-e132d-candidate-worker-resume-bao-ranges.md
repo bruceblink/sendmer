@@ -31,3 +31,8 @@
 诊断候选 `a089a2f300f41d1e7ddf34743eb10510fb60c3a6` 的 [Linux ARM64 Nightly](https://github.com/bruceblink/sendmer/actions/runs/50037178327/job/154249746456) 和 [Linux GNU Nightly](https://github.com/bruceblink/sendmer/actions/runs/50037178327/job/154249746428) 两项正负场景均捕获 14 条真实 FsStore 导出记录：预检包含根全范围两次、四个子项末块范围、两个元数据全范围（8 条）；首轮数据包含根全范围两次、四个子项全范围（6 条）。原预检仅期望 7 条，缺失根 HashSeq 的内部读取。已核对锁定 iroh-blobs 0.103.1 的 `src/provider.rs::handle_get_impl`、`src/api/blobs.rs::get_bytes`、`src/store/fs.rs::export_bao_impl`：首次处理非空子项范围时先通过 get_bytes 完整读取集合根以解析 HashSeq，get_bytes 本身经 export_bao；每个 GET 最多一次此内部读取，且不构成新增 Wire GET。
 
 修正 projection 以显式记录每个集合 GET 的根内部读取，单一 blob GET 无此内部读取。独立缓存缺失范围仍不变；保留完整序列逐条相等、数量与顺序，首轮由原来仅检查存在数据导出改为精确比较 8+6 条。补充根已发送、根未请求、仅根三种单测对照，禁止简单去重或忽略额外导出；第二次实际范围及所有平台仍待复验。没有生产逻辑变更，不以内部读取数量推断 Wire GET 数量。
+
+
+## 范围复验与 Clippy 整改
+
+修复候选 `906150674c3ad039be183b242af4282462cb1813`，[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/50038008512) 19/20，[独立 PAKE](https://github.com/bruceblink/sendmer/actions/runs/50038008490) 4/4。Linux GNU Stable 的两项实际 POSIX 新范围断言各三次、macOS ARM64 Stable 各一次通过，四项范围单测通过；Windows MSVC 与 GNU Stable 各 root 十项及 Worker 收据三项通过。Linux ARM64 Stable 作业也通过。三平台 release version smoke 输出 sendmer 0.14.1。Windows PAKE DNS 故障已在新候选消失。唯一失败 [Clippy](https://github.com/bruceblink/sendmer/actions/runs/50038008512/job/154252624420)：新单测中单元素数组使用 into_iter() 触发 iter_on_single_items；改为 std::iter::once(child) 等价表达，不添加豁免、不改变断言。新提交仍须完整候选常规 20/20、PAKE 4/4、原始日志复核，Rebase 后独立主线常规 8/8、PAKE 1/1，方可验收。

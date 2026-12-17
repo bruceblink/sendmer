@@ -173,7 +173,7 @@ fn projection_skips_empty_offsets_and_stops_at_collection_end() {
 fn collection_export_models_exactly_one_internal_root_read() {
     let root = Hash::from_bytes([1; 32]);
     let child = Hash::from_bytes([2; 32]);
-    let links: HashSeq = [child].into_iter().collect();
+    let links: HashSeq = std::iter::once(child).collect();
     let all = ChunkRanges::all();
     let empty = ChunkRanges::empty();
     let root_record = format!("{root} {all:?}");
