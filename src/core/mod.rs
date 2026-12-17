@@ -7,6 +7,7 @@ mod filesystem;
 pub mod manifest;
 pub mod options;
 mod progress;
+pub mod provider_observer;
 pub mod receive_cache;
 pub mod receiver;
 pub mod recovery;

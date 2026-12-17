@@ -158,6 +158,7 @@ async fn sender_setup_failure_removes_blob_store() {
         max_total_size_bytes: None,
         max_import_memory_bytes: None,
         manifest_mode: false,
+        provider_request_observer: None,
     };
 
     let error = match setup_data_sharing(endpoint, blobs_data_dir.clone(), share_request).await {
@@ -202,6 +203,7 @@ async fn cancelling_after_router_starts_removes_blob_store() {
             max_total_size_bytes: None,
             max_import_memory_bytes: None,
             manifest_mode: false,
+            provider_request_observer: None,
         },
     )
     .await
@@ -254,6 +256,7 @@ async fn sender_setup_reports_source_size_after_stream_import() {
             max_total_size_bytes: None,
             max_import_memory_bytes: None,
             manifest_mode: false,
+            provider_request_observer: None,
         },
     )
     .await
@@ -301,6 +304,7 @@ async fn manifest_root_kind_change_rejected_before_router_start() {
         max_total_size_bytes: NonZeroU64::new(10),
         max_import_memory_bytes: NonZeroU64::new(10),
         manifest_mode: true,
+        provider_request_observer: None,
     };
     let result = setup_data_sharing(endpoint, store.clone(), request).await;
     assert!(

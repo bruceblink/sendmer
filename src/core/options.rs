@@ -8,6 +8,8 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::core::provider_observer::ProviderRequestObserver;
+
 /// legacy Collection 元数据允许的最大条目数。
 ///
 /// 该上限同时限制接收端为子 blob 大小创建的数组长度，避免远端声明超大
@@ -62,6 +64,9 @@ pub struct SendOptions {
     /// `None` keeps the share alive until the owner explicitly closes it. A configured
     /// lifetime is not an idle timeout: receiver activity never extends the deadline.
     pub session_lifetime: Option<Duration>,
+    /// Test-only observer for provider GET requests after Wire decoding.
+    #[doc(hidden)]
+    pub provider_request_observer: Option<ProviderRequestObserver>,
 }
 
 impl SendOptions {

@@ -256,6 +256,7 @@ fn send_options(args: &SendArgs) -> SendOptions {
         session_lifetime: args
             .session_lifetime_seconds
             .map(|seconds| std::time::Duration::from_secs(seconds.get())),
+        provider_request_observer: None,
     }
 }
 

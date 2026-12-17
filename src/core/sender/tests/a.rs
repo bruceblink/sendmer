@@ -207,6 +207,7 @@ async fn provider_progress_task_stops_when_sender_shutdown_is_signaled() {
             max_receivers: None,
             receiver_slot_tx,
             shutdown_signal_rx,
+            provider_request_observer: None,
         },
     ));
 
@@ -253,6 +254,7 @@ async fn provider_rejects_connections_after_receiver_limit_and_reopens_slots() {
             max_receivers,
             receiver_slot_tx,
             shutdown_signal_rx,
+            provider_request_observer: None,
         },
     ));
 
