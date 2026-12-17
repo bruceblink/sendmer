@@ -58,12 +58,18 @@ try {
         }
         $status = [uint32]0x00010002
         if ($event.Code -eq 1) {
-            # DEBUG_EVENT.u.Exception is EXCEPTION_DEBUG_INFO. On x64,
-            # ExceptionCode is at offset 0 and FirstChance follows the
-            # 152-byte EXCEPTION_RECORD.
-            $exceptionCode = [BitConverter]::ToUInt32($event.Data, 0)
-            $firstChance = [BitConverter]::ToUInt32($event.Data, 152)
-            if ($exceptionCode -eq 0x80000003 -and $firstChance -ne 0) {
+            # DEBUG_EVENT.u.Exception is EXCEPTION_DEBUG_INFO. The managed
+            # ByValArray may expose the native union at offset 0 or 4,
+            # depending on the host's union alignment. Accept only a
+            # first-chance EXCEPTION_BREAKPOINT in either x64 layout.
+            $breakpoint = 2147483651
+            $codeAtZero = [BitConverter]::ToUInt32($event.Data, 0)
+            $firstAtZero = [BitConverter]::ToUInt32($event.Data, 152)
+            $codeAtFour = [BitConverter]::ToUInt32($event.Data, 4)
+            $firstAtFour = [BitConverter]::ToUInt32($event.Data, 156)
+            $isBreakpoint = (($codeAtZero -eq $breakpoint) -and ($firstAtZero -ne 0)) -or
+                (($codeAtFour -eq $breakpoint) -and ($firstAtFour -ne 0))
+            if ($isBreakpoint) {
                 [System.IO.File]::WriteAllText($ReadyPath, "breakpoint")
                 while (-not [System.IO.File]::Exists($ReleasePath)) {
                     Start-Sleep -Milliseconds 10
