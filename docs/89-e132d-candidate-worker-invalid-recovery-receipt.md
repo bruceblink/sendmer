@@ -1,6 +1,6 @@
 # E13.2-D：POSIX 真实 CandidateWorker 恢复后无效原签名收据取消结算
 
-状态：测试候选，尚未取得运行验收。
+状态：首轮真实 POSIX 用例通过；独立 PAKE 编译门禁失败，条件编译修复后等待全量复验。
 
 基线：main `d401b3d6a05bc76ecc7cc5ec74a8078f4d37e05c`，tree `ea20ff6c7f33418d200d3864a21c7f9052942c50`。PR #98 已 Rebase 合并，候选常规 20/20、PAKE 4/4，独立 main 常规 8/8、PAKE 1/1，三平台原始日志已复核。上一切片 [88](88-e132d-posix-candidate-worker-recovery.md)。
 
@@ -15,3 +15,10 @@
 ## 门禁
 
 独立 main [常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49910867960) 8/8、[PAKE](https://github.com/bruceblink/sendmer/actions/runs/49910868166) 1/1 和原生日志复核完成前，不提交远程候选。本地 fmt、diff、代码规模检查通过；首次两项 POSIX 实际定向预检于 300 秒期限退出 124、无输出，不能计作运行通过。重新启动定向预检并等待全量远程验收；候选常规 20/20、PAKE 4/4；核查 Linux 和 macOS 实际新旧测试以及 Windows 既有回归。Rebase 后再次独立 main 8/8、PAKE 1/1。
+
+
+## 首轮候选及修复
+
+- 候选 `65897a1b4300bb13dd8c2fcb3bcde0e22a5bd181`：[常规 CI](https://github.com/bruceblink/sendmer/actions/runs/49933390296) 20/20；Linux GNU Stable 的真实成功及无效收据各执行三次通过，macOS ARM64 Stable 各执行一次通过；Windows 既有原生回归通过。
+- [独立 PAKE](https://github.com/bruceblink/sendmer/actions/runs/49933390188) 1/4；Linux Rust 1.91、Linux Stable、macOS ARM64 Stable 在 `-D warnings` 下报 `settle_invalid_receipt` 未使用，Windows 通过。原因：该辅助函数原本只有 Unix 门禁，而唯一调用者位于 root 的 `cli` + Unix 测试模块。
+- 统一辅助函数门禁为 `#[cfg(all(unix, feature = "cli"))]`。不添加警告豁免，不改变 root 测试路径、生产行为、依赖及 CI 门禁。两次本地定向预检均在 300 秒退出 124，无运行通过证据。修复提交必须重新执行完整候选及原始日志核验。
