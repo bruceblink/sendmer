@@ -1,4 +1,4 @@
-//! POSIX-only real CandidateWorker recovery. The parent owns both child
+//! Native real CandidateWorker recovery. The parent owns both child
 //! processes; only the test-owned sender is paused. The actual original
 //! control socket and Worker survive the pause, and the receiver observes
 //! a real Core timeout before the sender is continued for cleanup.
@@ -7,6 +7,8 @@ use iroh_blobs::{BlobFormat, Hash, HashAndFormat, protocol::GetRequest, store::f
 use std::{fs, fs::File, net::SocketAddr};
 
 mod ranges;
+#[cfg(windows)]
+mod windows_pause;
 
 const MIN_PROGRESS: u64 = 512 * 1024;
 const SENDER_TEST: &str = concat!(module_path!(), "::candidate_sender_process");
@@ -85,7 +87,7 @@ fn assert_original_unsettled(
 }
 
 #[test]
-#[ignore = "child-only POSIX CandidateWorker sender"]
+#[ignore = "child-only native CandidateWorker sender"]
 fn candidate_sender_process() {
     let root = fixture_root();
     ranges::start_trace(&root);
@@ -226,7 +228,7 @@ fn receive(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path
 }
 
 #[test]
-#[ignore = "child-only POSIX CandidateWorker receiver"]
+#[ignore = "child-only native CandidateWorker receiver"]
 fn candidate_receiver_process() {
     let root = fixture_root();
     // Existing sanitized Core failure record precedes endpoint cleanup.
@@ -268,6 +270,7 @@ fn spawn_receiver(root: &Path) -> Process {
     receiver
 }
 
+#[cfg(unix)]
 fn signal(sender: &mut Process, signal: &str) {
     assert!(
         sender.0.try_wait().unwrap().is_none(),
@@ -336,13 +339,27 @@ async fn inspect_partial_cache(root: &Path) -> ranges::ResumeRanges {
     observation
 }
 
+#[cfg(unix)]
 #[test]
 fn registry_worker_real_directory_timeout_consumes_original_signed_grant_posix() {
     exercise_candidate(false);
 }
 
+#[cfg(unix)]
 #[test]
 fn registry_worker_real_directory_timeout_rejects_invalid_receipt_posix() {
+    exercise_candidate(true);
+}
+
+#[cfg(windows)]
+#[test]
+fn registry_worker_real_directory_timeout_consumes_original_signed_grant_windows() {
+    exercise_candidate(false);
+}
+
+#[cfg(windows)]
+#[test]
+fn registry_worker_real_directory_timeout_rejects_invalid_receipt_windows() {
     exercise_candidate(true);
 }
 
@@ -365,16 +382,24 @@ fn exercise_candidate(invalid: bool) {
     let mut sender = Process(
         child_command(path, SENDER_TEST)
             .env("TMPDIR", path.join("sender-tmp"))
+            .env("TMP", path.join("sender-tmp"))
+            .env("TEMP", path.join("sender-tmp"))
             .spawn()
             .unwrap(),
     );
     sender.wait_marker(path, "bootstrap");
     let mut receiver = spawn_receiver(path);
     receiver.wait_marker(path, "first-progress");
+    #[cfg(unix)]
     signal(&mut sender, "-STOP");
+    #[cfg(windows)]
+    let pause = windows_pause::Pause::attach(&mut sender);
     mark(path, "continue-progress");
     wait_for_timeout(&mut receiver, path);
+    #[cfg(unix)]
     signal(&mut sender, "-CONT");
+    #[cfg(windows)]
+    pause.resume();
     receiver.wait_marker(path, "first-settled");
     assert!(!path.join("output/directory").exists());
     let ranges = runtime().block_on(inspect_partial_cache(path));

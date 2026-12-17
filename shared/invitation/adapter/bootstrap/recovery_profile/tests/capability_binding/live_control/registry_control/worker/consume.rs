@@ -6,7 +6,7 @@ use std::future::Future;
 use tokio::sync::watch;
 
 mod assertions;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod candidate;
 mod mode;
 mod provider;
