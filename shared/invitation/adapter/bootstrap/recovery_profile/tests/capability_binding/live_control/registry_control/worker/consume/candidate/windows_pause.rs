@@ -16,7 +16,6 @@ const SCRIPT: &str = include_str!("windows_pause.ps1");
 
 pub(super) struct Pause {
     debugger: Option<Child>,
-    ready: std::path::PathBuf,
     release: std::path::PathBuf,
     error: std::path::PathBuf,
 }
@@ -74,7 +73,6 @@ impl Pause {
         }
         Self {
             debugger: Some(debugger),
-            ready,
             release,
             error,
         }
