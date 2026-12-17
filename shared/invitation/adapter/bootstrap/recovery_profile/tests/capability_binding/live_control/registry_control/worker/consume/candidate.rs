@@ -393,7 +393,7 @@ fn exercise_candidate(invalid: bool) {
     #[cfg(unix)]
     signal(&mut sender, "-STOP");
     #[cfg(windows)]
-    let pause = windows_pause::Pause::attach(&mut sender);
+    let pause = windows_pause::Pause::attach(&mut sender, path);
     mark(path, "continue-progress");
     wait_for_timeout(&mut receiver, path);
     #[cfg(unix)]

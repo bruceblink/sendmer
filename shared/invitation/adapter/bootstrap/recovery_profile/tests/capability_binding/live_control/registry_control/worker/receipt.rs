@@ -216,7 +216,7 @@ pub(super) fn settle_receipt(
 // A malformed original receipt cannot complete a recovered Worker. Keep the
 // real Wire open so the signature rejection, rather than EOF, determines the
 // outcome, and fail the already accepted handoff before cancelling/joining.
-#[cfg(all(unix, feature = "cli"))]
+#[cfg(feature = "cli")]
 pub(super) fn settle_invalid_receipt(
     p: &RegisteredPublication,
     sender: &mut WorkerLive<'_>,
