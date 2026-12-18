@@ -20,6 +20,18 @@ use iroh_blobs::{BlobFormat, Hash, HashAndFormat, api::Store};
 use std::path::{Path, PathBuf};
 use tokio::sync::watch;
 
+// Static stage labels only: never expose paths, hashes, tickets or underlying
+// storage errors through tracing.
+pub(in crate::core::receiver) fn diagnose<T>(
+    stage: &'static str,
+    result: anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    if result.is_err() {
+        tracing::warn!(stage, "directory recovery evidence stage failed");
+    }
+    result
+}
+
 pub(in crate::core::receiver) mod observation;
 use observation::{DirectoryCacheObservation, observe};
 
@@ -84,25 +96,31 @@ async fn reopen(
     proof: DirectoryProof,
 ) -> anyhow::Result<DirectoryProof> {
     let cache = options.receive_cache.as_ref().ok_or_else(recovery_error)?;
-    let lease = ReceiveCacheLease::open(
-        cache,
-        HashAndFormat {
-            hash: Hash::from_bytes(expected.root_hash),
-            format: BlobFormat::HashSeq,
-        },
+    let lease = diagnose(
+        "reopen_lease",
+        ReceiveCacheLease::open(
+            cache,
+            HashAndFormat {
+                hash: Hash::from_bytes(expected.root_hash),
+                format: BlobFormat::HashSeq,
+            },
+        ),
     )?;
     if lease.entry_dir() != proof.entry {
-        return Err(recovery_error());
+        return diagnose("reopen_entry", Err(recovery_error()));
     }
-    let db: Store = load_fs_store(lease.entry_dir()).await?.into();
-    let result = proof.verify(lease.entry_dir(), &db, expected).await;
+    let db: Store = diagnose("reopen_store", load_fs_store(lease.entry_dir()).await)?.into();
+    let result = diagnose(
+        "reopen_verify",
+        proof.verify(lease.entry_dir(), &db, expected).await,
+    );
     let shutdown = with_shutdown_deadline("directory recovery evidence store shutdown", async {
         db.shutdown().await.map_err(anyhow::Error::from)
     })
     .await;
     drop(db);
-    shutdown?;
-    lease.preserve()?;
+    diagnose("reopen_shutdown", shutdown)?;
+    diagnose("reopen_preserve", lease.preserve())?;
     result?;
     Ok(proof)
 }
@@ -183,4 +201,17 @@ pub async fn resume_expected_directory(
         &mut RecoveryAttempt::ResumeDirectory(proof),
     )
     .await
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_preserves_original_result() {
+        assert_eq!(diagnose("capture", Ok(7)).unwrap(), 7);
+        let error = diagnose::<()>("capture", Err(anyhow::anyhow!("original error")))
+            .unwrap_err();
+        assert_eq!(error.to_string(), "original error");
+    }
 }
