@@ -1,7 +1,7 @@
 use crate::core::progress::{
     SenderProgressReporter, SenderTransferStatus, TransferEventEmitter, TransferId,
 };
-use crate::core::provider_observer::{ProviderRequestObservation, ProviderRequestObserver};
+use crate::core::provider_observer::ProviderRequestObserver;
 use iroh_blobs::provider::events::{
     ConnectMode, EventMask, EventSender, RequestMode, ThrottleMode,
 };
@@ -47,6 +47,9 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
     } {
         while request_tasks.try_join_next().is_some() {}
         while throttle_tasks.try_join_next().is_some() {}
+        if let Some(observer) = &provider_request_observer {
+            observer.observe(&item);
+        }
         match item {
             iroh_blobs::provider::events::ProviderMessage::ClientConnected(msg) => {
                 let result = if receiver_admission.admit(msg.connection_id) {
@@ -65,12 +68,6 @@ pub(super) async fn show_provide_progress_with_provider_tracker(
                 receiver_slot_tx.send_replace(receiver_admission.has_capacity());
             }
             iroh_blobs::provider::events::ProviderMessage::GetRequestReceivedNotify(msg) => {
-                record_provider_request(
-                    &provider_request_observer,
-                    msg.connection_id,
-                    msg.request_id,
-                    &msg.request,
-                );
                 let transfer_id = TransferId::new(msg.connection_id, msg.request_id);
                 let Some(permit) = try_acquire_provider_progress_permit(&request_task_limit) else {
                     // 进度更新属于诊断信息。达到并发上限时丢弃本次更新，不能阻塞
@@ -266,21 +263,6 @@ pub(super) const fn provider_event_mask(
             ThrottleMode::None
         },
         ..EventMask::DEFAULT
-    }
-}
-
-fn record_provider_request(
-    observer: &Option<ProviderRequestObserver>,
-    connection_id: u64,
-    request_id: u64,
-    request: &iroh_blobs::protocol::GetRequest,
-) {
-    if let Some(observer) = observer {
-        observer.record(ProviderRequestObservation {
-            connection_id,
-            request_id,
-            request: request.clone(),
-        });
     }
 }
 
