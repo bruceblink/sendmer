@@ -210,8 +210,7 @@ mod diagnostic_tests {
     #[test]
     fn diagnostic_preserves_original_result() {
         assert_eq!(diagnose("capture", Ok(7)).unwrap(), 7);
-        let error = diagnose::<()>("capture", Err(anyhow::anyhow!("original error")))
-            .unwrap_err();
+        let error = diagnose::<()>("capture", Err(anyhow::anyhow!("original error"))).unwrap_err();
         assert_eq!(error.to_string(), "original error");
     }
 }
