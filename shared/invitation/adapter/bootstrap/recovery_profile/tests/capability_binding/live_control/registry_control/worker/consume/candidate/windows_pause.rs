@@ -6,7 +6,7 @@ use super::{Process, WINDOW};
 use std::{
     fs, io,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -15,7 +15,7 @@ const ATTACH_WINDOW: Duration = Duration::from_secs(15);
 const SCRIPT: &str = include_str!("windows_pause.ps1");
 
 pub(super) struct Pause {
-    debugger: Option<Child>,
+    debugger: Option<Process>,
     release: std::path::PathBuf,
     error: std::path::PathBuf,
 }
@@ -33,7 +33,7 @@ impl Pause {
         let release = dir.join("release");
         let error = dir.join("error");
         fs::write(&script_path, SCRIPT).unwrap();
-        let mut debugger = Command::new("powershell.exe")
+        let debugger = Command::new("powershell.exe")
             .args([
                 "-NoLogo",
                 "-NoProfile",
@@ -58,19 +58,11 @@ impl Pause {
             .stderr(Stdio::null())
             .spawn()
             .unwrap_or_else(|error| panic!("spawn test-owned PowerShell debugger: {error}"));
-        let deadline = Instant::now() + ATTACH_WINDOW;
-        while !ready.is_file() {
-            if let Ok(Some(status)) = debugger.try_wait() {
-                let detail =
-                    fs::read_to_string(&error).unwrap_or_else(|_| format!("exit {status}"));
-                panic!("Windows sender debugger exited before attach: {detail}");
-            }
-            assert!(
-                Instant::now() < deadline,
-                "Windows sender debugger attach timed out"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
+        // Child does not reap on Drop. Own the debugger before checking
+        // readiness so launch failures and unwinding cannot strand it.
+        let mut debugger = Process(debugger);
+        wait_ready(&mut debugger, &ready, &error, ATTACH_WINDOW)
+            .unwrap_or_else(|error| panic!("Windows sender debugger attach failed: {error}"));
         Self {
             debugger: Some(debugger),
             release,
@@ -84,13 +76,13 @@ impl Pause {
     }
 
     fn finish(&mut self) -> io::Result<()> {
-        fs::write(&self.release, b"continue")?;
         let Some(mut debugger) = self.debugger.take() else {
             return Ok(());
         };
+        fs::write(&self.release, b"continue")?;
         let deadline = Instant::now() + WINDOW;
         loop {
-            if let Some(status) = debugger.try_wait()? {
+            if let Some(status) = debugger.0.try_wait()? {
                 if status.success() {
                     return Ok(());
                 }
@@ -99,8 +91,6 @@ impl Pause {
                 return Err(io::Error::other(detail));
             }
             if Instant::now() >= deadline {
-                let _ = debugger.kill();
-                let _ = debugger.wait();
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "Windows sender debugger did not detach",
@@ -115,4 +105,58 @@ impl Drop for Pause {
     fn drop(&mut self) {
         let _ = self.finish();
     }
+}
+
+fn wait_ready(
+    debugger: &mut Process,
+    ready: &Path,
+    error: &Path,
+    timeout: Duration,
+) -> io::Result<()> {
+    let deadline = Instant::now() + timeout;
+    while !ready.is_file() {
+        if let Some(status) = debugger.0.try_wait()? {
+            let detail = fs::read_to_string(error).unwrap_or_else(|_| format!("exit {status}"));
+            return Err(io::Error::other(detail));
+        }
+        if Instant::now() >= deadline {
+            // A test-owned debugger may already have attached to the sender.
+            // Kill and join it before reporting the failed barrier.
+            let _ = debugger.0.kill();
+            debugger.0.wait()?;
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Windows sender debugger attach timed out",
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[test]
+fn attach_timeout_joins_owned_helper() {
+    let root = tempfile::tempdir().unwrap();
+    let mut helper = Process(
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 60",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let result = wait_ready(
+        &mut helper,
+        &root.path().join("never-ready"),
+        &root.path().join("error"),
+        Duration::from_millis(100),
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert!(helper.0.try_wait().unwrap().is_some());
 }
