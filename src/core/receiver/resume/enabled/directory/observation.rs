@@ -1,5 +1,6 @@
 //! Bounded local directory payload observations; never network authority.
 
+use super::diagnose;
 use super::super::recovery_error;
 use crate::core::{
     manifest::{
@@ -202,24 +203,31 @@ pub(in crate::core::receiver) async fn observe(
     db: &Store,
     expected: ReceiveDirectoryExpectation,
 ) -> anyhow::Result<DirectoryCacheObservation> {
-    tokio::time::timeout(OBSERVATION_TIMEOUT, observe_inner(db, expected))
-        .await
-        .map_err(|_| recovery_error())?
-        .map_err(|_| recovery_error())
+    diagnose(
+        "observe_timeout",
+        tokio::time::timeout(OBSERVATION_TIMEOUT, observe_inner(db, expected))
+            .await
+            .map_err(|_| recovery_error()),
+    )?
+    .map_err(|_| recovery_error())
 }
 
 async fn observe_inner(
     db: &Store,
     expected: ReceiveDirectoryExpectation,
 ) -> anyhow::Result<DirectoryCacheObservation> {
-    let (collection, manifest) = approved_collection(db, expected).await?;
-    let local = db
-        .remote()
-        .local(HashAndFormat {
-            hash: Hash::from_bytes(expected.root_hash),
-            format: BlobFormat::HashSeq,
-        })
-        .await?;
+    let (collection, manifest) =
+        diagnose("observe_metadata", approved_collection(db, expected).await)?;
+    let local = diagnose(
+        "observe_root_ranges",
+        db.remote()
+            .local(HashAndFormat {
+                hash: Hash::from_bytes(expected.root_hash),
+                format: BlobFormat::HashSeq,
+            })
+            .await
+            .map_err(anyhow::Error::from),
+    )?;
     anyhow::ensure!(!local.is_complete() && local.children() == Some(expected.file_count + 2));
     let missing = local.missing();
     anyhow::ensure!(missing.ranges[0].is_empty() && missing.ranges[1].is_empty());
@@ -241,7 +249,10 @@ async fn observe_inner(
         let size = payloads
             .remove(name.as_str())
             .ok_or_else(|| anyhow::anyhow!("unapproved payload mapping"))?;
-        let (verified, raw_missing) = payload_observation(db, *hash, size).await?;
+        let (verified, raw_missing) = diagnose(
+            "observe_payload_ranges",
+            payload_observation(db, *hash, size).await,
+        )?;
         anyhow::ensure!(
             *requested == raw_missing.ranges[0],
             "inconsistent payload ranges"
