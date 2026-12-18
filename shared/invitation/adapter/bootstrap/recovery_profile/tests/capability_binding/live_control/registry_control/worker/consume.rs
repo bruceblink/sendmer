@@ -277,6 +277,12 @@ fn receive_and_resume(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, 
 #[test]
 #[ignore = "child-only independent honest directory receiver"]
 fn registry_directory_honest_receiver_process() {
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter("sendmer::core::receiver::resume::enabled::directory=warn")
+        .without_time()
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).unwrap();
     with_worker_receiver(receive_and_resume);
 }
 
