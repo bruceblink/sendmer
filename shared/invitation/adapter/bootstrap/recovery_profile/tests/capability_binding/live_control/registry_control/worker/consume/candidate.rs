@@ -7,6 +7,7 @@ use iroh_blobs::{BlobFormat, Hash, HashAndFormat, protocol::GetRequest, store::f
 use std::{fs, fs::File, net::SocketAddr};
 
 mod ranges;
+mod wire_requests;
 #[cfg(windows)]
 mod windows_pause;
 
@@ -97,16 +98,19 @@ fn candidate_sender_process() {
     let events = Arc::new(SenderEvents::default());
     // A finite initial pace leaves sufficient real data after the first
     // progress marker. The external pause, not the rate, causes the timeout.
+    let observer = ProviderRequestObserver::new();
     let mut sender = prepare_worker_sender_with_rate(
         &p,
         wire,
         root.join("directory"),
         Some(events.clone()),
         NonZeroU64::new(256 * 1024).unwrap(),
+        Some(observer.clone()),
     )
     .unwrap();
     sender.check_live().unwrap();
     wait_marker(&root, "first-settled");
+    wire_requests::write_snapshot(&root, "wire-first", &observer);
     wait_marker(&root, "cache-inspected");
     assert_original_unsettled(&p, &sender, &events);
     // The quiet boundary must finish before the peer can send its legal
@@ -116,6 +120,7 @@ fn candidate_sender_process() {
     sender.grant_once().unwrap();
     registry_used(&p, &sender.owner);
     wait_marker(&root, "second-settled");
+    wire_requests::write_snapshot(&root, "wire-second", &observer);
     assert_original_unsettled(&p, &sender, &events);
     let invalid = root.join("candidate-invalid-receipt").is_file();
     if invalid {
