@@ -46,7 +46,10 @@ fn parse(snapshot: &[u8]) -> Vec<Record> {
         let connection = connections
             .entry(record.generation)
             .or_insert(record.connection);
-        assert_eq!(*connection, record.connection, "changed connection identity");
+        assert_eq!(
+            *connection, record.connection,
+            "changed connection identity"
+        );
     }
     records
 }
