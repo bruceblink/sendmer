@@ -1,6 +1,6 @@
 # E13.2-D：Windows 测试夹具失败路径进程结算
 
-状态：候选实现，待验收。基线 c70183dfe8e30e25247d6214378d749d330f4241（PR #105，已验收）。
+状态：PR #106 已合并并完成研发验收。基线 c70183dfe8e30e25247d6214378d749d330f4241（PR #105，已验收）。
 
 ## 问题与范围
 
@@ -11,3 +11,9 @@ PR #105 的 Windows GNU Nightly 曾发生辅助调试器附加超时；同一候
 ## 验收
 
 全量候选常规 20/20、PAKE 4/4；独立 main 常规 8/8、PAKE 1/1。核对 Windows MSVC/GNU 实际执行附加超时回归及正负原生恢复测试。不得将进程回收修复等同于历史附加超时根因修复。后续再按阶段退出条件核对生产接入边界，不提前进入 E13.2-E。
+
+## 最终验收（2026-12-18）
+
+- 候选 9e731abcad3cae03b6e93c306a68cbc6f7805f49：[常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/50219970186)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/50219970214)。
+- 合并 main 3b1970199304547301450b151a34def28b0b15ba：[常规 8/8](https://github.com/bruceblink/sendmer/actions/runs/50227277366)、[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/50227277352)。九个变更文件 Blob SHA 与候选一致。
+- 候选 Windows GNU/MSVC stable 日志、main MSVC stable 日志确认新增回收测试与两项原生恢复测试执行成功。历史附加超时根因未确认。
