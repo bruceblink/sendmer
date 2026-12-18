@@ -7,9 +7,9 @@ use iroh_blobs::{BlobFormat, Hash, HashAndFormat, protocol::GetRequest, store::f
 use std::{fs, fs::File, net::SocketAddr};
 
 mod ranges;
-mod wire_requests;
 #[cfg(windows)]
 mod windows_pause;
+mod wire_requests;
 
 const MIN_PROGRESS: u64 = 512 * 1024;
 const SENDER_TEST: &str = concat!(module_path!(), "::candidate_sender_process");
