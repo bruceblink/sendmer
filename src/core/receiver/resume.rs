@@ -53,9 +53,10 @@ impl RecoveryAttempt {
         {
             let proof =
                 DirectoryProof::capture(lease.entry_dir().to_path_buf(), &context.db, expected)
-                    .await
-                    .ok();
+                    .await;
+            let proof = enabled::directory::diagnose("capture", proof).ok();
             let result = super::cleanup::cleanup_failed_receive_strict(context, terminal).await;
+            let result = enabled::directory::diagnose("strict_cleanup", result);
             if result.is_ok()
                 && let Some(proof) = proof
             {
