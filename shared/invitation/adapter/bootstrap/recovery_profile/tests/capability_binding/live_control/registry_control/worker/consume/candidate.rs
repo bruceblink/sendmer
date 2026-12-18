@@ -140,6 +140,7 @@ fn candidate_sender_process() {
     sender.wire.boundary().unwrap();
     mark(&root, "settled");
     drop(sender);
+    wire_requests::write_snapshot(&root, "wire-final", &observer);
     assert_eq!(p.transport.usage(), (0, 0));
     assert_eq!(p.transport.shares(), 0);
     assert_eq!(
