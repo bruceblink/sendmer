@@ -8,6 +8,7 @@ use crate::{
 };
 
 use std::sync::atomic::AtomicU64;
+use tracing::instrument::WithSubscriber;
 
 const STALL_AFTER: u64 = 1024 * 1024;
 
@@ -171,6 +172,13 @@ impl Fixture {
     }
 
     async fn capture(&self) -> DirectoryRecoveryEvidence {
+        // Scope tracing to this future, not the parallel test process.
+        let subscriber = tracing_subscriber::fmt()
+            .with_env_filter("sendmer::core::receiver::resume::enabled::directory=warn")
+            .without_time()
+            .with_ansi(false)
+            .with_test_writer()
+            .finish();
         let (result, evidence) = tokio::time::timeout(
             WINDOW,
             receive_expected_directory_recoverable(
@@ -179,7 +187,8 @@ impl Fixture {
                 self.expected,
                 Some(self.events.clone()),
                 None,
-            ),
+            )
+            .with_subscriber(subscriber),
         )
         .await
         .unwrap();
