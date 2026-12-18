@@ -1,6 +1,6 @@
 # E13.2-D：实际 CandidateWorker 解码请求序列复验
 
-状态：候选实现，待完整 CI 验收。基线 main ef954ccd2880c8a61ce9401b992aea13ff2f9183（PR #104）。
+状态：PR #105 已合并并完成候选与独立 main 验收。基线 main ef954ccd2880c8a61ce9401b992aea13ff2f9183（PR #104）。
 
 ## 证据边界
 
@@ -15,3 +15,9 @@
 ## 验收要求
 
 完整候选测试 20/20、PAKE 4/4；Rebase 合并以后独立 main 测试 8/8、PAKE 1/1。CI 通过前不得标记本切片完成，不进入 E13.2-E。
+
+## 最终验收（2026-12-18）
+
+- 候选提交 95efc0ec08ba438d8375a004033644949344bafb；[常规 CI 20/20](https://github.com/bruceblink/sendmer/actions/runs/50194239772)，[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/50194239768)。首次 Windows GNU Nightly 辅助调试器附加超时；原提交[失败作业重跑](https://github.com/bruceblink/sendmer/actions/runs/50194239772/job/154879580046)两项原生恢复测试实际通过。超时根因尚未确认。
+- Rebase 合并提交 c70183dfe8e30e25247d6214378d749d330f4241；八个变更文件的 Blob SHA 与候选一致。[独立 main 常规 CI 8/8](https://github.com/bruceblink/sendmer/actions/runs/50218970246)，[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/50218970343)。
+- 当前证明为解码请求的 Debug 表示与独立缺失范围的一致性，不是原始帧字节。保留生产目录恢复禁用及阶段边界。
