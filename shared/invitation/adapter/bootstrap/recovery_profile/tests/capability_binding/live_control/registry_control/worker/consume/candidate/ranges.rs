@@ -78,6 +78,7 @@ fn projected(request: &GetRequest, links: &HashSeq) -> Vec<String> {
 pub(super) struct ResumeRanges {
     before: Vec<String>,
     expected: Vec<String>,
+    wire: wire_requests::ExpectedRequests,
 }
 
 impl ResumeRanges {
@@ -111,7 +112,12 @@ impl ResumeRanges {
         expected.extend(resumed);
         // Both first Core cleanup and independent cache inspection precede
         // grant-ready. The sender is live but cannot yet receive resume.
-        Self { before, expected }
+        let wire = wire_requests::ExpectedRequests::new(&links, missing);
+        Self {
+            before,
+            expected,
+            wire,
+        }
     }
 
     pub(super) fn assert_after(&self, root: &Path) {
@@ -125,6 +131,7 @@ impl ResumeRanges {
             "resumed BAO export sequence differs"
         );
         eprintln!("directory candidate actual resumed BAO exports match cache missing ranges");
+        self.wire.assert_after(root);
     }
 }
 
