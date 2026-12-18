@@ -2,9 +2,9 @@
 use super::*;
 use crate::invitation::control::recovery_candidate::CandidateWorker;
 use sendmer::{
-    AddrInfoOptions, AppHandle, EventEmitter, ReceiveCacheOptions, ReceiveDirectoryExpectation,
-    ReceiveOptions, RelayModeOption, SendOptions, TransferEventData, TransferEventEnvelope,
-    TransferPhase,
+    AddrInfoOptions, AppHandle, EventEmitter, ProviderRequestObserver, ReceiveCacheOptions,
+    ReceiveDirectoryExpectation, ReceiveOptions, RelayModeOption, SendOptions, TransferEventData,
+    TransferEventEnvelope, TransferPhase,
 };
 use std::{
     io::{Read, Write},
@@ -62,7 +62,14 @@ fn prepare_worker_sender<'a>(
     path: PathBuf,
     events: AppHandle,
 ) -> Result<WorkerLive<'a>, ControlError> {
-    prepare_worker_sender_with_rate(p, wire, path, events, NonZeroU64::new(64 * 1024).unwrap())
+    prepare_worker_sender_with_rate(
+        p,
+        wire,
+        path,
+        events,
+        NonZeroU64::new(64 * 1024).unwrap(),
+        None,
+    )
 }
 
 fn prepare_worker_sender_with_rate<'a>(
@@ -71,6 +78,7 @@ fn prepare_worker_sender_with_rate<'a>(
     path: PathBuf,
     events: AppHandle,
     rate: NonZeroU64,
+    provider_request_observer: Option<ProviderRequestObserver>,
 ) -> Result<WorkerLive<'a>, ControlError> {
     let (auth, mut owner) = authenticate_registered_session(p, &mut wire)?;
     let options = SendOptions {
@@ -81,6 +89,7 @@ fn prepare_worker_sender_with_rate<'a>(
         max_import_memory_bytes: NonZeroU64::new((PAYLOAD * 2) as u64),
         max_upload_rate_bytes_per_sec: Some(rate),
         max_files: NonZeroU64::new(2),
+        provider_request_observer,
         ..Default::default()
     };
     let (worker, summary) =
