@@ -206,11 +206,49 @@ pub async fn resume_expected_directory(
 #[cfg(test)]
 mod diagnostic_tests {
     use super::*;
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct TraceBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for TraceBuffer {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
 
     #[test]
     fn diagnostic_preserves_original_result() {
         assert_eq!(diagnose("capture", Ok(7)).unwrap(), 7);
         let error = diagnose::<()>("capture", Err(anyhow::anyhow!("original error"))).unwrap_err();
         assert_eq!(error.to_string(), "original error");
+    }
+
+    #[test]
+    fn diagnostic_emits_static_stage_without_error_payload() {
+        let buffer = TraceBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let secret = "synthetic-private-path-and-ticket";
+            let error = diagnose::<()>("reopen_store", Err(anyhow::anyhow!(secret))).unwrap_err();
+            assert_eq!(error.to_string(), secret);
+            assert_eq!(diagnose("capture", Ok(7)).unwrap(), 7);
+        });
+        let log = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("directory recovery evidence stage failed"));
+        assert!(log.contains("reopen_store"));
+        assert!(!log.contains("synthetic-private-path-and-ticket"));
+        assert!(!log.contains("capture"));
     }
 }
