@@ -1,6 +1,6 @@
 # E13.2-D：结构化解码 GET 证据与最终结算快照
 
-状态：候选实现，待验收。基线 main 3b1970199304547301450b151a34def28b0b15ba（PR #106）。
+状态：PR #107 已合并并完成研发验收。基线 main 3b1970199304547301450b151a34def28b0b15ba（PR #106）。
 
 ## 范围
 
@@ -13,3 +13,8 @@
 ## 门禁
 
 全量候选常规 20/20、PAKE 4/4；Rebase 后独立 main 常规 8/8、PAKE 1/1。核对实际 POSIX/Windows 正负收据恢复执行。保持生产目录网络恢复禁用，不进入 E13.2-E。
+
+## 最终验收（2026-12-18）
+
+- 候选 dce0dd71d91faf89e7fec493008d19c331541ecf：[常规 20/20](https://github.com/bruceblink/sendmer/actions/runs/50233654060)、[PAKE 4/4](https://github.com/bruceblink/sendmer/actions/runs/50233653984)。首次 Windows MSVC beta 两个原有 root 恢复夹具未取得凭证，日志含 iroh-blobs poisoned storage panic；[原提交失败作业复跑](https://github.com/bruceblink/sendmer/actions/runs/50233654060/job/154948192587)通过。根因未确认。
+- Rebase main df7769e9f98a8959074df96ed5788aeef0660754，五个变更文件 Blob SHA 一致；[独立 main 8/8](https://github.com/bruceblink/sendmer/actions/runs/50240062924)、[PAKE 1/1](https://github.com/bruceblink/sendmer/actions/runs/50240062939)。
