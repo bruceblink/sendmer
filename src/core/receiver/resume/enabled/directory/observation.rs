@@ -1,7 +1,7 @@
 //! Bounded local directory payload observations; never network authority.
 
-use super::diagnose;
 use super::super::recovery_error;
+use super::diagnose;
 use crate::core::{
     manifest::{
         MANIFEST_COLLECTION_NAME, MAX_MANIFEST_BYTES, MAX_MANIFEST_ENTRIES, TransferManifest,
