@@ -10,8 +10,13 @@ pub(super) fn write_snapshot(root: &Path, name: &str, observer: &ProviderRequest
     for record in observer.snapshot() {
         writeln!(
             out,
-            "{}\t{}\t{:?}",
-            record.connection_id, record.request_id, record.request
+            "{}\t{}\t{}\t{:?}",
+            record.connection_id,
+            record
+                .connection_generation
+                .expect("observed connection start"),
+            record.request_id,
+            record.request
         )
         .unwrap();
     }
@@ -22,6 +27,7 @@ pub(super) fn write_snapshot(root: &Path, name: &str, observer: &ProviderRequest
 #[derive(Debug, PartialEq, Eq)]
 struct Record {
     connection: u64,
+    generation: u64,
     request: u64,
     decoded: String,
 }
@@ -31,17 +37,19 @@ fn parse(snapshot: &str) -> Vec<Record> {
     snapshot
         .lines()
         .map(|line| {
-            let mut fields = line.splitn(3, '\t');
+            let mut fields = line.splitn(4, '\t');
             let connection = fields.next().unwrap().parse::<u64>().unwrap();
+            let generation = fields.next().unwrap().parse::<u64>().unwrap();
             let request = fields.next().unwrap().parse::<u64>().unwrap();
             let decoded = fields.next().expect("decoded GET").to_owned();
             assert!(!decoded.is_empty(), "empty decoded GET");
             assert!(
-                identities.insert((connection, request)),
+                identities.insert((generation, request)),
                 "duplicate provider request identity"
             );
             Record {
                 connection,
+                generation,
                 request,
                 decoded,
             }
@@ -106,8 +114,8 @@ impl ExpectedRequests {
         assert!(
             resumed
                 .iter()
-                .all(|item| first.iter().all(|old| old.connection != item.connection)),
-            "resumed GET reused an original Core connection"
+                .all(|item| first.iter().all(|old| old.generation != item.generation)),
+            "resumed GET reused an original Core connection generation"
         );
     }
 }
@@ -115,11 +123,19 @@ impl ExpectedRequests {
 #[test]
 #[should_panic(expected = "duplicate provider request identity")]
 fn duplicate_identity_is_rejected() {
-    parse("1\t2\tfirst\n1\t2\tsecond");
+    parse("1\t1\t2\tfirst\n1\t1\t2\tsecond");
 }
 
 #[test]
 #[should_panic(expected = "decoded GET")]
 fn missing_request_is_rejected() {
-    parse("1\t2");
+    parse("1\t1\t2");
+}
+
+#[test]
+fn recycled_raw_ids_are_distinguished_by_connection_generation() {
+    let records = parse("1\t1\t2\tfirst\n1\t2\t2\tsecond");
+    assert_eq!(records[0].connection, records[1].connection);
+    assert_eq!(records[0].request, records[1].request);
+    assert_ne!(records[0].generation, records[1].generation);
 }
