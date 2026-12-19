@@ -22,7 +22,7 @@
 1. 根 `Cargo.toml`、根 `Cargo.lock`、`adapters/invitation/Cargo.lock` 与 `tests/pake-prototype/Cargo.lock` 的 sendmer 版本；只修改本次明确需要的依赖。
 2. `README.md`、`README_ZH.md`、`CHANGELOG.md`、`docs/RELEASE_NOTES_VX.Y.Z.md`、`docs/DEPLOYMENT.md` 与主线计划。README 的脚本和 Cargo 示例统一固定候选版本，并明确标为尚未发布的候选；不得把未验证能力写为已交付。发布事实以公开 Release 为准。
 3. Changelog 中本次范围进入明确标记待发布的版本节；其余仍留在 Unreleased。发行说明包含 Added/Changed/Fixed/Security/兼容性、验证范围和已知限制；没有变更的分类可省略。正式发布后通过独立文档提交更新状态及实际日期、证据链接；不为此移动 Tag。候选 Tag 上的文档应明确其安装命令以对应公开不可变 Release 已存在为使用前提。
-4. 正式与演练的五目标矩阵、安装器和资产命名一致。检查依赖、代码大小、workflow、release-version、release-assets、release-notes、release-rehearsal、最小/默认/全功能、API、原生 smoke 和适用专项。
+4. 正式与演练的四目标矩阵、安装器和资产命名一致。未来 Release 固定使用 Linux x86_64 musl (`x86_64-unknown-linux-musl`)、Linux ARM64 musl (`aarch64-unknown-linux-musl`)、macOS ARM64 (`aarch64-apple-darwin`) 和 Windows x86_64 MSVC (`x86_64-pc-windows-msvc`)。v0.14.1 的既有资产仍按其实际五目标发行记录核验，不重写或重发。检查依赖、代码大小、workflow、release-version、release-assets、release-notes、release-rehearsal、最小/默认/全功能、API、原生 smoke 和适用专项。
 5. 检查计划的阶段退出、未解决缺陷、兼容边界、授权。没有新版本范围或尚有阻塞时停止版本准备。只读核对远端 Tag、Release（含 Draft）及 registry 不存在冲突。
 
 ## 3. 正式 Tag 前的强制门禁
@@ -31,9 +31,9 @@
 
 在最终 main SHA 上必须取得以下四项独立、实际成功的证据：
 
-- `ci.yml`：在准确 main 上显式 workflow_dispatch，全量常规 20 个作业成功。日常 push 的 8 个作业不能替代全量发行门禁。
+- `ci.yml`：在准确 main 上显式 workflow_dispatch，全量常规 17 个作业成功。日常 push 的 8 个作业不能替代全量发行门禁。
 - `pake-prototype.yml`：在同一准确 main 上显式 workflow_dispatch，全量 PAKE 4 个作业成功，包含独立工作区、密码向量、MSRV、Core 组合及原生终端。日常 Linux 单作业不能替代。
-- `release-rehearsal.yml`：在 main 上手动 dispatch；准确 SHA、未发布版本、五目标构建与资产/本地临时信任验收、crate publish dry-run、最终汇总均成功。临时信任不等于正式 Sigstore 证书。
+- `release-rehearsal.yml`：在 main 上手动 dispatch；准确 SHA、未发布版本、四目标构建与资产/本地临时信任验收、crate publish dry-run、最终汇总均成功。临时信任不等于正式 Sigstore 证书。
 - `release-preflight.yml`：可信 main 上的配置预检实际成功。确认 immutable releases 与所需凭证存在；不得把 token 存在解释为 registry 发布权限已验证。
 
 版本准备修改 Cargo.toml 与锁文件，不能通过纯文档路径过滤跳过 CI。需要手动触发全量 CI、只读演练及预检时，先确认 main 未移动：
@@ -113,7 +113,7 @@ done
         all(.jobs[]; .status == "completed" and .conclusion == "success")
       ' >/dev/null
   }
-  verify_full_jobs "$CI_RUN" 20
+  verify_full_jobs "$CI_RUN" 17
   verify_full_jobs "$PAKE_RUN" 4
 
   remote_tag="$(git ls-remote --tags origin "refs/tags/$VERSION")"
@@ -141,8 +141,8 @@ done
 `git verify-tag "$VERSION"`。Git Tag 签名和二进制 Sigstore 签名是不同信任边界。
 
 当前正式 `release.yml` 在 Tag push 后再次执行 Quality Gate，解析 Tag、校验 Cargo 版本，
-然后创建匹配 commit 的 Draft、构建五目标、生成/核验归档 SHA-256、SPDX SBOM、
-归档及 SBOM 的 Sigstore 签名、GitHub SLSA provenance。所有五组信任资产齐全才发布不可变 Release；
+然后创建匹配 commit 的 Draft、构建四目标、生成/核验归档 SHA-256、SPDX SBOM、
+归档及 SBOM 的 Sigstore 签名、GitHub SLSA provenance。所有四组信任资产齐全才发布不可变 Release；
 随后执行 crates.io 发布。不能用事后 Quality Gate 代替第 3 节的事前门禁。
 本规范的正式 Tag 创建前检查由发布者执行并留证；现有工作流尚不自动限制拥有 Tag 写权限的主体创建 Tag。
 
@@ -151,7 +151,7 @@ done
 发行任务成功不等同独立验收成功。按 [部署与安装手册](DEPLOYMENT.md) 执行：
 
 - 核对远端 Tag 解引用 SHA、Release commit 标记、公开非 Draft 非预发布、immutable=true、发行工作流及 registry 版本。
-- 核对五个目标各六项资产，共 30 项；下载后核验 SHA-256、归档与 SBOM 签名、OIDC issuer、
+- 核对四个目标各六项资产，共 24 项；下载后核验 SHA-256、归档与 SBOM 签名、OIDC issuer、
   精确仓库/工作流/Tag 身份、SLSA provenance、BUILD-METADATA.txt 与实际二进制版本。独立保存证据。
 - 以目标原生环境运行固定版本安装器、`sendmer --version`、`sendmer --help` 及适用 smoke。
   无法实际执行的目标标记待验证；不可写为通过。
@@ -169,5 +169,5 @@ Tag 后、公开发布前失败：保留该 Tag 和 Draft，核查同一 SHA、�
 遗留 v0.14.0 Draft 和历史 Tag 不作为自动恢复对象。
 
 每次发布留证：版本、批准者/发布者、准备 PR、候选/最终 main SHA 与 Tree、四项 Tag 前 CI 链接、
-Tag SHA、发行 workflow、Release URL/immutable、五目标资产摘要与签名/attestation 核验、
+Tag SHA、发行 workflow、Release URL/immutable、四目标资产摘要与签名/attestation 核验、
 registry 回读、原生安装 smoke、镜像（如有）、未验证项与结论。

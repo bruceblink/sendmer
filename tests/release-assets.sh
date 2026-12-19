@@ -64,7 +64,6 @@ x86_64-unknown-linux-musl|tar.gz
 aarch64-unknown-linux-musl|tar.gz
 aarch64-apple-darwin|tar.gz
 x86_64-pc-windows-msvc|zip
-x86_64-pc-windows-gnu|zip
 MATRIX
 }
 
@@ -76,10 +75,13 @@ validate_workflow_matrix() {
     x86_64-unknown-linux-musl \
     aarch64-unknown-linux-musl \
     aarch64-apple-darwin \
-    x86_64-pc-windows-msvc \
-    x86_64-pc-windows-gnu; do
+    x86_64-pc-windows-msvc; do
     grep -Fq "target: $target" .github/workflows/release.yml
   done
+  if grep -Fq 'x86_64-pc-windows-gnu' .github/workflows/{release,release-rehearsal}.yml; then
+    echo "future release matrices must not include a Windows GNU target" >&2
+    return 1
+  fi
   grep -Fq 'native release binary version smoke' .github/workflows/ci.yml
   # Feature-split releases must ship the full CLI on every native and cross target.
   if grep -Fq 'persistent-recovery = [' Cargo.toml; then
@@ -278,7 +280,7 @@ validate_immutable_release_contract() {
     return 1
   fi
   grep -Fq 'Existing release asset has a different digest' .github/workflows/release.yml
-  grep -Fq 'All five target groups and trust assets are present.' .github/workflows/release.yml
+  grep -Fq 'All four target groups and trust assets are present.' .github/workflows/release.yml
   grep -Fq '.immutable' .github/workflows/release.yml
   if grep -Fq -- '--clobber' .github/workflows/release.yml; then
     echo 'release uploads must not use --clobber' >&2

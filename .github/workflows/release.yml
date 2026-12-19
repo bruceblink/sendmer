@@ -308,10 +308,6 @@ jobs:
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          # Keep the GNU Windows binary available for environments that do not
-          # ship the MSVC runtime; the installer continues to select MSVC.
-          - os: windows-latest
-            target: x86_64-pc-windows-gnu
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -605,8 +601,7 @@ jobs:
             x86_64-unknown-linux-musl \
             aarch64-unknown-linux-musl \
             aarch64-apple-darwin \
-            x86_64-pc-windows-msvc \
-            x86_64-pc-windows-gnu; do
+            x86_64-pc-windows-msvc; do
             if [[ "$target" == *windows* ]]; then
               archive="sendmer-${RELEASE_VERSION}-${target}.zip"
             else
@@ -621,7 +616,7 @@ jobs:
               fi
             done
           done
-          echo "All five target groups and trust assets are present."
+          echo "All four target groups and trust assets are present."
 
       - name: Publish draft release and require immutability
         env:

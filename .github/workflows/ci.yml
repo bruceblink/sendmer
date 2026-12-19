@@ -134,10 +134,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Daily stable: one native target per OS. Full retains the old 5x3 matrix.
-        # Keep the pinned nightly until a current nightly passes all five targets.
+        # Daily stable: one native target per OS. Full covers four targets across three channels.
+        # Keep the pinned nightly until a current nightly passes all four targets.
         target: >-
-          ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"ubuntu-24.04-arm","toolchain":"aarch64-unknown-linux-gnu","name":"Linux ARM64 GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-gnu","name":"Windows GNU"}]' || '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"}]') }}
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"ubuntu-24.04-arm","toolchain":"aarch64-unknown-linux-gnu","name":"Linux ARM64 GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"}]' || '[{"os":"ubuntu-latest","toolchain":"x86_64-unknown-linux-gnu","name":"Linux GNU"},{"os":"macos-15","toolchain":"aarch64-apple-darwin","name":"macOS ARM64"},{"os":"windows-latest","toolchain":"x86_64-pc-windows-msvc","name":"Windows MSVC"}]') }}
         channel: >-
           ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'ci/full-')))) && '["stable","beta","nightly"]' || '["stable"]') }}
     steps:
@@ -164,7 +164,7 @@ jobs:
             cargo test --locked --all-features --bin sendmer
           done
       - name: Repeat export cancellation cleanup on affected nightly platforms
-        if: matrix.channel == 'nightly' && (matrix.target.toolchain == 'aarch64-unknown-linux-gnu' || matrix.target.toolchain == 'x86_64-pc-windows-gnu')
+        if: matrix.channel == 'nightly' && (matrix.target.toolchain == 'aarch64-unknown-linux-gnu' || matrix.target.toolchain == 'x86_64-pc-windows-msvc')
         timeout-minutes: 5
         shell: bash
         run: |

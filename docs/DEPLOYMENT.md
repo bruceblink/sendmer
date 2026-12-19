@@ -10,13 +10,15 @@ sendmer 是 CLI 和 Rust 库，不需要独立中心控制服务、数据库或�
 只有固定版本对应公开、不可变 Release 且资产通过校验，才用于部署。
 本手册的当前版本命令与两个 README 一致；新版准备时同步版本和实际交付范围。
 
-正式归档目标：
+下列归档目标适用于 v0.14.1。后续发行使用四个目标，Windows 资产采用 x86_64 MSVC。见 [Release 发布规范](RELEASE.md)。
+
+v0.14.1 正式归档目标：
 
 - Linux x86_64：`x86_64-unknown-linux-musl`
 - Linux ARM64：`aarch64-unknown-linux-musl`
 - macOS Apple Silicon：`aarch64-apple-darwin`（原生 ARM64 shell；无 Intel/Rosetta x86_64 资产）
 - Windows x86_64 MSVC：`x86_64-pc-windows-msvc`
-- Windows x86_64 GNU：`x86_64-pc-windows-gnu`（从 Release 单独下载，按第 3 节核验后手工安装）
+- Windows x86_64 GNU：`x86_64-pc-windows-gnu`（从 v0.14.1 Release 单独下载，按第 3 节核验后手工安装）
 
 PowerShell 与 Git Bash/MSYS2/Cygwin 中的 shell 安装器均选择 Windows x86_64 MSVC 资产；shell 安装器需要 unzip，不提供 GNU target 选择。
 
