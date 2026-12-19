@@ -68,6 +68,8 @@
 - E13.2-D PR #98：POSIX 真实 CandidateWorker 目录超时、原签名 grant、缓存复验及收据结算已通过候选并合并，独立 main 验收通过，见 [88](docs/88-e132d-posix-candidate-worker-recovery.md)。
 - E13.2-D：PR #99 实际恢复后无效原签名收据拒绝与 Worker 取消结算已通过候选及独立 main 门禁，见 [89](docs/89-e132d-candidate-worker-invalid-recovery-receipt.md)。PR #100 POSIX 实际 CandidateWorker 恢复后的 BAO 导出范围已通过候选 20/20、PAKE 4/4 和独立 main 8/8、PAKE 1/1，见 [90](docs/90-e132d-candidate-worker-resume-bao-ranges.md)。PR #101 Windows 原生 CandidateWorker 超时恢复正向和无效收据测试已通过候选 20/20、PAKE 4/4 及独立 main 8/8、PAKE 1/1，见 [91](docs/91-e132d-windows-candidate-worker-recovery.md)。PR #105 实际 CandidateWorker 两轮解码 GetRequest 序列及连接代次复验已通过全量候选 20/20、PAKE 4/4 和独立 main 8/8、PAKE 1/1（Windows GNU Nightly 原提交失败作业重跑通过）。该证据不等于原始网络帧字节验证或生产目录恢复。 见 [93](docs/93-e132d-candidate-wire-sequence.md)。原始 Wire 帧字节及生产目录恢复仍待完成。
 
+- E13.2-D：PR #106 测试辅助进程失败路径回收、PR #107 结构化 GET 最终结算快照、PR #108 恢复凭证拒绝阶段及 PR #109 局部捕获与脱敏回归均通过全量候选及独立 main 验收。见 [94](docs/94-e132d-windows-fixture-cleanup.md)、[95](docs/95-e132d-typed-wire-evidence.md)、[96](docs/96-e132d-recovery-diagnostics.md)、[97](docs/97-e132d-core-diagnostic-regression.md)。
+
 - 修复 Windows 原生交互测试工具对含连字符六词口令的截断；完整口令提取回归通过，生产口令生成、输入、认证和授权不变。见 [59](docs/59-e132-directory-receiving-saving.md)。
 
 ### 工程与文档 / Engineering and documentation
