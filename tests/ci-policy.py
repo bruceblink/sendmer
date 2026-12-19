@@ -87,7 +87,6 @@ def main():
         "aarch64-unknown-linux-gnu": "ubuntu-24.04-arm",
         "aarch64-apple-darwin": "macos-15",
         "x86_64-pc-windows-msvc": "windows-latest",
-        "x86_64-pc-windows-gnu": "windows-latest",
     }
     assert {target["toolchain"]: target["os"] for target in targets} == full_targets
     assert {target["toolchain"]: target["os"] for target in daily_targets} == {
@@ -96,6 +95,7 @@ def main():
         )
     }
     assert all(target in targets for target in daily_targets)
+    assert "x86_64-pc-windows-gnu" not in ci
     assert channels == ["stable", "beta", "nightly"]
     assert daily_channels == ["stable"]
     assert {(item["os"], item["rust"]) for item in adapters} == {
@@ -105,8 +105,22 @@ def main():
     assert daily_adapters == [{"os": "ubuntu-latest", "rust": "stable"}]
     jobs = re.findall(r'(?m)^  ([a-z][a-z-]*):$', ci.split('jobs:\n', 1)[1])
     assert set(jobs) == {'workflow-lint', 'installer-test', 'lint', 'msrv', 'test', 'check-deps'}
-    assert len(targets) * len(channels) + len(jobs) - 1 + len(adapters) == 24
-    assert len(daily_targets) * len(daily_channels) + len(jobs) - 1 + len(daily_adapters) == 9
+    full_ordinary_jobs = len(targets) * len(channels) + len(jobs) - 1
+    daily_ordinary_jobs = len(daily_targets) * len(daily_channels) + len(jobs) - 1
+    assert full_ordinary_jobs == 17
+    assert daily_ordinary_jobs == 8
+    assert full_ordinary_jobs + len(adapters) == 21
+    assert daily_ordinary_jobs + len(daily_adapters) == 9
+
+    export_cancellation = re.search(
+        r"(?m)^      - name: Repeat export cancellation cleanup on affected nightly platforms\n"
+        r"        if: (?P<condition>[^\n]+)", ci,
+    )
+    assert export_cancellation
+    assert "matrix.channel == 'nightly'" in export_cancellation["condition"]
+    assert "aarch64-unknown-linux-gnu" in export_cancellation["condition"]
+    assert "x86_64-pc-windows-msvc" in export_cancellation["condition"]
+    assert "windows-gnu" not in export_cancellation["condition"]
 
     ordinary = trigger_paths(ci, "pull_request")
     independent = trigger_paths(pake, "pull_request")
@@ -170,11 +184,11 @@ def main():
         "gh workflow run pake-prototype.yml --ref main",
         'verify_run "$CI_RUN" ci.yml workflow_dispatch',
         'verify_run "$PAKE_RUN" pake-prototype.yml workflow_dispatch',
-        'verify_full_jobs "$CI_RUN" 20',
+        'verify_full_jobs "$CI_RUN" 17',
         'verify_full_jobs "$PAKE_RUN" 4',
     ):
         assert command in release_policy, f"Missing release acceptance: {command}"
-    print("CI policy: daily 8 ordinary + 1 applicable PAKE; full 20 + 4")
+    print("CI policy: daily 8 ordinary + 1 applicable PAKE; full 17 + 4")
     print("CI policy: trigger and full-only step contracts passed")
 
 

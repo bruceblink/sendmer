@@ -121,8 +121,6 @@ jobs:
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          - os: windows-latest
-            target: x86_64-pc-windows-gnu
     steps:
       - name: Checkout exact candidate
         uses: actions/checkout@v4
@@ -313,7 +311,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'Source %s: context=%s crate-dry-run=%s five-target-builds=%s\n' "$SOURCE" "$CONTEXT" "$CRATE" "$BUILDS" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Source %s: context=%s crate-dry-run=%s four-target-builds=%s\n' "$SOURCE" "$CONTEXT" "$CRATE" "$BUILDS" >> "$GITHUB_STEP_SUMMARY"
           test "$CONTEXT" = success
           test "$CRATE" = success
           test "$BUILDS" = success

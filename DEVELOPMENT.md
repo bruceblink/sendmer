@@ -128,7 +128,7 @@ python -B scripts/run-recovery-benchmark.py "$env:TEMP/sendmer-recovery-baseline
 ## CI 日常与全量验收
 
 普通相关源码 PR 和 main push 使用日常三平台 stable CI；适用独立邀请路径时另外运行 Linux stable PAKE。
-需要完整五平台、beta/nightly、MSRV 独立邀请、重复专项与 Release 二进制 smoke 时，使用 ci/full- 前缀 PR
+需要四目标全量 CI、beta/nightly、MSRV 独立邀请、重复专项与发布二进制检查时，使用 ci/full- 前缀 PR
 （相关路径命中）或在准确分支显式 dispatch。release/ 版本准备 PR 自动使用全量模式。
 正式 Tag 前必须在准确 main 上手动完成两项全量工作流，并核验真实作业日志和其余发布门禁。
 详细范围见 [工程验收规则](docs/plan/03-quality-and-release.md) 与 [Release 发布规范](docs/RELEASE.md)。
@@ -147,7 +147,7 @@ cargo test --locked --all-features --test cli recovery_ranges::persistent_receiv
 载荷与非载荷字节、元数据探测的独立计数及完整 blob 数。只输出数值和固定标签，不输出
 Ticket、hash、设备身份、文件路径或请求正文。
 本机回环不代表真实设备网络切换；provider 字节统计也不代表链路上的 QUIC 重传字节。
-全量验收的五目标 native stable CI 会重复执行并输出该记录；日常三平台 stable CI 已在全功能 CLI 回归中执行该测试，不单独重复。
+四个全量 stable 作业会单独执行该测试并输出记录。日常三平台 stable 作业在全功能 CLI 回归中执行一次。
 
 ## Windows 原生弱网验收
 
@@ -242,7 +242,7 @@ cargo check --locked --workspace --all-features --bins --examples
 cargo test --locked --workspace --all-features --bins --tests --examples
 ```
 
-只有版本准备 PR 完成审查和 Rebase，最终 main SHA 的适用 CI、五目标无上传演练、
+只有版本准备 PR 完成审查和 Rebase，最终 main SHA 的适用 CI、四目标无上传演练、
 crate dry-run 与 trusted-main 配置预检全部实际成功后，才可按 Release 规范创建正式 Tag。
 `scripts/rehearse-release.ps1` 是已有 Tag 的本地核验工具，不是正式 Tag 创建前的必经步骤。
 禁止为演练预先创建正式 Tag，禁止用跳过、历史成功或旧提交的结果替代当前验收。

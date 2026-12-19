@@ -18,7 +18,7 @@ COMMIT = "0" * 40
 VERSION = "v" + tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 TARGETS = {
     "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
-    "aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin", "x86_64-pc-windows-msvc",
 }
 
 
@@ -215,7 +215,7 @@ def archive_contract():
             checker.validator().validate_and_enrich(archive, checksum, sbom,
                                                    "bruceblink/sendmer", VERSION)
             reject(lambda: checker.inspect_archive(archive, VERSION, target, COMMIT))
-    print("five-target archive metadata, full attribution, checksum and SBOM negative cases passed")
+    print("four-target archive metadata, full attribution, checksum and SBOM negative cases passed")
 
 
 if __name__ == "__main__":

@@ -74,11 +74,11 @@
 
 ### 工程与文档 / Engineering and documentation
 
-- CI 分层优化候选：日常三平台 stable、适用 Linux PAKE，保留严格 lint/MSRV/feature 与关键原生网络、终端门禁；全量保留原 20+4 作业及重复专项、Release smoke。缩小触发范围，更新发布前准确 main 全量验收合同，见 [工程验收规则](docs/plan/03-quality-and-release.md)。
+- 日常 CI 保留 8 个常规作业及 1 个适用的 PAKE 作业。全量 CI 包含 17 个常规作业和 4 个 PAKE 作业。Windows CI 统一使用 MSVC，导出取消专项在 Windows MSVC nightly 重复执行。见 [工程验收规则](docs/plan/03-quality-and-release.md)。
 
 - 统一双语 README 功能 ToDo 与主线计划状态（已发布、已验收未发行、待完成）；保留阶段退出证据。
 - 统一双语安装说明、开发计划、部署核验与 Release 门禁；正式 Tag 只能在最终准备提交通过 CI 后创建。
-- 保留现有五目标发布演练、不可变 Release、Sigstore、SPDX SBOM 与 SLSA provenance。
+- 后续发行及演练使用四个目标。Windows 提供 x86_64 MSVC 资产。v0.14.1 已发布的 Windows GNU 资产仍可单独下载。见 [发布规范](docs/RELEASE.md)。
 
 [研发主线和阶段证据](docs/MAINLINE.md) · [与 v0.14.1 的当前开发差异](https://github.com/bruceblink/sendmer/compare/v0.14.1...main)
 
