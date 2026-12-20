@@ -12,9 +12,9 @@
 ## 记录状态
 
 本文记录第一项设计、已实现代码和当前验收状态。审查基线为
-`72190645c2f949d42ee39f793710c359bebe108f`。第一项代码已实现，Windows MSVC 根 workspace 全量测试已通过。
+`72190645c2f949d42ee39f793710c359bebe108f`。第一项代码已完成验收。
 本地验收使用 Windows Rust stable 1.100.1，host 为 `x86_64-pc-windows-msvc`。
-独立 workspace 的本地验收已通过。候选 GitHub CI 与合并后 `main` 验收尚未核实。
+PR #110 已合并到 `main` 提交 `cb272a03465915c01ec4fc8d31e669cdf4937501`。本机、候选 CI 和合并后 `main` 的完整验收结果见第 3 节。
 生产 profile 与帧格式评审待开始。目录恢复生产网络路径仍禁用。
 
 ## 1. 基线与主要风险
@@ -31,7 +31,7 @@
 
 各项按顺序实施。每项单独定义代码范围和验收结果。前一项未验收时，不把后一项写成已完成。
 
-1. **共享 `Offer` 编码与认证上下文（第一项，代码已实现，根回归进行中）**：把 profile 存入 `Offer` 的私有字段。生产 Legacy 和测试 RecoveryV1 共用固定字段编解码、精确 Offer 摘要、`Context` 生成、接收尝试与 pin 校验、发送方 hello 核对。只在测试构建提供 RecoveryV1；公开 Legacy 方法和 schema 2 行为不变。保留原断言和实际 PAKE 测试。详细设计和当前验收见第 3 节。
+1. **共享 `Offer` 编码与认证上下文（第一项，验收完成）**：把 profile 存入 `Offer` 的私有字段。生产 Legacy 和测试 RecoveryV1 共用固定字段编解码、精确 Offer 摘要、`Context` 生成、接收尝试与 pin 校验、发送方 hello 核对。只在测试构建提供 RecoveryV1；公开 Legacy 方法和 schema 2 行为不变。保留原断言和实际 PAKE 测试。详细设计和当前验收见第 3 节。
 2. **生产 profile 与帧格式评审（待开始）**：单独确定未来生产版本、帧 magic、Kind、兼容策略和失败行为。不得把测试 schema 3 或 `SMI4` 直接当作生产分配。验收使用独立固定向量，并明确旧端与新端如何拒绝不兼容输入；不开放运行路径。
 3. **可信本地选择与 Registry 绑定**：正式版本评审通过后，再把本地选定的 profile 传入邀请发布、接收和 Registry 状态。网络字段不能改变本地选择。验收覆盖 Legacy 默认路径、错误选择拒绝、撤销与到期后的拒绝，以及不发生重新协商。
 4. **真实认证会话中的能力交换**：在既有控制连接和真实 PAKE 确认后，按值保存双方能力声明与回复。签名输入绑定原 `Context`、实际 offer 摘要、双方身份、目录批准和已验证 Ticket。验收覆盖双方拒绝、记录替换、重放、跨尝试和旧单文件签名用途隔离；不改变旧单文件恢复编码。
@@ -103,7 +103,9 @@ cargo test --locked --workspace --all-features --bins --tests --examples
 - 独立邀请 workspace `cli-candidate`：7 项单元测试和 3 项集成测试通过，严格 Clippy 通过。
 - 独立 PAKE 原型：83 项测试通过，2 项按设计忽略，严格 Clippy 通过。
 - 根 workspace 格式检查、全功能 `cargo check`、全功能严格 Clippy 和无默认功能严格 Clippy 已通过。bootstrap 专项为根包 64 项通过、6 项按设计忽略，独立邀请包 26 项通过。
-- Windows MSVC 根 workspace 全量测试：567 项通过、0 项失败、12 项忽略。候选 GitHub CI 与合并后 `main` 验收尚未核实。
+- Windows MSVC 根 workspace 全量测试：567 项通过、0 项失败、12 项忽略。
+- 候选提交 `a020d6d6c6e2169337ef8ba9a644b7892515285f`：全量常规 CI 17/17、PAKE CI 4/4 通过，分别见[常规运行](https://github.com/bruceblink/sendmer/actions/runs/50580427243)和 [PAKE 运行](https://github.com/bruceblink/sendmer/actions/runs/50580427254)。
+- 合并提交 `cb272a03465915c01ec4fc8d31e669cdf4937501`：日常常规 CI 8/8、PAKE CI 1/1 通过，见[常规运行](https://github.com/bruceblink/sendmer/actions/runs/50581304675)和 [PAKE 运行](https://github.com/bruceblink/sendmer/actions/runs/50581304644)。对应配置预检中的配置作业通过，见[预检运行](https://github.com/bruceblink/sendmer/actions/runs/50581304672)。
 
 ## 4. 邀请 workspace 边界
 
