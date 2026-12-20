@@ -36,7 +36,7 @@ PR #110 已合并到 `main` 提交 `cb272a03465915c01ec4fc8d31e669cdf4937501`。
 3. **可信本地选择与 Registry 绑定**：正式版本评审通过后，再把本地选定的 profile 传入邀请发布、接收和 Registry 状态。网络字段不能改变本地选择。验收覆盖 Legacy 默认路径、错误选择拒绝、撤销与到期后的拒绝，以及不发生重新协商。
 4. **真实认证会话中的能力交换**：在既有控制连接和真实 PAKE 确认后，按值保存双方能力声明与回复。签名输入绑定原 `Context`、实际 offer 摘要、双方身份、目录批准和已验证 Ticket。验收覆盖双方拒绝、记录替换、重放、跨尝试和旧单文件签名用途隔离；不改变旧单文件恢复编码。
 5. **恢复许可与 Core 资源结算接入**：把已验收的目录 Core 失败证据、实际缺失范围、Registry 单次许可、原 Worker、provider 槽、严格资源结算和签名收据接入同一真实会话。验收覆盖成功、失败、取消、撤销、到期、第二次超时、无效收据和资源结算。能力声明本身不得生成恢复凭证或许可。
-6. **生产互通与退出验收**：只有前五项独立通过后，才评审是否开放生产目录恢复。验收覆盖旧端与新端组合、未知版本拒绝、真实控制帧截断或乱序、期限与撤销竞争和跨平台回归。第 5 节核实原始 GET 请求字节是否属于阶段验收范围。
+6. **生产互通与退出验收**：只有前五项独立通过后，才评审是否开放生产目录恢复。验收覆盖旧端与新端组合、未知版本拒绝、真实控制帧截断或乱序、期限与撤销竞争和跨平台回归。第 5 节记录原始 GET 编码字节的历史验收范围和现有证据边界。
 
 ## 3. 第一项实现与验收
 
@@ -113,11 +113,13 @@ cargo test --locked --workspace --all-features --bins --tests --examples
 
 变更共享源码后，检查两个独立 workspace 和根包。只通过适配器默认构建，不能证明根包及 Core 组合仍兼容。候选 schema 3 必须由测试构建隔离；不得依靠默认 feature 或独立 workspace 名称推断它不能进入发行构建。
 
-## 5. 原始 Wire 帧证据待核实
+## 5. 原始 GET 编码字节的历史验收范围
 
-[93](93-e132d-candidate-wire-sequence.md) 和 [95](95-e132d-typed-wire-evidence.md) 记录的是 provider 已解码的 `GetRequest` 值。两份记录尚缺 iroh QUIC 数据传输中的原始 GET 请求编码字节。邀请的 TCP 控制帧由独立测试验收。
+[62 号计划](62-e132c-exit-e132d-plan.md)第 3 节第 53–55 行要求使用真实 Provider 观察第二次请求的缺失范围，并验证签名篡改、重放、其他目录或会话、期限、拒绝、撤销及旧 provider 槽竞争。该范围定义了请求值和缺失范围的一致性，没有要求捕获 QUIC GET 编码字节。因此，原始 GET 编码字节不是该计划列出的 E13.2-D 退出条件。
 
-E13.2-D 的历史计划是否把原始 Wire 帧字节列为必要验收范围，仍待核实。在核对历史退出条件前，将该证据记为未决项；不把解码值改称原始帧证据，也不据此扩大第一项工作。若历史计划要求该证据，应另开切片，明确捕获边界、帧类型、长度、顺序和失败情形，再独立验收。
+现有测试提供真实请求的解码值。观察器在 iroh-blobs 解码 Wire 请求后记录完整 `GetRequest`，[92 号记录](92-e132d-wire-get-observer.md)第 10–11 行说明了观察点和记录内容。[93 号记录](93-e132d-candidate-wire-sequence.md)第 9–12 行核对真实请求的顺序、连接和缺失范围，并明确区分解码值与原始网络帧字节。[95 号记录](95-e132d-typed-wire-evidence.md)第 7–11 行说明测试把解码后的 `GetRequest` 放入 JSON 快照，再反序列化并比较完整值。实现见 [ProviderRequestObserver](../src/core/provider_observer.rs)、[恢复范围测试](../tests/cli/recovery_ranges.rs)和 [CandidateWorker 请求快照测试](../shared/invitation/adapter/bootstrap/recovery_profile/tests/capability_binding/live_control/registry_control/worker/consume/candidate/wire_requests.rs)。这些记录验证 Provider 收到的请求语义及其与独立缓存缺失范围的一致性。JSON 快照字节属于测试记录格式。
+
+独立证据缺口仍是 QUIC 数据传输中应用协议 GET 的编码字节。若后续需要这类证据，应另开切片，先定义捕获层、帧和负载边界、字段编码、请求顺序及截断和无效输入的预期结果，再用真实发送路径捕获并与独立向量核对。[90 号记录](90-e132d-candidate-worker-resume-bao-ranges.md)第 12 行也说明，BAO 导出范围不能证明完整序列化 GET 请求或原始帧编码。第 2 节第 6 项的控制帧截断与乱序验收针对邀请 TCP 控制帧，和 QUIC GET 编码属于不同证据范围。
 
 ## 6. 回退边界
 
