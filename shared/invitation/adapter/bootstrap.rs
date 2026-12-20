@@ -18,6 +18,8 @@ const FINGERPRINT_DOMAIN: &[u8] = b"sendmer/invitation-fingerprint/v1";
 const PROFILE: [u8; 5] = [0, 2, 0, 1, 1]; // offer schema, P256 suite, short-code mode
 #[cfg(test)]
 const RECOVERY_PROFILE: [u8; 5] = [0, 3, 0, 1, 1];
+#[cfg(test)]
+const PRODUCTION_PROFILE: [u8; 5] = [0, 4, 0, 1, 1];
 const MAX_TTL_MS: u64 = 1_800_000;
 pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2 + 37;
 pub const HELLO_BYTES: usize = 16 + 32 + 32;
@@ -27,6 +29,8 @@ enum OfferProfile {
     Legacy,
     #[cfg(test)]
     RecoveryV1,
+    #[cfg(test)]
+    ProductionV1,
 }
 
 impl OfferProfile {
@@ -35,6 +39,8 @@ impl OfferProfile {
             Self::Legacy => PROFILE,
             #[cfg(test)]
             Self::RecoveryV1 => RECOVERY_PROFILE,
+            #[cfg(test)]
+            Self::ProductionV1 => PRODUCTION_PROFILE,
         }
     }
 }
@@ -461,7 +467,53 @@ impl SenderAttempt<'_> {
 }
 
 #[cfg(test)]
+pub(crate) fn production_offer_for_test(now_ms: u64, ttl_ms: u64, port: u16) -> Offer {
+    const INVITATION_ID: [u8; 16] = [
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+        0x0f,
+    ];
+    let mut sender_entropy = [0x22; 48];
+    sender_entropy[..16].copy_from_slice(&INVITATION_ID);
+    let published = PublishedOffer::new_with_profile(
+        now_ms,
+        ttl_ms,
+        port,
+        OfferProfile::ProductionV1,
+        |output| {
+            output.copy_from_slice(&sender_entropy);
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    published.offer().clone()
+}
+
+#[cfg(test)]
+pub(crate) fn production_context_vector() -> (Offer, Context) {
+    const ATTEMPT_ID: [u8; 16] = [
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x46, 0x17, 0x98, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e,
+        0x1f,
+    ];
+    const EXPIRES_AT_MS: u64 = 0x0102_0304_0506_0708;
+    let now_ms = EXPIRES_AT_MS - 8;
+    let offer = production_offer_for_test(now_ms, 8, 0xd02e);
+    let mut receiver_entropy = [0x11; 48];
+    receiver_entropy[..16].copy_from_slice(&ATTEMPT_ID);
+    let receiver = offer
+        .begin_attempt_with(now_ms, |output| {
+            output.copy_from_slice(&receiver_entropy);
+            Ok(())
+        })
+        .unwrap();
+    (offer, receiver.context)
+}
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod recovery_profile;
+
+#[cfg(test)]
+mod production_profile;

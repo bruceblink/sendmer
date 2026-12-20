@@ -4,6 +4,11 @@ use crate::invitation::{password_scalar, start_receiver};
 const NOW: u64 = 1_790_000_000_000;
 const PASSWORD: &[u8] = b"synthetic test words";
 
+fn fixed_hex<const N: usize>(value: &str) -> [u8; N] {
+    assert_eq!(value.len(), N * 2);
+    std::array::from_fn(|index| u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).unwrap())
+}
+
 fn publish() -> PublishedOffer {
     PublishedOffer::new(NOW, 600_000, 53318).unwrap()
 }
@@ -232,4 +237,82 @@ fn canonical_offer_and_original_fingerprint_fixed_vectors() {
             13, 215, 224, 132, 240, 39, 226, 64, 11, 122, 222, 144, 93, 205
         ]
     );
+}
+
+#[test]
+fn production_profile_offer_and_context_match_independent_vectors() {
+    let expires_at_ms = 0x0102_0304_0506_0708;
+    let sender_now_ms = expires_at_ms - 8;
+    let (offer, receiver_context) = production_context_vector();
+    let expected_sender_id =
+        fixed_hex::<32>("a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0");
+    let expected_offer = fixed_hex::<128>(concat!(
+        "73656e646d65722f696e7669746174696f6e2d6f666665722f763100",
+        "0004000101000102030405460788090a0b0c0d0e0f",
+        "0102030405060708",
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "d02e",
+        "0001000106addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e"
+    ));
+    let expected_offer_digest =
+        fixed_hex::<32>("4300e31133a78c80ae625d685a9c6cc20239bb673bc4b9b7f6c394971af5ba9d");
+    let expected_fingerprint =
+        fixed_hex::<32>("fde725a1ca7deaf918edab2db0f1f9b26f017687f877e7daf13908dc68eb783c");
+
+    assert_eq!(offer.sender_id, expected_sender_id);
+    assert_eq!(offer.encode(), expected_offer);
+    assert_eq!(offer.digest(), expected_offer_digest);
+    assert_eq!(offer.fingerprint(), expected_fingerprint);
+    let parsed = Offer::parse_profile(OfferProfile::ProductionV1, &expected_offer).unwrap();
+    assert_eq!(&parsed, &offer);
+    let parsed_pinned = Offer::parse_pinned(
+        OfferProfile::ProductionV1,
+        &expected_offer,
+        &expected_fingerprint,
+        sender_now_ms,
+    )
+    .unwrap();
+    assert_eq!(&parsed_pinned, &offer);
+
+    let mut legacy_offer = offer;
+    legacy_offer.profile = OfferProfile::Legacy;
+    assert_eq!(legacy_offer.fingerprint(), expected_fingerprint);
+    assert!(Offer::parse(&expected_offer).is_err());
+    assert!(Offer::parse_profile(OfferProfile::RecoveryV1, &expected_offer).is_err());
+    assert!(Offer::parse_profile(OfferProfile::ProductionV1, &legacy_offer.encode()).is_err());
+    assert!(Offer::parse_profile(OfferProfile::ProductionV1, &expected_offer[..127]).is_err());
+    assert!(matches!(
+        Offer::parse_pinned(
+            OfferProfile::ProductionV1,
+            &expected_offer,
+            &[0; 32],
+            sender_now_ms,
+        ),
+        Err(Error::Identity)
+    ));
+    assert!(matches!(
+        Offer::parse_pinned(
+            OfferProfile::ProductionV1,
+            &expected_offer,
+            &expected_fingerprint,
+            expires_at_ms,
+        ),
+        Err(Error::Expired)
+    ));
+
+    let expected_context = fixed_hex::<171>(concat!(
+        "73656e646d65722f696e7669746174696f6e2d636f6e746578742f763100",
+        "0001000101",
+        "000102030405460788090a0b0c0d0e0f",
+        "101112131415461798191a1b1c1d1e1f",
+        "0102030405060708",
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "4300e31133a78c80ae625d685a9c6cc20239bb673bc4b9b7f6c394971af5ba9d"
+    ));
+    let expected_context_digest =
+        fixed_hex::<32>("72f5b693973c79869703c6209a3b31843f9163c43702523ac29fe3386727f556");
+    assert_eq!(receiver_context.bytes(), expected_context);
+    assert_eq!(receiver_context.envelope_digest, expected_offer_digest);
+    assert_eq!(sha256(&receiver_context.bytes()), expected_context_digest);
 }

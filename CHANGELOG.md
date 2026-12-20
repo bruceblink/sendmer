@@ -15,7 +15,8 @@
 - P13.1：独立内容导入及资源基准切片已验收。
 - A13.1-A/B：公告契约及隔离 Linux IPv4 multicast 适配器已验收；没有正式发现入口。
 - E13.2-A/B 完成目录邀请设计审查、TM1 目录摘要绑定、双端批准、目录交付及接收预检的研发验收；E13.2-C 目录接收与保存功能已完成研发验收，E13.2-D 目录传输取消与恢复进入首项验证。目录邀请未发行。
-- E13.2-D：PR #110 共享 `Offer` 编码与认证上下文已合并到 `main`。Windows MSVC 根 workspace 全量测试 567 项通过、0 项失败、12 项忽略；候选全量常规 CI 17/17、PAKE CI 4/4，以及合并后 `main` 日常常规 CI 8/8、PAKE CI 1/1 均通过。下一项是生产 profile 与帧格式评审，生产目录恢复仍禁用。提交与运行记录见 [98](docs/98-e132d-shared-bootstrap.md)。
+- E13.2-D：PR #110 共享 `Offer` 编码与认证上下文已合并到 `main`。该提交当时的 Windows MSVC 根 workspace 全量测试 567 项通过、0 项失败、12 项忽略；候选全量常规 CI 17/17、PAKE CI 4/4，以及合并后 `main` 日常常规 CI 8/8、PAKE CI 1/1 均通过。第 2 项生产 profile 与帧格式评审已另行完成本地验收，当前结果见 [99](docs/99-e132d-production-bootstrap-profile.md)。生产目录恢复仍禁用；PR #110 历史验收记录见 [98](docs/98-e132d-shared-bootstrap.md)。
+- E13.2-D：已冻结目录专用 schema 4、`SMI5` 帧表、兼容边界、阶段顺序和 v2 签名编码，见 [99](docs/99-e132d-production-bootstrap-profile.md)。本地 Windows MSVC stable 验收通过：根 workspace 579 passed、0 failed、12 ignored；独立 invitation workspace 三种配置、PAKE 原型及 Python/Rust 固定向量均通过。本切片未核验远端 CI；真实 Registry、Worker/provider 结算、Core 恢复和生产入口仍待后续实现。下一项是可信本地 profile 选择与 Registry 绑定。
 - 修复独立邀请工作区共享目录元数据测试缺少直接 `filetime` 开发依赖（[PR #63](https://github.com/bruceblink/sendmer/pull/63)）；候选与合并后主线常规 CI 均 20/20、PAKE 均 4/4。
 
 - E13.2-C：PR #65 已完成真实认证目录邀请的根/嵌套符号链接拒绝及资源计数回归；候选和独立 main CI 均通过。

@@ -304,3 +304,6 @@ fn capability_fixed_vectors_match_independent_ed25519() {
 
 mod negotiated;
 pub use negotiated::NegotiatedBinding;
+
+#[cfg(test)]
+mod production_v2;

@@ -32,6 +32,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wire::{Kind, Wire, io_error};
 
+pub(crate) fn fixed_header(magic: &[u8; 4], kind: u8, body_len: u32) -> [u8; 9] {
+    let mut header = [0; 9];
+    header[..4].copy_from_slice(magic);
+    header[4] = kind;
+    header[5..].copy_from_slice(&body_len.to_be_bytes());
+    header
+}
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SESSION: Duration = Duration::from_secs(1800);
 

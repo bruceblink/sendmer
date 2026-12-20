@@ -464,7 +464,16 @@ fn oversized_ticket_envelope_is_rejected_before_body_read() {
 mod pressure;
 
 #[test]
-fn recovery_profile_legacy_control_rejects_candidate_magic_on_both_roles() {
+fn production_smi3_rejects_smi4_magic_on_both_roles() {
+    production_smi3_rejects_candidate_magic_on_both_roles(b"SMI4");
+}
+
+#[test]
+fn production_smi3_rejects_smi5_magic_on_both_roles() {
+    production_smi3_rejects_candidate_magic_on_both_roles(b"SMI5");
+}
+
+fn production_smi3_rejects_candidate_magic_on_both_roles(magic: &[u8; 4]) {
     // Exact legacy header lengths and kinds; only the magic differs.
     // Do not send a body. Both real legacy roles must reject before KSF
     // acquisition and settle the original connection lease.
@@ -475,7 +484,7 @@ fn recovery_profile_legacy_control_rejects_candidate_magic_on_both_roles() {
         let worker = scope.spawn(|| accept(&published).authenticate());
         read_offer(&mut peer);
         let mut header = Kind::Hello.header();
-        header[..4].copy_from_slice(b"SMI4");
+        header[..4].copy_from_slice(magic);
         peer.write_all(&header).unwrap();
         assert!(matches!(worker.join().unwrap(), Err(ControlError::Frame)));
     });
@@ -489,9 +498,37 @@ fn recovery_profile_legacy_control_rejects_candidate_magic_on_both_roles() {
         let worker = scope.spawn(|| receiver.connect(address, &pin, published.short_code()));
         let (mut socket, _) = listener.accept().unwrap();
         let mut header = Kind::Offer.header();
-        header[..4].copy_from_slice(b"SMI4");
+        header[..4].copy_from_slice(magic);
         socket.write_all(&header).unwrap();
         assert!(matches!(worker.join().unwrap(), Err(ControlError::Frame)));
     });
+    assert_eq!(receiver.budget.usage(), (0, 0));
+}
+
+#[test]
+fn production_smi3_rejects_schema4_offer_before_ksf() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let receiver = ControlOwner::new().unwrap();
+    let now_ms = wall_ms().unwrap();
+    let offer =
+        crate::invitation::bootstrap::production_offer_for_test(now_ms, 60_000, address.port());
+    let pin = offer.fingerprint();
+    let code = ShortCode::generate().unwrap();
+
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| receiver.connect(address, &pin, &code));
+        let (mut socket, _) = listener.accept().unwrap();
+        let (legacy_kind, body) = (Kind::Offer.header(), offer.encode());
+        socket.write_all(&legacy_kind).unwrap();
+        socket.write_all(&body).unwrap();
+        assert!(matches!(
+            worker.join().unwrap(),
+            Err(ControlError::Admission(AdmissionError::Crypto(
+                Error::Offer
+            )))
+        ));
+    });
+
     assert_eq!(receiver.budget.usage(), (0, 0));
 }

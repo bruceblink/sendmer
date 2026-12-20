@@ -15,7 +15,7 @@
 `72190645c2f949d42ee39f793710c359bebe108f`。第一项代码已完成验收。
 本地验收使用 Windows Rust stable 1.100.1，host 为 `x86_64-pc-windows-msvc`。
 PR #110 已合并到 `main` 提交 `cb272a03465915c01ec4fc8d31e669cdf4937501`。本机、候选 CI 和合并后 `main` 的完整验收结果见第 3 节。
-生产 profile 与帧格式评审待开始。目录恢复生产网络路径仍禁用。
+生产 profile 与 SMI5 帧编码设计及固定向量已完成本地验收，详见 [99](99-e132d-production-bootstrap-profile.md)。该项没有验证真实 Registry、Worker、Provider 结算或 Core 恢复；本切片也未核验远端 CI。生产目录恢复路径仍禁用。
 
 ## 1. 基线与主要风险
 
@@ -32,8 +32,8 @@ PR #110 已合并到 `main` 提交 `cb272a03465915c01ec4fc8d31e669cdf4937501`。
 各项按顺序实施。每项单独定义代码范围和验收结果。前一项未验收时，不把后一项写成已完成。
 
 1. **共享 `Offer` 编码与认证上下文（第一项，验收完成）**：把 profile 存入 `Offer` 的私有字段。生产 Legacy 和测试 RecoveryV1 共用固定字段编解码、精确 Offer 摘要、`Context` 生成、接收尝试与 pin 校验、发送方 hello 核对。只在测试构建提供 RecoveryV1；公开 Legacy 方法和 schema 2 行为不变。保留原断言和实际 PAKE 测试。详细设计和当前验收见第 3 节。
-2. **生产 profile 与帧格式评审（待开始）**：单独确定未来生产版本、帧 magic、Kind、兼容策略和失败行为。不得把测试 schema 3 或 `SMI4` 直接当作生产分配。验收使用独立固定向量，并明确旧端与新端如何拒绝不兼容输入；不开放运行路径。
-3. **可信本地选择与 Registry 绑定**：正式版本评审通过后，再把本地选定的 profile 传入邀请发布、接收和 Registry 状态。网络字段不能改变本地选择。验收覆盖 Legacy 默认路径、错误选择拒绝、撤销与到期后的拒绝，以及不发生重新协商。
+2. **生产 profile 与帧格式评审（设计冻结，本地验收完成）**：[99](99-e132d-production-bootstrap-profile.md) 确定 schema 4、`SMI5`、Kind/长度表、严格阶段顺序、兼容拒绝和 v2 签名输入。候选 schema 3 与 `SMI4` 仍不是生产分配。本项通过独立向量、test-only 帧模型、邀请 workspace、PAKE 原型和根 workspace 本地验收；未验证真实 Registry、Worker/provider 结算或 Core 恢复，也未核验本切片远端 CI。
+3. **可信本地选择与 Registry 绑定（下一项）**：把本地选定的 profile 通过受控内部入口传入邀请发布、接收和 Registry publication/session 状态。网络字段不能改变本地选择；现有公开 Legacy 入口和实际 CLI 继续默认 schema 2/SMI3。该项暂不开放用户选择、目录恢复权限或 Core 恢复；SMI5 必须在未接入后续能力交换前拒绝交付和恢复授权。验收覆盖真实 Admission/Registry/ControlOwner 路径、错误选择拒绝、撤销与到期后的拒绝，以及不发生重新协商。
 4. **真实认证会话中的能力交换**：在既有控制连接和真实 PAKE 确认后，按值保存双方能力声明与回复。签名输入绑定原 `Context`、实际 offer 摘要、双方身份、目录批准和已验证 Ticket。验收覆盖双方拒绝、记录替换、重放、跨尝试和旧单文件签名用途隔离；不改变旧单文件恢复编码。
 5. **恢复许可与 Core 资源结算接入**：把已验收的目录 Core 失败证据、实际缺失范围、Registry 单次许可、原 Worker、provider 槽、严格资源结算和签名收据接入同一真实会话。验收覆盖成功、失败、取消、撤销、到期、第二次超时、无效收据和资源结算。能力声明本身不得生成恢复凭证或许可。
 6. **生产互通与退出验收**：只有前五项独立通过后，才评审是否开放生产目录恢复。验收覆盖旧端与新端组合、未知版本拒绝、真实控制帧截断或乱序、期限与撤销竞争和跨平台回归。第 5 节记录原始 GET 编码字节的历史验收范围和现有证据边界。
@@ -126,5 +126,13 @@ cargo test --locked --workspace --all-features --bins --tests --examples
 - 第一项代码只涉及共享 `Offer` profile 字段、固定编解码委托、候选构造/解析和对应测试。回退时只撤销该项代码与测试，不改 Legacy schema 2 字节、现有公开方法或此前已验收的 E13.2-D 记录。
 - 本项不分配生产 profile，不开放网络路径、监听器、CLI 选项、配置或目录恢复。后续每项都须按自己的验收边界实施。
 - 若本设计被否决，只调整本文和 `docs/MAINLINE.md` 当前执行位置。保留 70、71、72、97 及其他已验收历史记录。
+
+## 7. 第二项生产 profile 与控制帧验收
+
+- schema 4 与 `SMI5` Kind/长度、阶段顺序、v2 签名用途和兼容拒绝规则已按 [99 号设计](99-e132d-production-bootstrap-profile.md)冻结。候选 schema 3 与 `SMI4` 仍未分配为生产协议。
+- Windows Rust stable 1.100.1（`x86_64-pc-windows-msvc`）根 workspace fmt、全功能 check、strict Clippy、构建和全量测试通过；全量测试为 579 passed、0 failed、12 ignored。十项精确 bootstrap/control 专项通过；`invitation_design` 补验为 1 passed、0 failed、0 ignored。
+- 独立 invitation workspace 默认配置 129 passed、0 failed、0 ignored；`core-transfer` 为 173 passed、4 ignored；`cli-candidate` 库为 173 passed、4 ignored，CLI 单测 7 passed，集成测试 3 passed。三种配置 all-target check、test、strict Clippy 和 fmt 均通过。PAKE 原型为 83 passed、2 ignored，fmt 和 strict Clippy 通过。Python 固定向量 17/17 帧头与 Offer/Context/capability/negotiated v2 向量通过；257 文件代码规模检查通过。
+- 这是本机验收。本切片未核验远端 CI，也未运行跨平台生产接入验收。该项没有接入真实 SMI5 Registry/Worker/Provider/Core 路径，生产目录恢复仍禁用。
+- 下一项为可信本地 profile 选择与真实 Registry 绑定。验收需验证受控内部选择与现有 Legacy 默认行为，之后再实现真实会话能力交换及 Core 结算。
 
 [返回主线索引](MAINLINE.md)

@@ -3,6 +3,7 @@
 use super::{
     ControlError,
     budget::{Budget, Lease},
+    fixed_header,
 };
 use crate::invitation::bootstrap::{HELLO_BYTES, OFFER_BYTES};
 use std::io::{self, Read, Write};
@@ -61,11 +62,7 @@ impl Kind {
     }
 
     pub(super) fn header(self) -> [u8; HEADER_BYTES] {
-        let mut header = [0; HEADER_BYTES];
-        header[..4].copy_from_slice(MAGIC);
-        header[4] = self as u8;
-        header[5..].copy_from_slice(&(self.len() as u32).to_be_bytes());
-        header
+        fixed_header(MAGIC, self as u8, self.len() as u32)
     }
 }
 
