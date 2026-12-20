@@ -67,7 +67,7 @@ fn generated_offer_binds_fresh_attempt_and_real_pake() {
 fn strict_offer_lengths_profile_uuid_key_and_pin() {
     let publisher = publish();
     let offer = publisher.offer();
-    assert!(matches!(offer.profile, OfferProfile::Legacy));
+    assert_eq!(offer.profile, BootstrapProfile::Legacy);
     let encoded = offer.encode();
     let profile_start = OFFER_DOMAIN.len();
     assert_eq!(&encoded[profile_start..profile_start + 5], &[0, 2, 0, 1, 1]);
@@ -207,7 +207,7 @@ fn canonical_offer_and_original_fingerprint_fixed_vectors() {
         219, 153, 107, 144, 62,
     ];
     let offer = Offer::parse(&bytes).unwrap();
-    assert!(matches!(offer.profile, OfferProfile::Legacy));
+    assert_eq!(offer.profile, BootstrapProfile::Legacy);
     assert_eq!(offer.encode(), bytes);
     assert_eq!(
         offer.digest(),
@@ -260,30 +260,32 @@ fn production_profile_offer_and_context_match_independent_vectors() {
         fixed_hex::<32>("fde725a1ca7deaf918edab2db0f1f9b26f017687f877e7daf13908dc68eb783c");
 
     assert_eq!(offer.sender_id, expected_sender_id);
+    assert_eq!(offer.profile(), BootstrapProfile::DirectoryV1);
     assert_eq!(offer.encode(), expected_offer);
     assert_eq!(offer.digest(), expected_offer_digest);
     assert_eq!(offer.fingerprint(), expected_fingerprint);
-    let parsed = Offer::parse_profile(OfferProfile::ProductionV1, &expected_offer).unwrap();
+    let parsed = Offer::parse_profile(BootstrapProfile::DirectoryV1, &expected_offer).unwrap();
     assert_eq!(&parsed, &offer);
     let parsed_pinned = Offer::parse_pinned(
-        OfferProfile::ProductionV1,
+        BootstrapProfile::DirectoryV1,
         &expected_offer,
         &expected_fingerprint,
         sender_now_ms,
     )
     .unwrap();
     assert_eq!(&parsed_pinned, &offer);
+    assert_eq!(parsed_pinned.profile(), BootstrapProfile::DirectoryV1);
 
     let mut legacy_offer = offer;
-    legacy_offer.profile = OfferProfile::Legacy;
+    legacy_offer.profile = BootstrapProfile::Legacy;
     assert_eq!(legacy_offer.fingerprint(), expected_fingerprint);
     assert!(Offer::parse(&expected_offer).is_err());
-    assert!(Offer::parse_profile(OfferProfile::RecoveryV1, &expected_offer).is_err());
-    assert!(Offer::parse_profile(OfferProfile::ProductionV1, &legacy_offer.encode()).is_err());
-    assert!(Offer::parse_profile(OfferProfile::ProductionV1, &expected_offer[..127]).is_err());
+    assert!(Offer::parse_profile(BootstrapProfile::RecoveryV1, &expected_offer).is_err());
+    assert!(Offer::parse_profile(BootstrapProfile::DirectoryV1, &legacy_offer.encode()).is_err());
+    assert!(Offer::parse_profile(BootstrapProfile::DirectoryV1, &expected_offer[..127]).is_err());
     assert!(matches!(
         Offer::parse_pinned(
-            OfferProfile::ProductionV1,
+            BootstrapProfile::DirectoryV1,
             &expected_offer,
             &[0; 32],
             sender_now_ms,
@@ -292,7 +294,7 @@ fn production_profile_offer_and_context_match_independent_vectors() {
     ));
     assert!(matches!(
         Offer::parse_pinned(
-            OfferProfile::ProductionV1,
+            BootstrapProfile::DirectoryV1,
             &expected_offer,
             &expected_fingerprint,
             expires_at_ms,

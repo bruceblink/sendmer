@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 
 const MAGIC: &[u8; 4] = b"SMI4";
 
-type ExpectedProfile = OfferProfile;
+type ExpectedProfile = BootstrapProfile;
 
 // These values model a separate future profile; they are not accepted by
 // the production parser or wire. No network-driven fallback is permitted.
@@ -23,7 +23,7 @@ impl RecoveryOffer {
         pin: &[u8; 32],
         now_ms: u64,
     ) -> Result<Self, Error> {
-        if !matches!(expected, OfferProfile::RecoveryV1) {
+        if !matches!(expected, BootstrapProfile::RecoveryV1) {
             return Err(Error::Offer);
         }
         Ok(Self(Offer::parse_pinned(expected, bytes, pin, now_ms)?))
@@ -49,7 +49,7 @@ impl RecoveryPublisher {
             now_ms,
             ttl_ms,
             port,
-            OfferProfile::RecoveryV1,
+            BootstrapProfile::RecoveryV1,
             entropy::os_fill,
         )?;
         Ok(Self {

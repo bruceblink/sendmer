@@ -25,7 +25,7 @@ fn recovery_profile_strict_pin_version_and_legacy_isolation() {
     let p = published();
     let bytes = p.offer.encode();
     let mut legacy_offer = p.offer.0.clone();
-    legacy_offer.profile = OfferProfile::Legacy;
+    legacy_offer.profile = BootstrapProfile::Legacy;
     let legacy = legacy_offer.encode();
     let pin = p.offer.0.fingerprint();
     assert_eq!(bytes.len(), legacy.len());
@@ -92,7 +92,7 @@ fn recovery_profile_binds_exact_offer_and_rejects_legacy_hello() {
     assert_eq!(r.context.envelope_digest, p.offer.0.digest());
 
     let mut legacy_offer = p.offer.0.clone();
-    legacy_offer.profile = OfferProfile::Legacy;
+    legacy_offer.profile = BootstrapProfile::Legacy;
     assert_ne!(s.context.envelope_digest, legacy_offer.digest());
     assert_ne!(r.context.envelope_digest, legacy_offer.digest());
 
@@ -126,7 +126,7 @@ fn recovery_profile_actual_pake_rejects_context_substitution() {
     let r = receiver(&p);
     let s = p.bind(&r.hello(), NOW).unwrap();
     let mut legacy_offer = p.offer.0.clone();
-    legacy_offer.profile = OfferProfile::Legacy;
+    legacy_offer.profile = BootstrapProfile::Legacy;
     let legacy_context = Context {
         envelope_digest: legacy_offer.digest(),
         ..r.context

@@ -5,14 +5,18 @@ use super::{
     budget::{Budget, Lease},
     fixed_header,
 };
-use crate::invitation::bootstrap::{HELLO_BYTES, OFFER_BYTES};
+use crate::invitation::bootstrap::{BootstrapProfile, HELLO_BYTES, OFFER_BYTES};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const MAGIC: &[u8; 4] = b"SMI3";
+const LEGACY_MAGIC: &[u8; 4] = b"SMI3";
+#[cfg(test)]
+const DIRECTORY_MAGIC: &[u8; 4] = b"SMI5";
+#[cfg(test)]
+const RECOVERY_MAGIC: &[u8; 4] = b"SMI4";
 const HEADER_BYTES: usize = 9;
 const POLL: Duration = Duration::from_millis(10);
 pub(super) const AUTH_WINDOW: Duration = Duration::from_secs(30);
@@ -61,8 +65,40 @@ impl Kind {
         }
     }
 
+    const fn len_for_profile(self, profile: BootstrapProfile) -> Option<usize> {
+        match profile {
+            BootstrapProfile::Legacy => Some(self.len()),
+            #[cfg(test)]
+            BootstrapProfile::DirectoryV1 => match self {
+                Self::Summary => None,
+                #[cfg(feature = "invitation")]
+                Self::Receipt | Self::ResumeRequest | Self::ResumeGrant => None,
+                _ => Some(self.len()),
+            },
+            #[cfg(test)]
+            BootstrapProfile::RecoveryV1 => Some(self.len()),
+        }
+    }
+
+    pub(super) fn header_for_profile(
+        self,
+        profile: BootstrapProfile,
+    ) -> Option<[u8; HEADER_BYTES]> {
+        let magic = match profile {
+            BootstrapProfile::Legacy => LEGACY_MAGIC,
+            #[cfg(test)]
+            BootstrapProfile::DirectoryV1 => DIRECTORY_MAGIC,
+            #[cfg(test)]
+            BootstrapProfile::RecoveryV1 => RECOVERY_MAGIC,
+        };
+        let length = self.len_for_profile(profile)?;
+        Some(fixed_header(magic, self as u8, length as u32))
+    }
+
+    #[cfg(any(test, feature = "invitation"))]
     pub(super) fn header(self) -> [u8; HEADER_BYTES] {
-        fixed_header(MAGIC, self as u8, self.len() as u32)
+        self.header_for_profile(BootstrapProfile::Legacy)
+            .expect("every legacy kind has a fixed header")
     }
 }
 
@@ -86,6 +122,7 @@ pub(super) fn io_error(error: &io::Error) -> ControlError {
 
 pub(super) struct Wire<'a> {
     socket: TcpStream,
+    profile: BootstrapProfile,
     budget: &'a Budget,
     publication_stop: Option<&'a Arc<AtomicBool>>,
     absolute: Instant,
@@ -94,6 +131,7 @@ pub(super) struct Wire<'a> {
 }
 
 impl<'a> Wire<'a> {
+    #[cfg(test)]
     pub(super) fn new(
         socket: TcpStream,
         budget: &'a Budget,
@@ -101,6 +139,26 @@ impl<'a> Wire<'a> {
         lease: Lease<'a>,
         absolute: Instant,
         started: Instant,
+    ) -> Result<Self, ControlError> {
+        Self::new_for_profile(
+            socket,
+            budget,
+            publication_stop,
+            lease,
+            absolute,
+            started,
+            BootstrapProfile::Legacy,
+        )
+    }
+
+    pub(super) fn new_for_profile(
+        socket: TcpStream,
+        budget: &'a Budget,
+        publication_stop: Option<&'a Arc<AtomicBool>>,
+        lease: Lease<'a>,
+        absolute: Instant,
+        started: Instant,
+        profile: BootstrapProfile,
     ) -> Result<Self, ControlError> {
         socket.set_nonblocking(true).map_err(|e| io_error(&e))?;
         socket.set_nodelay(true).map_err(|e| io_error(&e))?;
@@ -111,6 +169,7 @@ impl<'a> Wire<'a> {
         );
         let wire = Self {
             socket,
+            profile,
             budget,
             publication_stop,
             absolute,
@@ -119,6 +178,14 @@ impl<'a> Wire<'a> {
         };
         wire.check()?;
         Ok(wire)
+    }
+
+    pub(super) const fn require_profile_delivery(&self) -> Result<(), ControlError> {
+        if self.profile.permits_legacy_resume() {
+            Ok(())
+        } else {
+            Err(ControlError::State)
+        }
     }
 
     #[cfg(feature = "invitation")]
@@ -212,12 +279,18 @@ impl<'a> Wire<'a> {
     }
 
     pub(super) fn read<const N: usize>(&mut self, kind: Kind) -> Result<[u8; N], ControlError> {
-        if N != kind.len() {
+        let expected_len = kind
+            .len_for_profile(self.profile)
+            .ok_or(ControlError::State)?;
+        if N != expected_len {
             return Err(ControlError::Frame);
         }
+        let expected_header = kind
+            .header_for_profile(self.profile)
+            .ok_or(ControlError::State)?;
         let mut header = [0; HEADER_BYTES];
         self.read_exact(&mut header)?;
-        if header != kind.header() {
+        if header != expected_header {
             return Err(ControlError::Frame);
         }
         let mut body = [0; N];
@@ -230,6 +303,7 @@ impl<'a> Wire<'a> {
         &mut self,
         allow_resume: bool,
     ) -> Result<DeliveryReply, ControlError> {
+        self.require_profile_delivery()?;
         let mut header = [0; HEADER_BYTES];
         self.read_exact(&mut header)?;
         let resume = if header == Kind::Receipt.header() {
@@ -255,12 +329,15 @@ impl<'a> Wire<'a> {
 
     #[cfg(feature = "invitation")]
     pub(super) fn read_envelope(&mut self) -> Result<Vec<u8>, ControlError> {
+        self.require_profile_delivery()?;
         use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         let mut header = [0; HEADER_BYTES];
         self.read_exact(&mut header)?;
         let len =
             u32::from_be_bytes(header[5..].try_into().map_err(|_| ControlError::Frame)?) as usize;
-        if &header[..4] != MAGIC || header[4] != 6 || !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&len)
+        if &header[..4] != LEGACY_MAGIC
+            || header[4] != 6
+            || !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&len)
         {
             return Err(ControlError::Frame);
         }
@@ -271,12 +348,13 @@ impl<'a> Wire<'a> {
 
     #[cfg(feature = "invitation")]
     pub(super) fn write_envelope(&mut self, body: &[u8]) -> Result<(), ControlError> {
+        self.require_profile_delivery()?;
         use crate::invitation::admission::consent::delivery::{MAX_ENVELOPE, MIN_ENVELOPE};
         if !(MIN_ENVELOPE..=MAX_ENVELOPE).contains(&body.len()) {
             return Err(ControlError::Frame);
         }
         let mut header = [0; HEADER_BYTES];
-        header[..4].copy_from_slice(MAGIC);
+        header[..4].copy_from_slice(LEGACY_MAGIC);
         header[4] = 6;
         header[5..].copy_from_slice(&(body.len() as u32).to_be_bytes());
         self.write_all(&header)?;
@@ -284,10 +362,17 @@ impl<'a> Wire<'a> {
     }
 
     pub(super) fn write(&mut self, kind: Kind, body: &[u8]) -> Result<(), ControlError> {
-        if body.len() != kind.len() {
+        let header = kind
+            .header_for_profile(self.profile)
+            .ok_or(ControlError::State)?;
+        if body.len()
+            != kind
+                .len_for_profile(self.profile)
+                .ok_or(ControlError::State)?
+        {
             return Err(ControlError::Frame);
         }
-        self.write_all(&kind.header())?;
+        self.write_all(&header)?;
         self.write_all(body)
     }
 

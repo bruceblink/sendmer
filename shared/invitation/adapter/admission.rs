@@ -4,7 +4,7 @@
 //! A KSF permit stays in the actual authentication state until settlement.
 use crate::invitation::{
     ApprovalTranscript, Context, Error, Sender, SenderPending,
-    bootstrap::{Offer, PublishedOffer, SenderAttempt},
+    bootstrap::{BootstrapProfile, Offer, PublishedOffer, SenderAttempt},
     lifecycle::{
         Authentication, DEFAULT_TTL, Error as LifecycleError,
         registry::{Error as RegistryError, Limits, Permit, Publication, Registry, Session},
@@ -46,6 +46,7 @@ impl From<RegistryError> for AdmissionError {
             RegistryError::Lifecycle(LifecycleError::UserRejected) => Self::Rejected,
             RegistryError::Lifecycle(LifecycleError::Used) => Self::Used,
             RegistryError::Closed => Self::Closed,
+            RegistryError::ProfileUnavailable => Self::State,
             _ => Self::State,
         }
     }
@@ -71,6 +72,15 @@ impl AdmissionOwner {
         port: u16,
         ttl_ms: u64,
     ) -> Result<PublishedInvitation<'_>, AdmissionError> {
+        self.publish_for_profile(port, ttl_ms, BootstrapProfile::Legacy)
+    }
+
+    pub(super) fn publish_for_profile(
+        &self,
+        port: u16,
+        ttl_ms: u64,
+        profile: BootstrapProfile,
+    ) -> Result<PublishedInvitation<'_>, AdmissionError> {
         let start = Instant::now();
         let wall_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -78,9 +88,10 @@ impl AdmissionOwner {
             .as_millis()
             .try_into()
             .map_err(|_| AdmissionError::State)?;
-        self.publish_at(port, ttl_ms, start, wall_ms)
+        self.publish_at_for_profile(port, ttl_ms, start, wall_ms, profile)
     }
 
+    #[cfg(test)]
     fn publish_at(
         &self,
         port: u16,
@@ -88,16 +99,28 @@ impl AdmissionOwner {
         start: Instant,
         wall_ms: u64,
     ) -> Result<PublishedInvitation<'_>, AdmissionError> {
-        let offer = PublishedOffer::new(wall_ms, ttl_ms, port)?;
+        self.publish_at_for_profile(port, ttl_ms, start, wall_ms, BootstrapProfile::Legacy)
+    }
+
+    fn publish_at_for_profile(
+        &self,
+        port: u16,
+        ttl_ms: u64,
+        start: Instant,
+        wall_ms: u64,
+        profile: BootstrapProfile,
+    ) -> Result<PublishedInvitation<'_>, AdmissionError> {
+        let offer = PublishedOffer::new_for_profile(wall_ms, ttl_ms, port, profile)?;
         let deadline = start
             .checked_add(Duration::from_millis(ttl_ms))
             .ok_or(AdmissionError::Expired)?;
         let code = ShortCode::generate()?;
-        let publication = self.registry.register_owned(
+        let publication = self.registry.register_owned_for_profile(
             *offer.offer().invitation_id(),
             start,
             Duration::from_millis(ttl_ms),
             Instant::now(),
+            profile,
         )?;
         Ok(PublishedInvitation {
             owner: self,
@@ -139,6 +162,10 @@ impl PublishedInvitation<'_> {
 
     pub const fn offer(&self) -> &Offer {
         self.offer.offer()
+    }
+
+    pub(super) const fn profile(&self) -> BootstrapProfile {
+        self.offer.offer().profile()
     }
 
     /// Explicit trusted local presentation; never part of public offer bytes.

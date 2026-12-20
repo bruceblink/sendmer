@@ -23,7 +23,13 @@ fn publication_generation_cannot_admit_or_revoke_replacement() {
     assert_eq!(workers(&registry), 1);
     assert_eq!(registry.reap(later), Ok(1));
     let replacement = registry
-        .register_owned(id(1), later, DEFAULT_TTL, later)
+        .register_owned_for_profile(
+            id(1),
+            later,
+            DEFAULT_TTL,
+            later,
+            BootstrapProfile::DirectoryV1,
+        )
         .unwrap();
     assert!(matches!(
         registry.admit_owned(&original, peer(1), later),
@@ -90,4 +96,56 @@ fn live_registry_samples_clock_inside_lock() {
     assert!(inner.time(before) >= observed);
     assert!(inner.live_clock);
     drop(inner);
+}
+
+#[test]
+fn profile_is_immutable_with_publication_generation_and_blocks_legacy_resume() {
+    let now = Instant::now();
+    let registry = registry(now);
+    let publication = registry
+        .register_owned_for_profile(id(7), now, DEFAULT_TTL, now, BootstrapProfile::DirectoryV1)
+        .unwrap();
+    assert_eq!(publication.profile, BootstrapProfile::DirectoryV1);
+
+    let session = registry
+        .admit_owned(&publication, peer(7), now)
+        .unwrap()
+        .finish(now, Authentication::Verified)
+        .unwrap();
+    assert_eq!(session.profile, BootstrapProfile::DirectoryV1);
+    registry
+        .confirm(&session, now, Party::Sender, true)
+        .unwrap();
+    registry
+        .confirm(&session, now, Party::Receiver, true)
+        .unwrap();
+    registry.accept(&session, now).unwrap();
+    assert_eq!(
+        registry.grant_resume(&session, now),
+        Err(Error::ProfileUnavailable)
+    );
+
+    let other = Registry::new(now, Limits::default()).unwrap();
+    assert!(matches!(
+        other.admit_owned(&publication, peer(7), now),
+        Err(Error::Stale)
+    ));
+
+    // The historical test-only SMI4 profile retains its prior resume behavior.
+    let recovery = registry
+        .register_owned_for_profile(id(8), now, DEFAULT_TTL, now, BootstrapProfile::RecoveryV1)
+        .unwrap();
+    let recovery_session = registry
+        .admit_owned(&recovery, peer(8), now)
+        .unwrap()
+        .finish(now, Authentication::Verified)
+        .unwrap();
+    registry
+        .confirm(&recovery_session, now, Party::Sender, true)
+        .unwrap();
+    registry
+        .confirm(&recovery_session, now, Party::Receiver, true)
+        .unwrap();
+    registry.accept(&recovery_session, now).unwrap();
+    assert_eq!(registry.grant_resume(&recovery_session, now), Ok(()));
 }

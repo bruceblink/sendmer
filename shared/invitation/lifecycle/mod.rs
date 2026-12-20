@@ -12,6 +12,28 @@ const WINDOW: Duration = Duration::from_secs(60);
 const MAX_WINDOW_ATTEMPTS: usize = 5;
 const MAX_FAILURES: u8 = 20;
 
+/// Trusted local profile selection, stored with each immutable Registry entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum BootstrapProfile {
+    Legacy,
+    #[cfg(test)]
+    DirectoryV1,
+    #[cfg(test)]
+    RecoveryV1,
+}
+
+impl BootstrapProfile {
+    pub(super) const fn permits_legacy_resume(self) -> bool {
+        match self {
+            Self::Legacy => true,
+            #[cfg(test)]
+            Self::DirectoryV1 => false,
+            #[cfg(test)]
+            Self::RecoveryV1 => true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Attempt<I, P> {
     invitation: I,

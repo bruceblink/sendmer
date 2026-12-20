@@ -18,7 +18,7 @@ use crate::invitation::{
             ReceiverAuthenticated, ReceiverAuthorized, SUMMARY_BYTES,
         },
     },
-    bootstrap::{HELLO_BYTES, OFFER_BYTES, Offer, PinnedOffer},
+    bootstrap::{BootstrapProfile, HELLO_BYTES, OFFER_BYTES, Offer, PinnedOffer},
     short_code::ShortCode,
 };
 #[cfg(feature = "invitation")]
@@ -103,11 +103,24 @@ impl ControlOwner {
         address: SocketAddr,
         ttl_ms: u64,
     ) -> Result<PublishedControl<'_>, ControlError> {
+        self.listen_for_profile(address, ttl_ms, BootstrapProfile::Legacy)
+    }
+
+    /// Publish through a trusted local profile choice. This internal entry
+    /// does not add a user-facing profile selector.
+    pub(super) fn listen_for_profile(
+        &self,
+        address: SocketAddr,
+        ttl_ms: u64,
+        profile: BootstrapProfile,
+    ) -> Result<PublishedControl<'_>, ControlError> {
         self.budget.check()?;
         let listener = TcpListener::bind(address).map_err(|e| io_error(&e))?;
         listener.set_nonblocking(true).map_err(|e| io_error(&e))?;
         let address = listener.local_addr().map_err(|e| io_error(&e))?;
-        let publication = self.admission.publish_for(address.port(), ttl_ms)?;
+        let publication = self
+            .admission
+            .publish_for_profile(address.port(), ttl_ms, profile)?;
         self.budget.check()?;
         Ok(PublishedControl {
             owner: self,
@@ -126,6 +139,18 @@ impl ControlOwner {
         pin: &[u8; 32],
         code: &ShortCode,
     ) -> Result<ReceiverControl<'_>, ControlError> {
+        self.connect_for_profile(address, pin, code, BootstrapProfile::Legacy)
+    }
+
+    /// Connect using the profile selected by trusted local input. The peer's
+    /// Offer cannot select or change this parser.
+    pub(super) fn connect_for_profile(
+        &self,
+        address: SocketAddr,
+        pin: &[u8; 32],
+        code: &ShortCode,
+        profile: BootstrapProfile,
+    ) -> Result<ReceiverControl<'_>, ControlError> {
         let started = Instant::now();
         let absolute = started
             .checked_add(MAX_SESSION)
@@ -133,9 +158,17 @@ impl ControlOwner {
         let lease = self.budget.acquire(Resource::Connection)?;
         let socket =
             TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|e| io_error(&e))?;
-        let mut wire = Wire::new(socket, &self.budget, None, lease, absolute, started)?;
+        let mut wire = Wire::new_for_profile(
+            socket,
+            &self.budget,
+            None,
+            lease,
+            absolute,
+            started,
+            profile,
+        )?;
         let offer_bytes = wire.read::<OFFER_BYTES>(Kind::Offer)?;
-        let offer = Offer::parse(&offer_bytes)?;
+        let offer = Offer::parse_profile(profile, &offer_bytes)?;
         if offer.control_port() != address.port() {
             return Err(Error::Offer.into());
         }
@@ -153,7 +186,8 @@ impl ControlOwner {
                 .checked_add(Duration::from_millis(remaining))
                 .ok_or(ControlError::Timeout)?,
         );
-        let attempt = PinnedOffer::parse(&offer_bytes, pin, now)?.begin(now)?;
+        let attempt =
+            PinnedOffer::parse_for_profile(profile, &offer_bytes, pin, now)?.begin(now)?;
         let ksf = self.budget.acquire(Resource::Ksf)?;
         wire.check()?;
         let (request, handshake) = attempt.start_confirmation(code)?;
@@ -170,6 +204,7 @@ impl ControlOwner {
         wire.write(Kind::Ready, &ready)?;
         wire.authenticated()?;
         drop(ksf);
+        wire.require_profile_delivery()?;
         Ok(ReceiverControl { auth, wire })
     }
 
@@ -244,13 +279,14 @@ impl PublishedControl<'_> {
         let lease = self.owner.budget.acquire(Resource::Connection)?;
         match self.listener.accept() {
             Ok((socket, _)) => {
-                let wire = Wire::new(
+                let wire = Wire::new_for_profile(
                     socket,
                     &self.owner.budget,
                     Some(&self.stopped),
                     lease,
                     deadline,
                     started,
+                    self.publication.profile(),
                 )?;
                 Ok(Some(Incoming {
                     publication: &self.publication,
@@ -298,6 +334,7 @@ impl<'a> Incoming<'a> {
         let auth = ready.verify(&proof)?;
         self.wire.authenticated()?;
         drop(ksf);
+        self.wire.require_profile_delivery()?;
         Ok(SenderControl {
             auth,
             wire: self.wire,
@@ -312,6 +349,7 @@ pub struct SenderControl<'a> {
 
 impl<'a> SenderControl<'a> {
     pub fn check_live(&self) -> Result<(), ControlError> {
+        self.wire.require_profile_delivery()?;
         self.wire.boundary()?;
         self.auth.context()?;
         Ok(())
@@ -386,6 +424,7 @@ impl<'a> ReceiverControl<'a> {
         max_bytes: u64,
         local: impl FnOnce(&ConfirmationView) -> Decision,
     ) -> Result<ReceiverReservation<'a>, ControlError> {
+        self.wire.require_profile_delivery()?;
         let body = self
             .wire
             .read::<{ 12 + SUMMARY_BYTES + crate::invitation::TAG_BYTES }>(Kind::Summary)?;
@@ -414,6 +453,7 @@ impl<'a> ReceiverControl<'a> {
         max_manifest_bytes: u64,
         local: impl FnOnce(&DirectoryConfirmationView) -> Decision,
     ) -> Result<ReceiverDirectoryReservation<'a>, ControlError> {
+        self.wire.require_profile_delivery()?;
         let body = self
             .wire
             .read::<{ 12 + DIRECTORY_SUMMARY_BYTES + crate::invitation::TAG_BYTES }>(

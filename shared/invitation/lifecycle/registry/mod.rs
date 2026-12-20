@@ -4,8 +4,8 @@
 //! merely until the corresponding invitation expires or is revoked.
 #[cfg(test)]
 use super::CoreOutcome;
-use super::Party;
 use super::{Attempt, Authentication, Error as LifecycleError, Invitation, State, WINDOW};
+use super::{BootstrapProfile, Party};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -50,6 +50,7 @@ pub enum Error {
     GlobalRateLimited,
     Exhausted,
     Poisoned,
+    ProfileUnavailable,
     Lifecycle(LifecycleError),
 }
 
@@ -61,6 +62,7 @@ impl From<LifecycleError> for Error {
 
 struct Entry {
     generation: u64,
+    profile: BootstrapProfile,
     invitation: Lifecycle,
     #[cfg(any(test, feature = "invitation"))]
     resume_granted: bool,
@@ -111,7 +113,7 @@ impl Inner {
 
     fn entry_for(&mut self, session: &Session) -> Result<&mut Entry, Error> {
         let entry = self.entries.get_mut(&session.id).ok_or(Error::Unknown)?;
-        if entry.generation != session.generation {
+        if entry.generation != session.generation || entry.profile != session.profile {
             return Err(Error::Stale);
         }
         Ok(entry)
@@ -136,6 +138,7 @@ pub struct Session {
     owner: Weak<Mutex<Inner>>,
     id: Id,
     generation: u64,
+    profile: BootstrapProfile,
     attempt: Attempt<Id, Peer>,
 }
 
@@ -145,6 +148,7 @@ pub struct Publication {
     owner: Weak<Mutex<Inner>>,
     id: Id,
     generation: u64,
+    profile: BootstrapProfile,
 }
 
 // Not Clone: a single owner settles the attempt and releases the reservation.
@@ -196,12 +200,30 @@ impl Registry {
         self.register_owned(id, now, ttl, now).map(|_| ())
     }
 
+    #[cfg(test)]
     pub fn register_owned(
         &self,
         id: Id,
         published_at: Instant,
         ttl: Duration,
         observed_now: Instant,
+    ) -> Result<Publication, Error> {
+        self.register_owned_for_profile(
+            id,
+            published_at,
+            ttl,
+            observed_now,
+            BootstrapProfile::Legacy,
+        )
+    }
+
+    pub(crate) fn register_owned_for_profile(
+        &self,
+        id: Id,
+        published_at: Instant,
+        ttl: Duration,
+        observed_now: Instant,
+        profile: BootstrapProfile,
     ) -> Result<Publication, Error> {
         let mut inner = self.lock()?;
         if inner.closed {
@@ -227,6 +249,7 @@ impl Registry {
             id,
             Entry {
                 generation,
+                profile,
                 invitation,
                 #[cfg(any(test, feature = "invitation"))]
                 resume_granted: false,
@@ -237,12 +260,13 @@ impl Registry {
             owner: Arc::downgrade(&self.inner),
             id,
             generation,
+            profile,
         })
     }
 
     #[cfg(test)]
     pub fn admit(&self, id: Id, peer: Peer, now: Instant) -> Result<Permit, Error> {
-        self.admit_inner(id, None, peer, now)
+        self.admit_inner(id, None, None, peer, now)
     }
 
     pub fn admit_owned(
@@ -254,13 +278,20 @@ impl Registry {
         if !publication.owner.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(Error::Stale);
         }
-        self.admit_inner(publication.id, Some(publication.generation), peer, now)
+        self.admit_inner(
+            publication.id,
+            Some(publication.generation),
+            Some(publication.profile),
+            peer,
+            now,
+        )
     }
 
     fn admit_inner(
         &self,
         id: Id,
         generation: Option<u64>,
+        profile: Option<BootstrapProfile>,
         peer: Peer,
         now: Instant,
     ) -> Result<Permit, Error> {
@@ -270,7 +301,9 @@ impl Registry {
         }
         let now = inner.time(now);
         let entry = inner.entries.get(&id).ok_or(Error::Unknown)?;
-        if generation.is_some_and(|expected| expected != entry.generation) {
+        if generation.is_some_and(|expected| expected != entry.generation)
+            || profile.is_some_and(|expected| expected != entry.profile)
+        {
             return Err(Error::Stale);
         }
         inner.trim_starts(now);
@@ -288,6 +321,7 @@ impl Registry {
             owner: Arc::downgrade(&self.inner),
             id,
             generation: entry.generation,
+            profile: entry.profile,
             attempt,
         };
         inner.workers += 1;
@@ -356,6 +390,9 @@ impl Registry {
         let mut inner = self.lock()?;
         let now = inner.time(now);
         let entry = inner.entry_for(session)?;
+        if !entry.profile.permits_legacy_resume() {
+            return Err(Error::ProfileUnavailable);
+        }
         entry.invitation.check(now)?;
         match entry.invitation.state {
             State::Accepted {
@@ -414,7 +451,7 @@ impl Registry {
             .entries
             .get_mut(&publication.id)
             .ok_or(Error::Unknown)?;
-        if entry.generation != publication.generation {
+        if entry.generation != publication.generation || entry.profile != publication.profile {
             return Err(Error::Stale);
         }
         let result = entry.invitation.revoke(now);

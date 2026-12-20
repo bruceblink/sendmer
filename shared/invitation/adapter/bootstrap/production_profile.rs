@@ -108,7 +108,7 @@ fn write_frame(output: &mut impl Write, kind: ProductionKind, body: &[u8]) -> io
 
 fn read_offer(input: &mut impl Read) -> io::Result<Offer> {
     let bytes = read_fixed::<OFFER_BYTES>(input, ProductionKind::Offer)?;
-    Offer::parse_profile(OfferProfile::ProductionV1, &bytes).map_err(|_| invalid_frame())
+    Offer::parse_profile(BootstrapProfile::DirectoryV1, &bytes).map_err(|_| invalid_frame())
 }
 
 fn read_next(input: &mut impl Read, kind: ProductionKind) -> io::Result<Vec<u8>> {
@@ -332,7 +332,7 @@ fn production_profile_smi5_reads_the_frozen_phase_sequences() {
             let body = read_next(&mut input, *kind).unwrap();
             if *kind == ProductionKind::Offer {
                 assert_eq!(
-                    Offer::parse_profile(OfferProfile::ProductionV1, &body).unwrap(),
+                    Offer::parse_profile(BootstrapProfile::DirectoryV1, &body).unwrap(),
                     offer
                 );
             } else {

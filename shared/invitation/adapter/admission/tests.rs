@@ -1,11 +1,16 @@
 use super::*;
-use crate::invitation::bootstrap::{PinnedOffer, ReceiverAttempt};
+use crate::invitation::bootstrap::{BootstrapProfile, PinnedOffer, ReceiverAttempt};
 
 fn receiver(p: &PublishedInvitation<'_>) -> ReceiverAttempt {
-    PinnedOffer::parse(&p.offer().encode(), &p.offer().fingerprint(), 0)
-        .unwrap()
-        .begin(0)
-        .unwrap()
+    PinnedOffer::parse_for_profile(
+        p.profile(),
+        &p.offer().encode(),
+        &p.offer().fingerprint(),
+        0,
+    )
+    .unwrap()
+    .begin(0)
+    .unwrap()
 }
 
 fn request<'a>(
@@ -161,4 +166,38 @@ fn expired_ready_cannot_authenticate_even_with_valid_signature() {
         ready.verify(&signature),
         Err(AdmissionError::Expired)
     ));
+}
+
+#[test]
+fn directory_profile_is_bound_to_admission_and_cannot_use_legacy_resume_grant() {
+    let owner = AdmissionOwner::new().unwrap();
+    let publication = owner
+        .publish_for_profile(53318, 600_000, BootstrapProfile::DirectoryV1)
+        .unwrap();
+    assert_eq!(publication.profile(), BootstrapProfile::DirectoryV1);
+    assert_eq!(publication.offer().profile(), BootstrapProfile::DirectoryV1);
+
+    let receiver = receiver(&publication);
+    let (pa, receiver_start, admitted) = request(&publication, &receiver);
+    let (pb, sender_signature, pending) = admitted.start().unwrap();
+    receiver
+        .verify_sender_share(&pa, &pb, &sender_signature)
+        .unwrap();
+    let receiver_pending = receiver_start.finish(&pb).unwrap();
+    let ca = receiver_pending.confirmation().to_vec();
+    let (cb, ready) = pending.confirm(&ca).unwrap();
+    let confirmed = receiver_pending.confirm(&cb).unwrap();
+    let ready_signature = receiver.sign_ready(&confirmed, &pa, &pb, &ca, &cb).unwrap();
+    let session = ready.verify(&ready_signature).unwrap();
+
+    assert_eq!(
+        session.context().unwrap().envelope_digest,
+        publication.offer().digest()
+    );
+    assert_eq!(
+        owner
+            .registry
+            .grant_resume(&session.session, Instant::now()),
+        Err(RegistryError::ProfileUnavailable)
+    );
 }

@@ -15,32 +15,25 @@ use pakery_crypto::Sha256Hash;
 
 const OFFER_DOMAIN: &[u8] = b"sendmer/invitation-offer/v1\0";
 const FINGERPRINT_DOMAIN: &[u8] = b"sendmer/invitation-fingerprint/v1";
-const PROFILE: [u8; 5] = [0, 2, 0, 1, 1]; // offer schema, P256 suite, short-code mode
+const LEGACY_PROFILE: [u8; 5] = [0, 2, 0, 1, 1]; // schema, P-256 suite, short-code mode
 #[cfg(test)]
 const RECOVERY_PROFILE: [u8; 5] = [0, 3, 0, 1, 1];
 #[cfg(test)]
-const PRODUCTION_PROFILE: [u8; 5] = [0, 4, 0, 1, 1];
+const DIRECTORY_PROFILE: [u8; 5] = [0, 4, 0, 1, 1];
 const MAX_TTL_MS: u64 = 1_800_000;
 pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2 + 37;
 pub const HELLO_BYTES: usize = 16 + 32 + 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OfferProfile {
-    Legacy,
-    #[cfg(test)]
-    RecoveryV1,
-    #[cfg(test)]
-    ProductionV1,
-}
+pub(super) use crate::invitation::lifecycle::BootstrapProfile;
 
-impl OfferProfile {
-    const fn bytes(self) -> [u8; 5] {
+impl BootstrapProfile {
+    pub(super) const fn bytes(self) -> [u8; 5] {
         match self {
-            Self::Legacy => PROFILE,
+            Self::Legacy => LEGACY_PROFILE,
+            #[cfg(test)]
+            Self::DirectoryV1 => DIRECTORY_PROFILE,
             #[cfg(test)]
             Self::RecoveryV1 => RECOVERY_PROFILE,
-            #[cfg(test)]
-            Self::ProductionV1 => PRODUCTION_PROFILE,
         }
     }
 }
@@ -77,7 +70,7 @@ pub fn fingerprint(invitation_id: &[u8; 16], public: &[u8; 32]) -> [u8; 32] {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
-    profile: OfferProfile,
+    profile: BootstrapProfile,
     invitation_id: [u8; 16],
     expires_at_ms: u64,
     sender_id: [u8; 32],
@@ -86,10 +79,10 @@ pub struct Offer {
 
 impl Offer {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
-        Self::parse_profile(OfferProfile::Legacy, bytes)
+        Self::parse_profile(BootstrapProfile::Legacy, bytes)
     }
 
-    fn parse_profile(profile: OfferProfile, bytes: &[u8]) -> Result<Self, Error> {
+    pub(super) fn parse_profile(profile: BootstrapProfile, bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != OFFER_BYTES {
             return Err(Error::Offer);
         }
@@ -113,7 +106,7 @@ impl Offer {
     }
 
     fn parse_pinned(
-        profile: OfferProfile,
+        profile: BootstrapProfile,
         bytes: &[u8],
         trusted_pin: &[u8; 32],
         now_ms: u64,
@@ -140,6 +133,10 @@ impl Offer {
 
     pub fn fingerprint(&self) -> [u8; 32] {
         fingerprint(&self.invitation_id, &self.sender_id)
+    }
+
+    pub(super) const fn profile(&self) -> BootstrapProfile {
+        self.profile
     }
 
     pub fn digest(&self) -> [u8; 32] {
@@ -264,20 +261,29 @@ impl PublishedOffer {
         Self::new_with(now_ms, ttl_ms, port, entropy::os_fill)
     }
 
+    pub(super) fn new_for_profile(
+        now_ms: u64,
+        ttl_ms: u64,
+        port: u16,
+        profile: BootstrapProfile,
+    ) -> Result<Self, Error> {
+        Self::new_with_profile(now_ms, ttl_ms, port, profile, entropy::os_fill)
+    }
+
     fn new_with(
         now_ms: u64,
         ttl_ms: u64,
         port: u16,
         fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
     ) -> Result<Self, Error> {
-        Self::new_with_profile(now_ms, ttl_ms, port, OfferProfile::Legacy, fill)
+        Self::new_with_profile(now_ms, ttl_ms, port, BootstrapProfile::Legacy, fill)
     }
 
     fn new_with_profile(
         now_ms: u64,
         ttl_ms: u64,
         port: u16,
-        profile: OfferProfile,
+        profile: BootstrapProfile,
         fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         if ttl_ms == 0 || ttl_ms > MAX_TTL_MS || port == 0 {
@@ -323,8 +329,17 @@ impl PinnedOffer {
     /// Require a caller-supplied full pin from outside this untrusted offer.
     /// Wall-clock preflight is deliberately not the authoritative TTL check.
     pub fn parse(bytes: &[u8], trusted_pin: &[u8; 32], now_ms: u64) -> Result<Self, Error> {
+        Self::parse_for_profile(BootstrapProfile::Legacy, bytes, trusted_pin, now_ms)
+    }
+
+    pub(super) fn parse_for_profile(
+        profile: BootstrapProfile,
+        bytes: &[u8],
+        trusted_pin: &[u8; 32],
+        now_ms: u64,
+    ) -> Result<Self, Error> {
         Ok(Self(Offer::parse_pinned(
-            OfferProfile::Legacy,
+            profile,
             bytes,
             trusted_pin,
             now_ms,
@@ -478,7 +493,7 @@ pub(crate) fn production_offer_for_test(now_ms: u64, ttl_ms: u64, port: u16) -> 
         now_ms,
         ttl_ms,
         port,
-        OfferProfile::ProductionV1,
+        BootstrapProfile::DirectoryV1,
         |output| {
             output.copy_from_slice(&sender_entropy);
             Ok(())

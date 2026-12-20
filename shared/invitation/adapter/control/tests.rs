@@ -1,5 +1,6 @@
 use super::*;
 use crate::invitation::admission::consent::{DirectoryConfirmationView, DirectorySummary};
+use crate::invitation::bootstrap::BootstrapProfile;
 use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::sync::mpsc;
@@ -532,3 +533,5 @@ fn production_smi3_rejects_schema4_offer_before_ksf() {
 
     assert_eq!(receiver.budget.usage(), (0, 0));
 }
+
+mod profile;
