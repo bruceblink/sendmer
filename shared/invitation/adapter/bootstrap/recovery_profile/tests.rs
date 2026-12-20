@@ -24,9 +24,30 @@ fn receiver(p: &RecoveryPublisher) -> ReceiverAttempt {
 fn recovery_profile_strict_pin_version_and_legacy_isolation() {
     let p = published();
     let bytes = p.offer.encode();
-    let legacy = p.offer.0.encode();
+    let mut legacy_offer = p.offer.0.clone();
+    legacy_offer.profile = OfferProfile::Legacy;
+    let legacy = legacy_offer.encode();
     let pin = p.offer.0.fingerprint();
     assert_eq!(bytes.len(), legacy.len());
+
+    let profile_start = OFFER_DOMAIN.len();
+    let profile_end = profile_start + 5;
+    assert_eq!(&bytes[..profile_start], &legacy[..profile_start]);
+    assert_eq!(&bytes[profile_start..profile_end], &[0, 3, 0, 1, 1]);
+    assert_eq!(&legacy[profile_start..profile_end], &[0, 2, 0, 1, 1]);
+    assert_ne!(
+        &bytes[profile_start..profile_end],
+        &legacy[profile_start..profile_end]
+    );
+    assert_eq!(&bytes[profile_end..], &legacy[profile_end..]);
+
+    let recovery_sha256: [u8; 32] = Sha256Hash::digest(&bytes).try_into().unwrap();
+    let legacy_sha256: [u8; 32] = Sha256Hash::digest(&legacy).try_into().unwrap();
+    assert_eq!(p.offer.digest(), recovery_sha256);
+    assert_eq!(p.offer.0.digest(), recovery_sha256);
+    assert_eq!(legacy_offer.digest(), legacy_sha256);
+    assert_ne!(recovery_sha256, legacy_sha256);
+
     assert!(Offer::parse(&bytes).is_err());
     assert!(PinnedOffer::parse(&bytes, &pin, NOW).is_err());
     assert!(RecoveryOffer::parse(V1, &legacy, &pin, NOW).is_err());
@@ -59,7 +80,6 @@ fn recovery_profile_strict_pin_version_and_legacy_isolation() {
     let mut weak = bytes;
     weak[OFFER_DOMAIN.len() + 29..OFFER_DOMAIN.len() + 61].fill(0);
     assert!(RecoveryOffer::parse(V1, &weak, &pin, NOW).is_err());
-    assert_ne!(p.offer.digest(), p.offer.0.digest());
 }
 
 #[test]
@@ -69,6 +89,12 @@ fn recovery_profile_binds_exact_offer_and_rejects_legacy_hello() {
     let s = p.bind(&r.hello(), NOW).unwrap();
     assert_eq!(s.context.bytes(), r.context.bytes());
     assert_eq!(s.context.envelope_digest, p.offer.digest());
+    assert_eq!(r.context.envelope_digest, p.offer.0.digest());
+
+    let mut legacy_offer = p.offer.0.clone();
+    legacy_offer.profile = OfferProfile::Legacy;
+    assert_ne!(s.context.envelope_digest, legacy_offer.digest());
+    assert_ne!(r.context.envelope_digest, legacy_offer.digest());
 
     // Same invitation/identity fingerprint, different endpoint in the
     // actual recovery offer: the original publisher must reject its hello.
@@ -79,13 +105,13 @@ fn recovery_profile_binds_exact_offer_and_rejects_legacy_hello() {
         .begin(NOW)
         .unwrap();
     assert!(matches!(p.bind(&changed.hello(), NOW), Err(Error::Offer)));
-    let legacy = PinnedOffer::parse(&p.offer.0.encode(), &p.offer.0.fingerprint(), NOW)
+    let legacy = PinnedOffer::parse(&legacy_offer.encode(), &p.offer.0.fingerprint(), NOW)
         .unwrap()
         .begin(NOW)
         .unwrap();
     assert!(matches!(p.bind(&legacy.hello(), NOW), Err(Error::Offer)));
     let mut hello = r.hello();
-    hello[48..].copy_from_slice(&p.offer.0.digest());
+    hello[48..].copy_from_slice(&legacy_offer.digest());
     assert!(matches!(p.bind(&hello, NOW), Err(Error::Offer)));
     assert!(matches!(
         p.bind(&r.hello(), NOW + 600_000),
@@ -99,8 +125,10 @@ fn recovery_profile_actual_pake_rejects_context_substitution() {
     let p = published();
     let r = receiver(&p);
     let s = p.bind(&r.hello(), NOW).unwrap();
+    let mut legacy_offer = p.offer.0.clone();
+    legacy_offer.profile = OfferProfile::Legacy;
     let legacy_context = Context {
-        envelope_digest: p.offer.0.digest(),
+        envelope_digest: legacy_offer.digest(),
         ..r.context
     };
     let code = ShortCode::generate().unwrap();

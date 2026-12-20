@@ -4,14 +4,9 @@
 use super::*;
 use std::io::{self, Read, Write};
 
-const RECOVERY_PROFILE: [u8; 5] = [0, 3, 0, 1, 1];
 const MAGIC: &[u8; 4] = b"SMI4";
 
-#[derive(Clone, Copy)]
-enum ExpectedProfile {
-    Legacy,
-    RecoveryV1,
-}
+type ExpectedProfile = OfferProfile;
 
 // These values model a separate future profile; they are not accepted by
 // the production parser or wire. No network-driven fallback is permitted.
@@ -19,9 +14,7 @@ struct RecoveryOffer(Offer);
 
 impl RecoveryOffer {
     fn encode(&self) -> [u8; OFFER_BYTES] {
-        let mut bytes: [u8; OFFER_BYTES] = self.0.encode().try_into().expect("fixed offer");
-        bytes[OFFER_DOMAIN.len()..OFFER_DOMAIN.len() + 5].copy_from_slice(&RECOVERY_PROFILE);
-        bytes
+        self.0.encode().try_into().expect("fixed offer")
     }
 
     fn parse(
@@ -30,50 +23,18 @@ impl RecoveryOffer {
         pin: &[u8; 32],
         now_ms: u64,
     ) -> Result<Self, Error> {
-        if !matches!(expected, ExpectedProfile::RecoveryV1) || bytes.len() != OFFER_BYTES {
+        if !matches!(expected, OfferProfile::RecoveryV1) {
             return Err(Error::Offer);
         }
-        let profile = OFFER_DOMAIN.len()..OFFER_DOMAIN.len() + 5;
-        if &bytes[..OFFER_DOMAIN.len()] != OFFER_DOMAIN
-            || bytes[profile.clone()] != RECOVERY_PROFILE
-        {
-            return Err(Error::Offer);
-        }
-        // Reuse the original exact-length field validator. Normalize only
-        // in this scratch copy; authenticate the actual recovery bytes.
-        let mut canonical: [u8; OFFER_BYTES] = bytes.try_into().expect("fixed offer");
-        canonical[profile].copy_from_slice(&PROFILE);
-        let offer = Offer::parse(&canonical)?;
-        if &offer.fingerprint() != pin {
-            return Err(Error::Identity);
-        }
-        offer.check_time(now_ms)?;
-        Ok(Self(offer))
+        Ok(Self(Offer::parse_pinned(expected, bytes, pin, now_ms)?))
     }
 
     fn digest(&self) -> [u8; 32] {
-        sha256(&self.encode())
-    }
-
-    fn context(&self, attempt_id: [u8; 16], receiver_id: [u8; 32]) -> Context {
-        let mut context = self.0.context(attempt_id, receiver_id);
-        context.envelope_digest = self.digest();
-        context
+        self.0.digest()
     }
 
     fn begin(self, now_ms: u64) -> Result<ReceiverAttempt, Error> {
-        self.0.check_time(now_ms)?;
-        let bytes = entropy::random::<48>(entropy::os_fill)?;
-        let id = uuid_v4(bytes[..16].try_into().expect("fixed field"));
-        let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
-        let receiver = key.verifying_key().to_bytes();
-        if receiver == self.0.sender_id {
-            return Err(Error::Identity);
-        }
-        Ok(ReceiverAttempt {
-            context: self.context(id, receiver),
-            key,
-        })
+        self.0.begin_attempt_with(now_ms, entropy::os_fill)
     }
 }
 
@@ -84,7 +45,13 @@ struct RecoveryPublisher {
 
 impl RecoveryPublisher {
     fn new(now_ms: u64, ttl_ms: u64, port: u16) -> Result<Self, Error> {
-        let PublishedOffer { offer, key } = PublishedOffer::new(now_ms, ttl_ms, port)?;
+        let PublishedOffer { offer, key } = PublishedOffer::new_with_profile(
+            now_ms,
+            ttl_ms,
+            port,
+            OfferProfile::RecoveryV1,
+            entropy::os_fill,
+        )?;
         Ok(Self {
             offer: RecoveryOffer(offer),
             key,
@@ -92,23 +59,7 @@ impl RecoveryPublisher {
     }
 
     fn bind(&self, hello: &[u8], now_ms: u64) -> Result<SenderAttempt<'_>, Error> {
-        self.offer.0.check_time(now_ms)?;
-        if hello.len() != HELLO_BYTES {
-            return Err(Error::Offer);
-        }
-        let id = hello[..16].try_into().expect("fixed field");
-        let receiver = hello[16..48].try_into().expect("fixed field");
-        if !is_uuid_v4(&id)
-            || hello[48..] != self.offer.digest()
-            || receiver == self.offer.0.sender_id
-        {
-            return Err(Error::Offer);
-        }
-        public_key(&receiver)?;
-        Ok(SenderAttempt {
-            context: self.offer.context(id, receiver),
-            key: &self.key,
-        })
+        self.offer.0.bind_attempt(hello, now_ms, &self.key)
     }
 }
 

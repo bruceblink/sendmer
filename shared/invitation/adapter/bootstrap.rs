@@ -16,9 +16,28 @@ use pakery_crypto::Sha256Hash;
 const OFFER_DOMAIN: &[u8] = b"sendmer/invitation-offer/v1\0";
 const FINGERPRINT_DOMAIN: &[u8] = b"sendmer/invitation-fingerprint/v1";
 const PROFILE: [u8; 5] = [0, 2, 0, 1, 1]; // offer schema, P256 suite, short-code mode
+#[cfg(test)]
+const RECOVERY_PROFILE: [u8; 5] = [0, 3, 0, 1, 1];
 const MAX_TTL_MS: u64 = 1_800_000;
 pub const OFFER_BYTES: usize = OFFER_DOMAIN.len() + 5 + 16 + 8 + 32 + 2 + 37;
 pub const HELLO_BYTES: usize = 16 + 32 + 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OfferProfile {
+    Legacy,
+    #[cfg(test)]
+    RecoveryV1,
+}
+
+impl OfferProfile {
+    const fn bytes(self) -> [u8; 5] {
+        match self {
+            Self::Legacy => PROFILE,
+            #[cfg(test)]
+            Self::RecoveryV1 => RECOVERY_PROFILE,
+        }
+    }
+}
 
 const fn uuid_v4(mut id: [u8; 16]) -> [u8; 16] {
     id[6] = (id[6] & 0x0f) | 0x40;
@@ -52,6 +71,7 @@ pub fn fingerprint(invitation_id: &[u8; 16], public: &[u8; 32]) -> [u8; 32] {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
+    profile: OfferProfile,
     invitation_id: [u8; 16],
     expires_at_ms: u64,
     sender_id: [u8; 32],
@@ -60,14 +80,19 @@ pub struct Offer {
 
 impl Offer {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        Self::parse_profile(OfferProfile::Legacy, bytes)
+    }
+
+    fn parse_profile(profile: OfferProfile, bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != OFFER_BYTES {
             return Err(Error::Offer);
         }
         let fields = bytes.strip_prefix(OFFER_DOMAIN).ok_or(Error::Offer)?;
-        if fields[..5] != PROFILE || fields[63..] != profile_bytes() {
+        if fields[..5] != profile.bytes() || fields[63..] != profile_bytes() {
             return Err(Error::Offer);
         }
         let offer = Self {
+            profile,
             invitation_id: fields[5..21].try_into().expect("fixed field"),
             expires_at_ms: u64::from_be_bytes(fields[21..29].try_into().expect("fixed field")),
             sender_id: fields[29..61].try_into().expect("fixed field"),
@@ -81,10 +106,24 @@ impl Offer {
         Ok(offer)
     }
 
+    fn parse_pinned(
+        profile: OfferProfile,
+        bytes: &[u8],
+        trusted_pin: &[u8; 32],
+        now_ms: u64,
+    ) -> Result<Self, Error> {
+        let offer = Self::parse_profile(profile, bytes)?;
+        if &offer.fingerprint() != trusted_pin {
+            return Err(Error::Identity);
+        }
+        offer.check_time(now_ms)?;
+        Ok(offer)
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(OFFER_BYTES);
         out.extend_from_slice(OFFER_DOMAIN);
-        out.extend_from_slice(&PROFILE);
+        out.extend_from_slice(&self.profile.bytes());
         out.extend_from_slice(&self.invitation_id);
         out.extend_from_slice(&self.expires_at_ms.to_be_bytes());
         out.extend_from_slice(&self.sender_id);
@@ -129,6 +168,55 @@ impl Offer {
             sender_id: self.sender_id,
             envelope_digest: self.digest(),
         }
+    }
+
+    fn begin_attempt_with(
+        &self,
+        now_ms: u64,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<ReceiverAttempt, Error> {
+        self.check_time(now_ms)?;
+        let bytes = entropy::random::<48>(fill)?;
+        let id = uuid_v4(bytes[..16].try_into().expect("fixed field"));
+        let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
+        let receiver_id = key.verifying_key().to_bytes();
+        if receiver_id == self.sender_id {
+            return Err(Error::Identity);
+        }
+        Ok(ReceiverAttempt {
+            context: self.context(id, receiver_id),
+            key,
+        })
+    }
+
+    fn bind_attempt<'a>(
+        &self,
+        hello: &[u8],
+        now_ms: u64,
+        key: &'a SigningKey,
+    ) -> Result<SenderAttempt<'a>, Error> {
+        self.check_time(now_ms)?;
+        self.bind_hello(hello, key)
+    }
+
+    fn bind_hello<'a>(
+        &self,
+        hello: &[u8],
+        key: &'a SigningKey,
+    ) -> Result<SenderAttempt<'a>, Error> {
+        if hello.len() != HELLO_BYTES {
+            return Err(Error::Offer);
+        }
+        let id = hello[..16].try_into().expect("fixed field");
+        let receiver = hello[16..48].try_into().expect("fixed field");
+        if !is_uuid_v4(&id) || hello[48..] != self.digest() || receiver == self.sender_id {
+            return Err(Error::Offer);
+        }
+        public_key(&receiver)?;
+        Ok(SenderAttempt {
+            context: self.context(id, receiver),
+            key,
+        })
     }
 }
 
@@ -176,6 +264,16 @@ impl PublishedOffer {
         port: u16,
         fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
     ) -> Result<Self, Error> {
+        Self::new_with_profile(now_ms, ttl_ms, port, OfferProfile::Legacy, fill)
+    }
+
+    fn new_with_profile(
+        now_ms: u64,
+        ttl_ms: u64,
+        port: u16,
+        profile: OfferProfile,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
         if ttl_ms == 0 || ttl_ms > MAX_TTL_MS || port == 0 {
             return Err(Error::Offer);
         }
@@ -185,6 +283,7 @@ impl PublishedOffer {
         let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
         Ok(Self {
             offer: Offer {
+                profile,
                 invitation_id: id,
                 expires_at_ms,
                 sender_id: key.verifying_key().to_bytes(),
@@ -202,29 +301,13 @@ impl PublishedOffer {
     /// untrusted; matching its digest is not proof of key possession,
     /// admission, freshness of a replayed attempt, or user authorization.
     pub fn bind_attempt(&self, hello: &[u8], now_ms: u64) -> Result<SenderAttempt<'_>, Error> {
-        self.offer.check_time(now_ms)?;
-        self.bind_hello(hello)
+        self.offer.bind_attempt(hello, now_ms, &self.key)
     }
 
     // Only the local admission owner uses this parser without a wall clock.
     // Its Registry supplies the authoritative monotonic deadline.
     pub(crate) fn bind_hello(&self, hello: &[u8]) -> Result<SenderAttempt<'_>, Error> {
-        if hello.len() != HELLO_BYTES {
-            return Err(Error::Offer);
-        }
-        let id = hello[..16].try_into().expect("fixed field");
-        let receiver = hello[16..48].try_into().expect("fixed field");
-        if !is_uuid_v4(&id)
-            || hello[48..] != self.offer.digest()
-            || receiver == self.offer.sender_id
-        {
-            return Err(Error::Offer);
-        }
-        public_key(&receiver)?;
-        Ok(SenderAttempt {
-            context: self.offer.context(id, receiver),
-            key: &self.key,
-        })
+        self.offer.bind_hello(hello, &self.key)
     }
 }
 
@@ -234,12 +317,12 @@ impl PinnedOffer {
     /// Require a caller-supplied full pin from outside this untrusted offer.
     /// Wall-clock preflight is deliberately not the authoritative TTL check.
     pub fn parse(bytes: &[u8], trusted_pin: &[u8; 32], now_ms: u64) -> Result<Self, Error> {
-        let offer = Offer::parse(bytes)?;
-        if &offer.fingerprint() != trusted_pin {
-            return Err(Error::Identity);
-        }
-        offer.check_time(now_ms)?;
-        Ok(Self(offer))
+        Ok(Self(Offer::parse_pinned(
+            OfferProfile::Legacy,
+            bytes,
+            trusted_pin,
+            now_ms,
+        )?))
     }
 
     pub fn begin(self, now_ms: u64) -> Result<ReceiverAttempt, Error> {
@@ -251,16 +334,7 @@ impl PinnedOffer {
         now_ms: u64,
         fill: impl FnOnce(&mut [u8]) -> Result<(), Error>,
     ) -> Result<ReceiverAttempt, Error> {
-        self.0.check_time(now_ms)?;
-        let bytes = entropy::random::<48>(fill)?;
-        let id = uuid_v4(bytes[..16].try_into().expect("fixed field"));
-        let key = SigningKey::from_bytes(bytes[16..].try_into().expect("fixed field"));
-        let receiver_id = key.verifying_key().to_bytes();
-        if receiver_id == self.0.sender_id {
-            return Err(Error::Identity);
-        }
-        let context = self.0.context(id, receiver_id);
-        Ok(ReceiverAttempt { context, key })
+        self.0.begin_attempt_with(now_ms, fill)
     }
 }
 

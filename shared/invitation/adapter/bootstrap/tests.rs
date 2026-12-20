@@ -61,7 +61,11 @@ fn generated_offer_binds_fresh_attempt_and_real_pake() {
 #[test]
 fn strict_offer_lengths_profile_uuid_key_and_pin() {
     let publisher = publish();
-    let encoded = publisher.offer().encode();
+    let offer = publisher.offer();
+    assert!(matches!(offer.profile, OfferProfile::Legacy));
+    let encoded = offer.encode();
+    let profile_start = OFFER_DOMAIN.len();
+    assert_eq!(&encoded[profile_start..profile_start + 5], &[0, 2, 0, 1, 1]);
     let expected = publisher.offer().fingerprint();
     for length in 0..encoded.len() {
         assert!(matches!(
@@ -198,6 +202,7 @@ fn canonical_offer_and_original_fingerprint_fixed_vectors() {
         219, 153, 107, 144, 62,
     ];
     let offer = Offer::parse(&bytes).unwrap();
+    assert!(matches!(offer.profile, OfferProfile::Legacy));
     assert_eq!(offer.encode(), bytes);
     assert_eq!(
         offer.digest(),
