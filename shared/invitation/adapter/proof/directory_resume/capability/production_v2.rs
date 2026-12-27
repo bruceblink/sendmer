@@ -7,6 +7,219 @@ const PROFILE: [u8; 5] = [0, 4, 0, 1, 1];
 const CAPABILITY_V2_DOMAIN: &[u8] = b"sendmer/invitation-directory-resume-capability/v2\0";
 const NEGOTIATED_V2_DOMAIN: &[u8] = b"sendmer/invitation-directory-resume-negotiated/v2\0";
 
+pub const CAPABILITY_RECORD_BYTES_V2: usize = 67;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CapabilityOfferV2([u8; CAPABILITY_RECORD_BYTES_V2]);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CapabilityReplyV2([u8; CAPABILITY_RECORD_BYTES_V2]);
+
+impl CapabilityOfferV2 {
+    pub fn sign(
+        binding: &DirectoryResumeBinding,
+        enabled: bool,
+        key: &SigningKey,
+    ) -> Result<Self, Error> {
+        let identity = binding.context.sender_id;
+        if key.verifying_key().to_bytes() != identity
+            || binding.context.sender_id == binding.context.receiver_id
+        {
+            return Err(Error::Identity);
+        }
+        let mut record = [0; CAPABILITY_RECORD_BYTES_V2];
+        record[..3].copy_from_slice(&[0, 1, u8::from(enabled)]);
+        let message = capability_message_v2(1, binding, &record[..3], &[]);
+        record[3..].copy_from_slice(&key.sign(&message).to_bytes());
+        Ok(Self(record))
+    }
+
+    pub fn parse(binding: &DirectoryResumeBinding, bytes: &[u8]) -> Result<Self, Error> {
+        let record: [u8; CAPABILITY_RECORD_BYTES_V2] =
+            bytes.try_into().map_err(|_| Error::Offer)?;
+        validate_v2_record(binding, 1, &record, &[])?;
+        Ok(Self(record))
+    }
+
+    pub const fn bytes(&self) -> &[u8; CAPABILITY_RECORD_BYTES_V2] {
+        &self.0
+    }
+
+    pub const fn enabled(&self) -> bool {
+        self.0[2] == 1
+    }
+}
+
+impl CapabilityReplyV2 {
+    pub fn sign(
+        binding: &DirectoryResumeBinding,
+        enabled: bool,
+        offer: &CapabilityOfferV2,
+        key: &SigningKey,
+    ) -> Result<Self, Error> {
+        let identity = binding.context.receiver_id;
+        if key.verifying_key().to_bytes() != identity
+            || binding.context.sender_id == binding.context.receiver_id
+        {
+            return Err(Error::Identity);
+        }
+        CapabilityOfferV2::parse(binding, offer.bytes())?;
+        let mut record = [0; CAPABILITY_RECORD_BYTES_V2];
+        record[..3].copy_from_slice(&[0, 1, u8::from(enabled)]);
+        let message = capability_message_v2(2, binding, &record[..3], offer.bytes());
+        record[3..].copy_from_slice(&key.sign(&message).to_bytes());
+        Ok(Self(record))
+    }
+
+    pub fn parse(
+        binding: &DirectoryResumeBinding,
+        offer: &CapabilityOfferV2,
+        bytes: &[u8],
+    ) -> Result<Self, Error> {
+        let record: [u8; CAPABILITY_RECORD_BYTES_V2] =
+            bytes.try_into().map_err(|_| Error::Offer)?;
+        CapabilityOfferV2::parse(binding, offer.bytes())?;
+        validate_v2_record(binding, 2, &record, offer.bytes())?;
+        Ok(Self(record))
+    }
+
+    pub const fn bytes(&self) -> &[u8; CAPABILITY_RECORD_BYTES_V2] {
+        &self.0
+    }
+
+    pub const fn enabled(&self) -> bool {
+        self.0[2] == 1
+    }
+}
+
+fn capability_message_v2(
+    role: u8,
+    binding: &DirectoryResumeBinding,
+    header: &[u8],
+    offer: &[u8],
+) -> Vec<u8> {
+    [
+        CAPABILITY_V2_DOMAIN,
+        &[role],
+        &PROFILE,
+        &binding.request_message(),
+        header,
+        offer,
+    ]
+    .concat()
+}
+
+fn validate_v2_record(
+    binding: &DirectoryResumeBinding,
+    role: u8,
+    record: &[u8; CAPABILITY_RECORD_BYTES_V2],
+    offer: &[u8],
+) -> Result<bool, Error> {
+    if record[..2] != [0, 1] || record[2] > 1 {
+        return Err(Error::Offer);
+    }
+    if binding.context.sender_id == binding.context.receiver_id {
+        return Err(Error::Identity);
+    }
+    let identity = match role {
+        1 => &binding.context.sender_id,
+        2 => &binding.context.receiver_id,
+        _ => return Err(Error::Identity),
+    };
+    let message = capability_message_v2(role, binding, &record[..3], offer);
+    verify(identity, &message, &record[3..])?;
+    Ok(record[2] == 1)
+}
+
+#[test]
+fn typed_schema4_capability_api_requires_bilateral_opt_in() {
+    let fixture = Fixture::new();
+    let binding = schema4_binding(&fixture);
+    for sender_enabled in [false, true] {
+        for receiver_enabled in [false, true] {
+            let offer = CapabilityOfferV2::sign(&binding, sender_enabled, &fixture.sender).unwrap();
+            let offer = CapabilityOfferV2::parse(&binding, offer.bytes()).unwrap();
+            let reply =
+                CapabilityReplyV2::sign(&binding, receiver_enabled, &offer, &fixture.receiver)
+                    .unwrap();
+            let reply = CapabilityReplyV2::parse(&binding, &offer, reply.bytes()).unwrap();
+            assert_eq!(offer.enabled(), sender_enabled);
+            assert_eq!(reply.enabled(), receiver_enabled);
+            assert_eq!(
+                offer.enabled() && reply.enabled(),
+                sender_enabled && receiver_enabled
+            );
+        }
+    }
+}
+
+#[test]
+fn typed_schema4_capability_api_rejects_bad_records_and_old_v1_signatures() {
+    let fixture = Fixture::new();
+    let binding = schema4_binding(&fixture);
+    let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+    let reply = CapabilityReplyV2::sign(&binding, true, &offer, &fixture.receiver).unwrap();
+
+    let mut bad_version = *offer.bytes();
+    bad_version[..2].copy_from_slice(&[0, 2]);
+    assert_eq!(
+        CapabilityOfferV2::parse(&binding, &bad_version),
+        Err(Error::Offer)
+    );
+    let mut bad_intent = *offer.bytes();
+    bad_intent[2] = 2;
+    assert_eq!(
+        CapabilityOfferV2::parse(&binding, &bad_intent),
+        Err(Error::Offer)
+    );
+    assert_eq!(
+        CapabilityOfferV2::parse(&binding, &offer.bytes()[..66]),
+        Err(Error::Offer)
+    );
+
+    let mut bad_reply = *reply.bytes();
+    bad_reply[66] ^= 1;
+    assert!(CapabilityReplyV2::parse(&binding, &offer, &bad_reply).is_err());
+    let mut bad_reply_intent = *reply.bytes();
+    bad_reply_intent[2] = 2;
+    assert_eq!(
+        CapabilityReplyV2::parse(&binding, &offer, &bad_reply_intent),
+        Err(Error::Offer)
+    );
+
+    let old_offer = sender_offer(V1, &binding, true, &fixture.sender).unwrap();
+    assert!(CapabilityOfferV2::parse(&binding, &old_offer).is_err());
+
+    assert_eq!(
+        CapabilityOfferV2::sign(&binding, true, &fixture.receiver),
+        Err(Error::Identity)
+    );
+    assert_eq!(
+        CapabilityReplyV2::sign(&binding, true, &offer, &fixture.sender),
+        Err(Error::Identity)
+    );
+}
+
+#[test]
+fn typed_schema4_capability_api_binds_exact_context_and_offer() {
+    let fixture = Fixture::new();
+    let binding = schema4_binding(&fixture);
+    let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+    let reply = CapabilityReplyV2::sign(&binding, true, &offer, &fixture.receiver).unwrap();
+
+    let mut changed_context = binding.context.clone();
+    changed_context.attempt_id = [42; 16];
+    let changed = fixture.binding(changed_context, binding.summary, &ENVELOPE);
+    assert!(CapabilityOfferV2::parse(&changed, offer.bytes()).is_err());
+    assert!(CapabilityReplyV2::parse(&changed, &offer, reply.bytes()).is_err());
+
+    let other_binding = fixture.binding(binding.context.clone(), binding.summary, &[42; 64]);
+    assert!(CapabilityOfferV2::parse(&other_binding, offer.bytes()).is_err());
+
+    let altered_offer = CapabilityOfferV2::sign(&binding, false, &fixture.sender).unwrap();
+    assert!(CapabilityReplyV2::parse(&binding, &altered_offer, reply.bytes()).is_err());
+}
+
 fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256Hash::digest(bytes).try_into().expect("SHA-256 size")
 }
@@ -105,6 +318,11 @@ fn schema4_capability_v2_matches_independent_vectors_and_rejects_v1_records() {
     );
 
     let records = capability_records(&fixture, &binding);
+    let typed_offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+    assert_eq!(typed_offer.bytes(), &records.offer);
+    let typed_reply =
+        CapabilityReplyV2::sign(&binding, true, &typed_offer, &fixture.receiver).unwrap();
+    assert_eq!(typed_reply.bytes(), &records.reply);
     assert_eq!(records.offer_message.len(), 532);
     assert_eq!(records.reply_message.len(), 599);
     assert_eq!(
