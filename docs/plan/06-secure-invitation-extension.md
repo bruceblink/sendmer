@@ -19,3 +19,9 @@
 - [ ] E13.2-F：真实多进程正负向、目录完整性与配额、签名/重放/篡改/拒绝/超时、取消和恢复，适用跨平台 CI、原 API/CLI 兼容、迁移说明和主线复验。
 
 本阶段复用 TM1、现有 PAKE、资源、恢复和原子导出；如需调整协议必须在本文件及 02 冻结实际设计和兼容策略，保留已发布单文件流程。现有设计证据：[邀请确认](../01-invitation-confirmation-design.md)、[安全边界](../39-invitation-security-boundaries.md)、[严格结算](../45-invitation-checked-settlement.md)。v0.16.0 仅为规划建议，不承诺发布。
+
+## Schema 4 能力交换准备证据
+
+[固定向量测试](../../shared/invitation/adapter/proof/directory_resume/capability/production_v2.rs)验证双方显式选择、上下文和提议一致、拒绝无效记录及旧版签名。模块由 `#[cfg(test)]` 限定。复验只用本机合成数据，未启动真实对端，不验证网络交换或恢复传输。
+
+第 4 项仍未完成。后续按[第 99 号设计](../99-e132d-production-bootstrap-profile.md)核对真实会话接线，分别验证双方一致与不一致时的行为。保留现有单文件入口，不凭固定向量放开生产目录传输。
