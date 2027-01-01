@@ -187,14 +187,8 @@ fn receive(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path
         root: root.to_owned(),
         paused: AtomicBool::new(false),
     });
-    let evidenced = EvidencedReceiver::capture_with_emitter(
-        receiver,
-        &rt,
-        root,
-        &events,
-        gate.clone(),
-        super::MetadataProfile::WorkerCandidate,
-    );
+    let evidenced =
+        EvidencedReceiver::capture_with_emitter(receiver, &rt, root, &events, gate.clone());
     assert!(gate.paused.load(Ordering::Acquire));
     // Assert the failed Core session, no output commit, unrelated-file
     // preservation and the retained cache before allowing any grant.
@@ -437,10 +431,14 @@ fn exercise_candidate(invalid: bool) {
 }
 
 #[test]
-fn metadata_attempts_are_scoped_to_the_fixture() {
-    assert_eq!(super::MetadataProfile::CountedProvider.attempts(), 1);
+fn both_exact_get_traces_require_single_attempts() {
+    for stalled in [false, true] {
+        let policy = super::counted_retry_policy(stalled);
+        assert_eq!(policy.size_fetch_retry_limit, 1);
+        assert_eq!(policy.download_retry_limit, 1);
+    }
     assert_eq!(
-        super::MetadataProfile::WorkerCandidate.attempts(),
-        super::ReceiveRetryPolicy::default().size_fetch_retry_limit
+        super::ReceiveRetryPolicy::default().size_fetch_retry_limit,
+        3
     );
 }
