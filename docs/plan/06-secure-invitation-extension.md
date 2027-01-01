@@ -24,4 +24,13 @@
 
 [固定向量测试](../../shared/invitation/adapter/proof/directory_resume/capability/production_v2.rs)验证双方显式选择、上下文和提议一致、拒绝无效记录及旧版签名。模块由 `#[cfg(test)]` 限定。复验只用本机合成数据，未启动真实对端，不验证网络交换或恢复传输。
 
+### 2027-01-02：帧读写与恢复测试的证据范围
+
+主线 `e1d82478dbe1689dcea61e4d867fca1f6f92cc00` 的[常规检查](https://github.com/bruceblink/sendmer/actions/runs/53194945665)八项、[隔离原型检查](https://github.com/bruceblink/sendmer/actions/runs/53194945887)一项均通过。两组证据不可拼接成一次真实会话：
+
+- [帧读写测试](../../shared/invitation/adapter/bootstrap/production_profile.rs)使用内存字节。分片后仍有数据与提前结束不同，写入空间不足不能返回成功。在 macOS ARM64、Rust 1.101.0 的 `adapters/invitation` 执行 `cargo test --offline --locked --lib --features cli-candidate production_profile_smi5`，8 项通过。测试辅助函数不是生产解析器。
+- [恢复测试](../../shared/invitation/adapter/bootstrap/recovery_profile/tests/capability_binding/live_control/registry_control/worker/consume.rs)使用合成数据与回环连接。此前 macOS 出现预期 8 次、实际 9 次 GET 的差异。[PR #113](https://github.com/bruceblink/sendmer/pull/113)仅将该测试的元数据请求尝试上限固定为 1，不改变产品重试策略，也不能由复跑推断额外请求的具体起因。
+
+在仓库根目录执行 `cargo test --offline --locked --all-features --bin sendmer registry_directory_real_timeout_ -- --test-threads=1`，连续三轮各 9 项通过，分别用时 28.80、28.72、28.76 秒。这是串行复验，不证明其他并发负载下不再出现波动。
+
 第 4 项仍未完成。后续按[第 99 号设计](../99-e132d-production-bootstrap-profile.md)核对真实会话接线，分别验证双方一致与不一致时的行为。保留现有单文件入口，不凭固定向量放开生产目录传输。
