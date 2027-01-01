@@ -375,3 +375,33 @@ fn production_profile_smi5_reader_rejects_repeated_and_out_of_order_frames() {
         );
     }
 }
+
+#[test]
+fn production_profile_smi5_capability_frames_survive_every_split_but_not_eof() {
+    use ProductionKind::{CapabilityOffer, CapabilityReply};
+
+    // A short read may split either header or body. A permanent EOF at the
+    // same offset must never be treated as a complete capability record.
+    for kind in [CapabilityOffer, CapabilityReply] {
+        let body: [u8; 67] = std::array::from_fn(|i| i as u8);
+        let mut frame = Vec::new();
+        write_frame(&mut frame, kind, &body).unwrap();
+        assert_eq!(frame.len(), HEADER_BYTES + body.len());
+
+        for offset in 0..frame.len() {
+            let (prefix, suffix) = frame.split_at(offset);
+            let mut truncated = prefix;
+            assert_eq!(
+                read_next(&mut truncated, kind).unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof,
+                "{kind:?} at {offset}"
+            );
+
+            let mut fragmented = prefix.chain(suffix).chain(&b"next"[..]);
+            assert_eq!(read_next(&mut fragmented, kind).unwrap(), body);
+            let mut tail = Vec::new();
+            fragmented.read_to_end(&mut tail).unwrap();
+            assert_eq!(tail, b"next");
+        }
+    }
+}
