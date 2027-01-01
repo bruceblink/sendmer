@@ -68,6 +68,9 @@ fn first_attempt(
         relay_mode: RelayModeOption::Disabled,
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         retry_policy: ReceiveRetryPolicy {
+            // The fixture asserts exactly three metadata GETs and one data GET
+            // per attempt. Match the Core wire test without changing production retries.
+            size_fetch_retry_limit: 1,
             download_retry_limit: 1,
             // Give the stalled recovery fixtures time for their deliberately
             // paced second transfer. The first GET still really times out.
