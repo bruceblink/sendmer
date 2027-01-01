@@ -405,3 +405,38 @@ fn production_profile_smi5_capability_frames_survive_every_split_but_not_eof() {
         }
     }
 }
+
+#[test]
+fn production_profile_smi5_capability_writes_require_space_for_the_complete_frame() {
+    use ProductionKind::{CapabilityOffer, CapabilityReply};
+
+    for kind in [CapabilityOffer, CapabilityReply] {
+        let body: [u8; 67] = std::array::from_fn(|i| i as u8);
+        let mut storage = [0xff; HEADER_BYTES + 67];
+        // Reject invalid input before publishing even the header.
+        assert_eq!(
+            write_frame(&mut storage.as_mut_slice(), kind, &body[..66])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(storage.iter().all(|&byte| byte == 0xff));
+
+        // Exercise a short write on both sides of the header/body boundary.
+        for capacity in 0..storage.len() {
+            let mut sink = &mut storage[..capacity];
+            assert_eq!(
+                write_frame(&mut sink, kind, &body).unwrap_err().kind(),
+                io::ErrorKind::WriteZero,
+                "{kind:?} with {capacity} bytes"
+            );
+            assert!(sink.is_empty());
+            assert_eq!(storage[capacity], 0xff);
+        }
+
+        let mut sink = storage.as_mut_slice();
+        write_frame(&mut sink, kind, &body).unwrap();
+        assert!(sink.is_empty());
+        assert_eq!(read_next(&mut storage.as_slice(), kind).unwrap(), body);
+    }
+}
