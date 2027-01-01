@@ -509,12 +509,14 @@ fn typed_schema4_loopback_checks_phase_before_accepting_a_reply() {
         socket.set_read_timeout(Some(limit)).unwrap();
         socket.set_write_timeout(Some(limit)).unwrap();
     }
-    for enabled in [false, true] {
-        let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+    // A sender opting out is independent of the receiver's preference.
+    for (offered, enabled) in [(false, true), (false, false), (true, false), (true, true)] {
+        let offer = CapabilityOfferV2::sign(&binding, offered, &fixture.sender).unwrap();
         write_frame(&mut sender, CapabilityOffer, offer.bytes()).unwrap();
         let received = read_next(&mut receiver, CapabilityOffer).unwrap();
         let parsed = CapabilityOfferV2::parse(&binding, &received).unwrap();
         assert_eq!(parsed, offer);
+        assert_eq!(parsed.enabled(), offered);
         let reply = CapabilityReplyV2::sign(&binding, enabled, &parsed, &fixture.receiver).unwrap();
         write_frame(&mut receiver, CapabilityReply, reply.bytes()).unwrap();
         let received = read_next(&mut sender, CapabilityReply).unwrap();
@@ -522,6 +524,22 @@ fn typed_schema4_loopback_checks_phase_before_accepting_a_reply() {
         assert_eq!(parsed, reply);
         assert_eq!(parsed.enabled(), enabled);
     }
+    // After a complete reply, a half-closed next reply is not a repeat
+    // of the previous result. Keep the reverse direction open.
+    let offer = CapabilityOfferV2::sign(&binding, false, &fixture.sender).unwrap();
+    write_frame(&mut sender, CapabilityOffer, offer.bytes()).unwrap();
+    let received = read_next(&mut receiver, CapabilityOffer).unwrap();
+    let parsed = CapabilityOfferV2::parse(&binding, &received).unwrap();
+    let reply = CapabilityReplyV2::sign(&binding, false, &parsed, &fixture.receiver).unwrap();
+    let mut frame = Vec::new();
+    write_frame(&mut frame, CapabilityReply, reply.bytes()).unwrap();
+    frame.pop().unwrap();
+    std::io::Write::write_all(&mut receiver, &frame).unwrap();
+    receiver.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(
+        read_next(&mut sender, CapabilityReply).unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
     let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
     write_frame(&mut sender, CapabilityOffer, offer.bytes()).unwrap();
     assert_eq!(
