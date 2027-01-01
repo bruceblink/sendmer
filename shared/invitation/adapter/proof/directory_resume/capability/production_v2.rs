@@ -474,3 +474,60 @@ fn schema4_receipt_keeps_purpose_six_and_rejects_another_context() {
         .is_err()
     );
 }
+
+#[test]
+fn typed_schema4_loopback_checks_phase_before_accepting_a_reply() {
+    use crate::invitation::bootstrap::production_profile::{
+        ProductionKind, read_next, write_frame,
+    };
+    use ProductionKind::{CapabilityOffer, CapabilityReply};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    // Synthetic endpoints on this host only. Neither side can issue a ticket.
+    let fixture = Fixture::new();
+    let binding = schema4_binding(&fixture);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let limit = Duration::from_secs(3);
+    let mut sender = TcpStream::connect_timeout(&listener.local_addr().unwrap(), limit).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let start = std::time::Instant::now();
+    let mut receiver = loop {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                assert_eq!(peer, sender.local_addr().unwrap());
+                break stream;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < limit => {
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            Err(e) => panic!("loopback accept failed: {e}"),
+        }
+    };
+    receiver.set_nonblocking(false).unwrap();
+    for socket in [&sender, &receiver] {
+        socket.set_read_timeout(Some(limit)).unwrap();
+        socket.set_write_timeout(Some(limit)).unwrap();
+    }
+    for enabled in [false, true] {
+        let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+        write_frame(&mut sender, CapabilityOffer, offer.bytes()).unwrap();
+        let received = read_next(&mut receiver, CapabilityOffer).unwrap();
+        let parsed = CapabilityOfferV2::parse(&binding, &received).unwrap();
+        assert_eq!(parsed, offer);
+        let reply = CapabilityReplyV2::sign(&binding, enabled, &parsed, &fixture.receiver).unwrap();
+        write_frame(&mut receiver, CapabilityReply, reply.bytes()).unwrap();
+        let received = read_next(&mut sender, CapabilityReply).unwrap();
+        let parsed = CapabilityReplyV2::parse(&binding, &offer, &received).unwrap();
+        assert_eq!(parsed, reply);
+        assert_eq!(parsed.enabled(), enabled);
+    }
+    let offer = CapabilityOfferV2::sign(&binding, true, &fixture.sender).unwrap();
+    write_frame(&mut sender, CapabilityOffer, offer.bytes()).unwrap();
+    assert_eq!(
+        read_next(&mut receiver, CapabilityReply)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}

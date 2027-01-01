@@ -13,7 +13,7 @@ const ENVELOPE_MAX_BYTES: usize = 4_124;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
-enum ProductionKind {
+pub(in crate::invitation) enum ProductionKind {
     ReceiverShare = 1,
     SenderShare = 2,
     ReceiverMac = 3,
@@ -100,7 +100,11 @@ fn read_ticket_envelope(input: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(body)
 }
 
-fn write_frame(output: &mut impl Write, kind: ProductionKind, body: &[u8]) -> io::Result<()> {
+pub(in crate::invitation) fn write_frame(
+    output: &mut impl Write,
+    kind: ProductionKind,
+    body: &[u8],
+) -> io::Result<()> {
     let header = kind.header(body.len()).ok_or_else(invalid_frame)?;
     output.write_all(&header)?;
     output.write_all(body)
@@ -111,7 +115,10 @@ fn read_offer(input: &mut impl Read) -> io::Result<Offer> {
     Offer::parse_profile(BootstrapProfile::DirectoryV1, &bytes).map_err(|_| invalid_frame())
 }
 
-fn read_next(input: &mut impl Read, kind: ProductionKind) -> io::Result<Vec<u8>> {
+pub(in crate::invitation) fn read_next(
+    input: &mut impl Read,
+    kind: ProductionKind,
+) -> io::Result<Vec<u8>> {
     macro_rules! fixed {
         ($length:literal) => {
             read_fixed::<$length>(input, kind).map(|body| body.to_vec())

@@ -531,4 +531,4 @@ mod tests;
 mod recovery_profile;
 
 #[cfg(test)]
-mod production_profile;
+pub(super) mod production_profile;
