@@ -187,8 +187,14 @@ fn receive(transport: &CandidateOwner, receiver: WorkerReceiver<'_>, root: &Path
         root: root.to_owned(),
         paused: AtomicBool::new(false),
     });
-    let evidenced =
-        EvidencedReceiver::capture_with_emitter(receiver, &rt, root, &events, gate.clone());
+    let evidenced = EvidencedReceiver::capture_with_emitter(
+        receiver,
+        &rt,
+        root,
+        &events,
+        gate.clone(),
+        super::MetadataProfile::WorkerCandidate,
+    );
     assert!(gate.paused.load(Ordering::Acquire));
     // Assert the failed Core session, no output commit, unrelated-file
     // preservation and the retained cache before allowing any grant.
@@ -428,4 +434,13 @@ fn exercise_candidate(invalid: bool) {
         b"unrelated"
     );
     assert_eq!(fs::read_dir(path.join("cache/v1")).unwrap().count(), 0);
+}
+
+#[test]
+fn metadata_attempts_are_scoped_to_the_fixture() {
+    assert_eq!(super::MetadataProfile::CountedProvider.attempts(), 1);
+    assert_eq!(
+        super::MetadataProfile::WorkerCandidate.attempts(),
+        super::ReceiveRetryPolicy::default().size_fetch_retry_limit
+    );
 }

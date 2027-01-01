@@ -46,12 +46,28 @@ async fn monitor<F: Future>(
     }
 }
 
+#[derive(Clone, Copy)]
+enum MetadataProfile {
+    CountedProvider,
+    WorkerCandidate,
+}
+
+impl MetadataProfile {
+    fn attempts(self) -> u32 {
+        match self {
+            Self::CountedProvider => 1,
+            Self::WorkerCandidate => ReceiveRetryPolicy::default().size_fetch_retry_limit,
+        }
+    }
+}
+
 fn first_attempt(
     receiver: &WorkerReceiver<'_>,
     rt: &tokio::runtime::Runtime,
     root: &Path,
     events: &SenderEvents,
     emitter: Arc<dyn EventEmitter>,
+    metadata: MetadataProfile,
 ) -> sendmer::DirectoryRecoveryEvidence {
     let summary = receiver.summary;
     let expected = ReceiveDirectoryExpectation {
@@ -68,9 +84,9 @@ fn first_attempt(
         relay_mode: RelayModeOption::Disabled,
         magic_ipv4_addr: Some("127.0.0.1:0".parse().unwrap()),
         retry_policy: ReceiveRetryPolicy {
-            // The fixture asserts exactly three metadata GETs and one data GET
-            // per attempt. Match the Core wire test without changing production retries.
-            size_fetch_retry_limit: 1,
+            // Only the counted provider asserts exact GET counts. The real
+            // worker must reach its progress barrier before we pause it.
+            size_fetch_retry_limit: metadata.attempts(),
             download_retry_limit: 1,
             // Give the stalled recovery fixtures time for their deliberately
             // paced second transfer. The first GET still really times out.
@@ -107,6 +123,12 @@ fn first_attempt(
         .filter(|event| event.event.is_terminal())
         .collect();
     assert_eq!(terminals.len(), 1);
+    if let TransferEventData::Failed { error } = &terminals[0].event {
+        eprintln!(
+            "first attempt: code={:?} phase={:?} retryable={}",
+            error.code, error.phase, error.retryable
+        );
+    }
     assert!(
         matches!(&terminals[0].event, TransferEventData::Failed { error }
         if error.code == TransferErrorCode::Timeout && error.phase == TransferPhase::Transferring && error.retryable)
@@ -130,7 +152,14 @@ impl<'a> EvidencedReceiver<'a> {
         root: &Path,
         events: &Arc<SenderEvents>,
     ) -> Self {
-        Self::capture_with_emitter(receiver, rt, root, events, events.clone())
+        Self::capture_with_emitter(
+            receiver,
+            rt,
+            root,
+            events,
+            events.clone(),
+            MetadataProfile::CountedProvider,
+        )
     }
 
     fn capture_with_emitter(
@@ -139,8 +168,9 @@ impl<'a> EvidencedReceiver<'a> {
         root: &Path,
         events: &SenderEvents,
         emitter: Arc<dyn EventEmitter>,
+        metadata: MetadataProfile,
     ) -> Self {
-        let evidence = first_attempt(&receiver, rt, root, events, emitter);
+        let evidence = first_attempt(&receiver, rt, root, events, emitter, metadata);
         Self { receiver, evidence }
     }
 
