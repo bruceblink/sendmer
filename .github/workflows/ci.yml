@@ -148,6 +148,7 @@ jobs:
           targets: ${{ matrix.target.toolchain }}
       - uses: swatinem/rust-cache@v2
       - name: cargo test
+        timeout-minutes: 45
         run: cargo test --locked --workspace --all-features --bins --tests --examples
       - name: Repeat signed-resume revocation on Linux GNU
         if: env.FULL_CI == 'true' && (matrix.target.toolchain == 'x86_64-unknown-linux-gnu' && (matrix.channel == 'stable' || matrix.channel == 'nightly'))
