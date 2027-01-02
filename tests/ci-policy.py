@@ -112,6 +112,14 @@ def main():
     assert full_ordinary_jobs + len(adapters) == 21
     assert daily_ordinary_jobs + len(daily_adapters) == 9
 
+    # Bound the full cargo invocation without filtering tests or masking failures.
+    cargo_step = ci.split("      - name: cargo test\n", 1)[1].split("      - ", 1)[0]
+    if cargo_step.strip().splitlines() != [
+        "timeout-minutes: 45",
+        "        run: cargo test --locked --workspace --all-features --bins --tests --examples",
+    ]:
+        raise AssertionError("Expected bounded, mandatory workspace tests")
+
     export_cancellation = re.search(
         r"(?m)^      - name: Repeat export cancellation cleanup on affected nightly platforms\n"
         r"        if: (?P<condition>[^\n]+)", ci,
