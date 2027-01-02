@@ -33,4 +33,15 @@
 
 在仓库根目录执行 `cargo test --offline --locked --all-features --bin sendmer registry_directory_real_timeout_ -- --test-threads=1`，连续三轮各 9 项通过，分别用时 28.80、28.72、28.76 秒。这是串行复验，不证明其他并发负载下不再出现波动。
 
+### 2027-01-02：回环与主线复验补充
+
+[PR #115](https://github.com/bruceblink/sendmer/pull/115) 和 [PR #116](https://github.com/bruceblink/sendmer/pull/116) 将测试范围扩展到合成 TCP 回环。覆盖双方选择的四种组合，以及回复未读完就关闭写端的场景。仍是测试构建，不证明产品会话已经接入。
+
+[PR #117](https://github.com/bruceblink/sendmer/pull/117) 区分了两个故障：
+
+- [macOS 目录回读](https://github.com/bruceblink/sendmer/actions/runs/53216259074/job/164796281063)出现 11 条导出而非 10 条，多出一次元数据导出。两组需要精确计数的测试都将尝试上限设为 1；未改产品默认重试次数，也未放宽顺序断言。
+- [Linux 独立丢包测试](https://github.com/bruceblink/sendmer/actions/runs/53219771361/job/164807388855)在 5% 随机丢包场景中断，未验证到有效载荷。这不是目录计数断言失败。仅补充受限诊断，未改变丢包参数。后续检查通过不能证明偶发中断的原因已消除。
+
+主线 `c56bc46db56914acbf125803051fae8db9c4caf9` 的[常规检查](https://github.com/bruceblink/sendmer/actions/runs/53226250992)和[隔离原型检查](https://github.com/bruceblink/sendmer/actions/runs/53226250991)通过。
+
 第 4 项仍未完成。后续按[第 99 号设计](../99-e132d-production-bootstrap-profile.md)核对真实会话接线，分别验证双方一致与不一致时的行为。保留现有单文件入口，不凭固定向量放开生产目录传输。
