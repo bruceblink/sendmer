@@ -76,16 +76,31 @@ def actual_outage(pair, root, sender, receiver, link):
     return first, initial, blocked, initial_control
 
 
-def safe_failure_evidence(pair, root, sender, receiver, link, initial_control):
+def failure_categories(events):
+    # Do not echo arbitrary words from the PTY, even if they look like enums.
+    pattern = (
+        rb"Receive failure category: ("
+        rb"(?:InvalidInput|ConnectionFailed|Timeout|RemoteRejected|TransferInterrupted|TargetConflict|Filesystem|Internal)/"
+        rb"(?:Preparing|Connecting|Metadata|Transferring|Exporting|Finalizing)/retryable=(?:true|false))\."
+    )
+    return [value.decode("ascii") for value in re.findall(pattern, events)]
+
+
+def check_failure_categories():
+    good = b"Receive failure category: TransferInterrupted/Transferring/retryable=true."
+    bad = b"Receive failure category: Private/Secret/retryable=true."
+    assert failure_categories(good + bad) == ["TransferInterrupted/Transferring/retryable=true"]
+    assert failure_categories(bad) == []
+
+
+def safe_failure_evidence(pair, root, sender, receiver, link, initial_control, phase, started):
     # Print only known fixed markers, enum-shaped categories, counts, and
     # fixture counters. Never dump a PTY transcript, Ticket, code or raw error.
     for peer in (sender, receiver):
         peer.read(0)
     events = receiver.transcript
-    categories = re.findall(
-        rb"Receive failure category: ([A-Za-z]+/[A-Za-z]+/retryable=(?:true|false))\.",
-        events,
-    )
+    categories = failure_categories(events)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
     record = snapshot_record(root / "cache")
     verified = snapshot_verified(record) if record is not None else None
     print(
@@ -93,7 +108,8 @@ def safe_failure_evidence(pair, root, sender, receiver, link, initial_control):
         f" sender_exit={sender.process.poll()} receiver_exit={receiver.process.poll()}"
         f" starts={events.count(ATTEMPT_STARTED)} idle={events.count(ATTEMPT_TIMEOUT)}"
         f" completed={events.count(ATTEMPT_COMPLETED)}"
-        f" categories={[item.decode('ascii') for item in categories]}"
+        f" categories={categories} scenario={phase} elapsed_ms={elapsed_ms}"
+        f" terminal_recorded={record is not None and record['snapshot'].get('last_terminal_state') is not None}"
         f" verified_bytes={verified}"
         f" control_before={initial_control} control_now={tuple(link.forwarded)}"
         f" data_counters={pair.evidence()}",
@@ -132,6 +148,7 @@ def transfer(pair, root, binary, content, outage, historical, failover=False):
                 if not historical:
                     assert RECEIVER_RECOVERY in receiver.transcript
                     assert not (root / "cache").exists()
+                started = time.monotonic()
                 receiver.type(b"ALLOW\r")
                 if not historical:
                     receiver.expect(ATTEMPT_STARTED)
@@ -152,7 +169,9 @@ def transfer(pair, root, binary, content, outage, historical, failover=False):
                     receiver.finish({0})
                     sender.finish({0})
                 except AssertionError:
-                    safe_failure_evidence(pair, root, sender, receiver, link, initial_control)
+                    phase = "failover" if failover else "outage" if outage else "loss"
+                    safe_failure_evidence(pair, root, sender, receiver, link,
+                                          initial_control, phase, started)
                     raise
                 link.check()
                 assert code not in receiver.transcript
@@ -234,6 +253,7 @@ def main():
     args = parser.parse_args()
     assert sys.platform == "linux" and hasattr(os, "setns")
     assert os.geteuid() == 0, "fixture requires isolated network privileges"
+    check_failure_categories()
     check_namespace(args.outer_netns)
     self_test(args.outer_netns)
     failover_self_test(args.outer_netns)
