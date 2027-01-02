@@ -292,3 +292,47 @@ fn directory_profile_rejects_legacy_offer_and_legacy_hello_before_ksf() {
     });
     assert_eq!(directory_sender.budget.usage(), (0, 0));
 }
+
+#[test]
+fn directory_profile_interrupted_offer_closes_without_retry_or_resource_leak() {
+    let profile = BootstrapProfile::DirectoryV1;
+    let receiver = ControlOwner::new().unwrap();
+    let header = Kind::Offer.header_for_profile(profile).unwrap();
+    for received in [
+        header.len() - 1,
+        header.len(),
+        header.len() + OFFER_BYTES - 1,
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let published = crate::invitation::bootstrap::PublishedOffer::new_for_profile(
+            wall_ms().unwrap(),
+            60_000,
+            address.port(),
+            profile,
+        )
+        .unwrap();
+        let pin = published.offer().fingerprint();
+        let code = ShortCode::generate().unwrap();
+        let mut frame = header.to_vec();
+        frame.extend_from_slice(&published.offer().encode());
+
+        thread::scope(|scope| {
+            let client =
+                scope.spawn(|| receiver.connect_for_profile(address, &pin, &code, profile));
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(TEST_WINDOW)).unwrap();
+            socket.write_all(&frame[..received]).unwrap();
+            socket.shutdown(std::net::Shutdown::Write).unwrap();
+            assert!(matches!(client.join().unwrap(), Err(ControlError::Closed)));
+            // A partial offer cannot start an exchange or trigger a second connection.
+            assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
+            listener.set_nonblocking(true).unwrap();
+            assert!(matches!(
+                listener.accept(),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock
+            ));
+        });
+        assert_eq!(receiver.budget.usage(), (0, 0));
+    }
+}
