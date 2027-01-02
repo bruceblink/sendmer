@@ -242,6 +242,9 @@ def scenario(args, binary, outage, failover=False):
 
 
 def main():
+    # Platform, isolation and outcome checks below rely on assert.
+    if not __debug__:
+        raise SystemExit("QUIC fixture requires Python assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--outer-netns", required=True)
     parser.add_argument("--uid", type=int)
