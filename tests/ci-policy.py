@@ -74,6 +74,26 @@ def require_paths(paths, positive, negative):
         assert not triggered(paths, path), f"Unexpected trigger: {path}"
 
 
+def check_cargo_test_steps(ci):
+    # Bound the full cargo invocation without filtering tests or masking failures.
+    cargo_step = ci.split("      - name: cargo test\n", 1)[1].split("      - ", 1)[0]
+    if cargo_step.strip().splitlines() != [
+        "timeout-minutes: 45",
+        "        run: cargo test --locked --workspace --all-features --bins --tests --examples",
+    ]:
+        raise AssertionError("Expected bounded, mandatory workspace tests")
+
+    export_cancellation = re.search(
+        r"(?m)^      - name: Repeat export cancellation cleanup on affected nightly platforms\n"
+        r"        if: (?P<condition>[^\n]+)", ci,
+    )
+    assert export_cancellation
+    assert "matrix.channel == 'nightly'" in export_cancellation["condition"]
+    assert "aarch64-unknown-linux-gnu" in export_cancellation["condition"]
+    assert "x86_64-pc-windows-msvc" in export_cancellation["condition"]
+    assert "windows-gnu" not in export_cancellation["condition"]
+
+
 def main():
     ci = read("ci.yml")
     pake = read("pake-prototype.yml")
@@ -112,23 +132,7 @@ def main():
     assert full_ordinary_jobs + len(adapters) == 21
     assert daily_ordinary_jobs + len(daily_adapters) == 9
 
-    # Bound the full cargo invocation without filtering tests or masking failures.
-    cargo_step = ci.split("      - name: cargo test\n", 1)[1].split("      - ", 1)[0]
-    if cargo_step.strip().splitlines() != [
-        "timeout-minutes: 45",
-        "        run: cargo test --locked --workspace --all-features --bins --tests --examples",
-    ]:
-        raise AssertionError("Expected bounded, mandatory workspace tests")
-
-    export_cancellation = re.search(
-        r"(?m)^      - name: Repeat export cancellation cleanup on affected nightly platforms\n"
-        r"        if: (?P<condition>[^\n]+)", ci,
-    )
-    assert export_cancellation
-    assert "matrix.channel == 'nightly'" in export_cancellation["condition"]
-    assert "aarch64-unknown-linux-gnu" in export_cancellation["condition"]
-    assert "x86_64-pc-windows-msvc" in export_cancellation["condition"]
-    assert "windows-gnu" not in export_cancellation["condition"]
+    check_cargo_test_steps(ci)
 
     ordinary = trigger_paths(ci, "pull_request")
     independent = trigger_paths(pake, "pull_request")
