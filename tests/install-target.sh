@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Bash 3.2 may exit successfully after a late parse error in a sourced installer test.
+"$BASH" -n "$0"
+
 TEST_ROOT="$(mktemp -d)"
 ARCHIVE_RECORD="$TEST_ROOT/archive-name"
 trap 'rm -rf -- "$TEST_ROOT"' EXIT
@@ -101,12 +104,14 @@ fi
 [[ "$failure_output" == *"simulated signature verification failure"* ]]
 [[ ! -f "$FAIL_HOME/.sendmer/bin/sendmer.exe" ]]
 
+# Bash 3.2 can mistake case pattern endings inside $(...) for the end of the substitution.
 if unsupported_output=$( (
   uname() {
-    case "$1" in
-      -s) printf '%s\n' 'MINGW64_NT-10.0' ;;
-      -m) printf '%s\n' 'aarch64' ;;
-    esac
+    if [[ "$1" == -s ]]; then
+      printf '%s\n' 'MINGW64_NT-10.0'
+    elif [[ "$1" == -m ]]; then
+      printf '%s\n' 'aarch64'
+    fi
   }
   curl() {
     echo "unsupported architecture should not download an asset" >&2
@@ -170,10 +175,11 @@ for arch in x86_64 amd64; do
         export SENDMER_ALLOW_LATEST=1
       fi
       uname() {
-        case "$1" in
-          -s) printf '%s\n' Darwin ;;
-          -m) printf '%s\n' "$arch" ;;
-        esac
+        if [[ "$1" == -s ]]; then
+          printf '%s\n' Darwin
+        elif [[ "$1" == -m ]]; then
+          printf '%s\n' "$arch"
+        fi
       }
       curl() {
         : > "$DOWNLOAD_RECORD"
